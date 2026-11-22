@@ -82,13 +82,25 @@ wants more detail than the prompt carries.
 > setting `MISSILE_HBLANK_POSITION` to 99 changes none of those verdicts.
 >
 > ~~Still open from the same area: how far a second positioning call displaces the first
-> object.~~ **MEASURED 2026-11-21: 22 pixels left, whenever the first object's authored
-> `x mod 15` is 0 or 1 — two authored positions in every fifteen — and not at all otherwise.**
-> The instrument is `landing-sweep.asm`, which inverts `collide-playfield.asm`: it fixes the
-> object and sweeps the PROBE across all twenty playfield bits, one trial per frame, with the
-> verdicts kept in RAM so that forty bands render at once. Running the sweep a second time
-> with `CTRLPF` REF set is what lifts the answer out of modulo 80. Thirteen captures, and the
-> rule also predicts ten earlier readings it was never fitted to.
+> object.~~ **MEASURED 2026-11-21: 22 pixels left when the first object's authored
+> `x mod 15` is 0, 23 when it is 1 — two authored positions in every fifteen — and not at all
+> otherwise.** The instrument is `landing-sweep.asm`, which inverts `collide-playfield.asm`:
+> it fixes the object and sweeps the PROBE across all twenty playfield bits, one trial per
+> frame, with the verdicts kept in RAM so that forty bands render at once. Running the sweep a
+> second time with `CTRLPF` REF set is what lifts the answer out of modulo 80. Fourteen
+> captures, and the rule also predicts ten earlier readings it was never fitted to.
+>
+> The two magnitudes differ by exactly the pixel that separates the two authored x values, so
+> **the landings coincide** — 0 and 1 both land at 141, 15 and 16 both at 156, 30 and 31 both
+> at 11, each 15 apart. When the effect fires the object goes where the coarse strobe alone
+> would send it and the fine adjustment is lost. That is the best clue to the mechanism, and
+> measuring one magnitude for both nibble classes would have hidden it.
+>
+> **Scoped to a gap, not to "two calls".** The effect turns on where the second call's `HMCLR`
+> lands relative to the preceding `HMOVE`. Our own trace measures that gap: 57 colour clocks
+> in the fixture AND in `tank-arena`'s vertical-blank HUD, but **60** in its visible-region
+> band transition, where the compiler emits `lda <zero page>` instead of `lda #imm`. Nothing
+> says 60 behaves like 57. Verify any fix against both.
 >
 > ### The displacement is a shipped bug, and the fix is one instruction
 >
@@ -100,9 +112,10 @@ wants more detail than the prompt carries.
 >
 > **A single `sta WSYNC` between the two positioning calls removes the effect**, measured
 > with the same instrument: the second call's `HMCLR` then begins a fresh line instead of
-> landing eleven cycles after the previous `HMOVE`. Cost is one scanline per call after the
-> first, `2n` lines becoming `3n - 1`, which vertical blank's 37 absorbs at the five-object
-> maximum. Doing it means touching the positioning emitter, `positionLines`, and the golden.
+> arriving 57 colour clocks after the previous `HMOVE`. Confirmed at both magnitudes, an
+> authored 0 and an authored 1. Cost is one scanline per call after the first, `2n` lines
+> becoming `3n - 1`, which vertical blank's 37 absorbs at the five-object maximum. Doing it
+> means touching the positioning emitter, `positionLines`, and the golden.
 >
 > **This is the first thing to do.** It is a correctness bug in the one example the project
 > ships, the remedy is measured rather than guessed, and a pong golden recorded before the

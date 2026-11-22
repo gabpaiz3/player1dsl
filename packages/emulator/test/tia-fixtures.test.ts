@@ -425,17 +425,21 @@ describe('landing-sweep: reading an object landing pixel in one capture', () => 
    * alone would put it, so the subject reads identically to its control.
    *
    * STELLA DISAGREES, and the disagreement is a measured rule now rather than
-   * a direction. 2026-11-21, thirteen authored x values through this very
-   * fixture: when the first object's authored x satisfies `x mod 15` in
-   * {0, 1}, the following call moves it 22 pixels LEFT, wrapping the
-   * 160-pixel line; every other x is undisturbed. The four cases below are
-   * the three the model gets wrong and one it gets right:
+   * a direction. 2026-11-21, fourteen authored x values through this very
+   * fixture: when the first object's authored `x mod 15` is 0 the following
+   * call moves it 22 pixels LEFT, wrapping the 160-pixel line; when it is 1
+   * the move is 23; every other x is undisturbed. The two magnitudes differ
+   * by exactly the pixel that separates the two x values, so the LANDINGS
+   * coincide -- which is the finding, not the magnitudes.
    *
    *   authored  one call  Stella lands at  Stella bins  this model says
    *   0         3         141              15 / 4       0 / 0
-   *   1         4         142              15 / 4       1 / 1
+   *   1         4         141              15 / 4       1 / 1
    *   60        63        41               10 / 10      15 / 15
    *   2         5         5                1 / 1        1 / 1    (agrees)
+   *
+   * Scoped to the 57-colour-clock gap between this fixture's two calls, which
+   * tank-arena's vertical-blank HUD shares and its band transition does not.
    *
    * Pinned so that teaching the model this rule -- or emitting a `sta WSYNC`
    * between positioning calls, which removes the effect from the ROM
@@ -444,12 +448,12 @@ describe('landing-sweep: reading an object landing pixel in one capture', () => 
    * 2026-09-07 lesson, applied to a value known to be wrong.
    *
    * See docs/kernel-measurements.md, "A second positioning call displaces the
-   * first object by exactly 22 pixels".
+   * first object, by 22 or 23 pixels".
    */
   it('MODEL ONLY: shows no displacement from the second call, which Stella denies', () => {
     // Stella: { repeat: [15], mirror: [4] } -- the object lands at pixel 141.
     expect(bins('landing-sweep-second', 0)).toEqual({ repeat: [0], mirror: [0] });
-    // Stella: { repeat: [15], mirror: [4] } -- pixel 142.
+    // Stella: { repeat: [15], mirror: [4] } -- pixel 141, the same landing as x=0.
     expect(bins('landing-sweep-second', 1)).toEqual({ repeat: [1], mirror: [1] });
     // Stella: { repeat: [10], mirror: [10] } -- pixel 41, not 63.
     expect(bins('landing-sweep-second', 60)).toEqual({ repeat: [15], mirror: [15] });
