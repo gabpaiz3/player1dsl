@@ -81,9 +81,36 @@ wants more detail than the prompt carries.
 > hblank positions are still unmeasured, and that is now checked rather than assumed --
 > setting `MISSILE_HBLANK_POSITION` to 99 changes none of those verdicts.
 >
-> **Still open from the same area:** how far a second positioning call displaces the first
-> object. THAT it does is measured; the distance is not, because one lit block locates a
-> landing only modulo 80. It affects any scene whose first band holds more than one object.
+> ~~Still open from the same area: how far a second positioning call displaces the first
+> object.~~ **MEASURED 2026-11-21: 22 pixels left, whenever the first object's authored
+> `x mod 15` is 0 or 1 — two authored positions in every fifteen — and not at all otherwise.**
+> The instrument is `landing-sweep.asm`, which inverts `collide-playfield.asm`: it fixes the
+> object and sweeps the PROBE across all twenty playfield bits, one trial per frame, with the
+> verdicts kept in RAM so that forty bands render at once. Running the sweep a second time
+> with `CTRLPF` REF set is what lifts the answer out of modulo 80. Thirteen captures, and the
+> rule also predicts ten earlier readings it was never fitted to.
+>
+> ### The displacement is a shipped bug, and the fix is one instruction
+>
+> **`tank-arena` is affected**, contrary to what the 2026-09-12 entry claimed. Its HUD is the
+> first band; the first score glyph is authored at 60, 60 mod 15 is 0, and it renders at
+> pixel 41 instead of 63. The tanks are placed by the visible-region transition and are fine.
+> The claim of immunity was made from the qualitative result alone, which could not speak to
+> any particular x — it should have stayed open until the distance existed.
+>
+> **A single `sta WSYNC` between the two positioning calls removes the effect**, measured
+> with the same instrument: the second call's `HMCLR` then begins a fresh line instead of
+> landing eleven cycles after the previous `HMOVE`. Cost is one scanline per call after the
+> first, `2n` lines becoming `3n - 1`, which vertical blank's 37 absorbs at the five-object
+> maximum. Doing it means touching the positioning emitter, `positionLines`, and the golden.
+>
+> **This is the first thing to do.** It is a correctness bug in the one example the project
+> ships, the remedy is measured rather than guessed, and a pong golden recorded before the
+> fix would bake a 22-pixel error into the reference the compiler is then held to. Decide at
+> the same time whether the EMULATOR should model the displacement: once the compiler emits
+> the WSYNC it would be modelling a sequence nothing emits, so the case is weaker than it
+> looks. The mechanism itself is still `unknown` — what is measured is the rule and the
+> remedy, not the TIA behaviour behind them.
 >
 > ### Then a second game — and not either of the two the spec names
 >

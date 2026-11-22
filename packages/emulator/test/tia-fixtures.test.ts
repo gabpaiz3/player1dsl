@@ -424,15 +424,36 @@ describe('landing-sweep: reading an object landing pixel in one capture', () => 
    * MODEL ONLY: our emulator puts the first-positioned object where one call
    * alone would put it, so the subject reads identically to its control.
    *
-   * Stella does not: `collide-two-objects.asm` is black at every authored x
-   * from 0 to 5 where its control is red at 0. This assertion pins the model's
-   * CURRENT behaviour so that correcting it turns this test red deliberately,
-   * rather than drifting away from a comment that still describes the old
-   * state -- the same 2026-09-07 lesson `collide-two-objects` applies.
+   * STELLA DISAGREES, and the disagreement is a measured rule now rather than
+   * a direction. 2026-11-21, thirteen authored x values through this very
+   * fixture: when the first object's authored x satisfies `x mod 15` in
+   * {0, 1}, the following call moves it 22 pixels LEFT, wrapping the
+   * 160-pixel line; every other x is undisturbed. The four cases below are
+   * the three the model gets wrong and one it gets right:
    *
-   * The Stella bins go in docs/kernel-measurements.md when they are measured.
+   *   authored  one call  Stella lands at  Stella bins  this model says
+   *   0         3         141              15 / 4       0 / 0
+   *   1         4         142              15 / 4       1 / 1
+   *   60        63        41               10 / 10      15 / 15
+   *   2         5         5                1 / 1        1 / 1    (agrees)
+   *
+   * Pinned so that teaching the model this rule -- or emitting a `sta WSYNC`
+   * between positioning calls, which removes the effect from the ROM
+   * altogether -- turns this test red deliberately, rather than drifting away
+   * from a comment describing a state the code has left. That is the
+   * 2026-09-07 lesson, applied to a value known to be wrong.
+   *
+   * See docs/kernel-measurements.md, "A second positioning call displaces the
+   * first object by exactly 22 pixels".
    */
   it('MODEL ONLY: shows no displacement from the second call, which Stella denies', () => {
+    // Stella: { repeat: [15], mirror: [4] } -- the object lands at pixel 141.
     expect(bins('landing-sweep-second', 0)).toEqual({ repeat: [0], mirror: [0] });
+    // Stella: { repeat: [15], mirror: [4] } -- pixel 142.
+    expect(bins('landing-sweep-second', 1)).toEqual({ repeat: [1], mirror: [1] });
+    // Stella: { repeat: [10], mirror: [10] } -- pixel 41, not 63.
+    expect(bins('landing-sweep-second', 60)).toEqual({ repeat: [15], mirror: [15] });
+    // An authored x of 2 is not displaced, so here the model happens to agree.
+    expect(bins('landing-sweep-second', 2)).toEqual({ repeat: [1], mirror: [1] });
   });
 });
