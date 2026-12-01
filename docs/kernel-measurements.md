@@ -698,9 +698,18 @@ without it, black everywhere is equally what a broken latch or a mis-set GRP0 wo
 LAST is not.**
 
 The compiler emits exactly this shape -- one call per object, back to back, in vertical blank
--- for every scene whose first band holds more than one object. `tank-arena` is unaffected
-because its first band is the HUD, whose two score glyphs are never repositioned afterwards and
-whose visible-region transition places the tanks from RAM instead.
+-- for every scene whose first band holds more than one object.
+
+> **CORRECTED, 2026-11-21.** This section used to end "`tank-arena` is unaffected because its
+> first band is the HUD, whose two score glyphs are never repositioned afterwards and whose
+> visible-region transition places the tanks from RAM instead." The second half is right and
+> the conclusion is wrong. The tanks are indeed placed by the visible-region transition and are
+> unaffected -- but the HUD's own first glyph is positioned in vertical blank with a second call
+> behind it, and it IS displaced, by 22 pixels. `tank-arena` ships with a misplaced score digit.
+> See [A second positioning call displaces the first object by 22 or 23
+> pixels](#a-second-positioning-call-displaces-the-first-object-by-22-or-23-pixels). The
+> claim was made from the qualitative result alone, which could not say whether any particular
+> authored x was affected; it should have been left open until the distance was measured.
 
 ### It is not the double-HMOVE mechanism
 
@@ -713,16 +722,19 @@ With `P1_X = 66`, whose remainder gives a fine-adjust nibble of **0**, the secon
 carries no motion at all -- and P0 is displaced just the same. **What disturbs P0 is the act of
 the second call, not the value it moves by.**
 
-### Still unmeasured: how far, and in which direction
+### How far, and in which direction -- MEASURED 2026-11-21
 
-The playfield repeats every 80 pixels, so one lit block locates a landing only modulo 80, and
-the six swept values were all black rather than bracketing a flip. Quantifying the
-displacement needs a sweep across the full 160 with a second block position to disambiguate the
-repeat, or a wider block to widen the red window enough for a coarse sweep to catch it.
+Open for two months, and the reason was the instrument rather than the question. The playfield
+repeats every 80 pixels, so one lit block locates a landing only modulo 80, and the six swept
+values were all black rather than bracketing a flip. The sentence that used to sit here called
+for "a sweep across the full 160 with a second block position to disambiguate the repeat",
+which is exactly what `landing-sweep.asm` does -- see [A second positioning call displaces the
+first object by 22 or 23
+pixels](#a-second-positioning-call-displaces-the-first-object-by-22-or-23-pixels).
 
-The qualitative result does not depend on that number, and neither does the conclusion that
-our emulator is wrong here: `Objects.strobe` places each object from the beam and has no notion
-of a later call disturbing an earlier one. `tia-fixtures.test.ts` pins the model's current
+The qualitative result never depended on that number, and neither does the conclusion that our
+emulator is wrong here: `Objects.strobe` places each object from the beam and has no notion of
+a later call disturbing an earlier one. `tia-fixtures.test.ts` pins the model's current
 behaviour with a comment naming Stella's answer, so correcting it turns a test red rather than
 leaving a comment describing a state the code has left.
 
@@ -785,6 +797,204 @@ does for any authored x.
 from the player's measurement: `PosObjectX` always does both, so all three fixtures measure the
 same composite.
 
+## A second positioning call displaces the first object, by 22 or 23 pixels
+
+MEASURED, 2026-11-21, Stella 7.0c. Open since 2026-09-12, and what was missing was an
+instrument rather than an idea.
+
+### The question, and why it stayed open
+
+`collide-two-objects.asm` established THAT a second `jsr PosObjectX` displaces the object the
+first call placed. It could not say how far, because its probe is a four-pixel playfield block
+and the playfield repeats every 80 pixels: a single block locates a landing only modulo 80, and
+all six swept values came back black rather than bracketing a flip.
+
+Three mechanisms were proposed and each was refuted by one more expensive data point -- a
+constant offset, P1's fine adjustment, and P0's own adjustment applied twice. The cost per data
+point was the problem. A capture answered one yes-or-no question.
+
+### The instrument
+
+`tests/fixtures/tia/landing-sweep.asm` inverts `collide-playfield.asm`. Instead of fixing the
+probe and sweeping the object, it fixes the object and sweeps the PROBE across all twenty
+playfield bits, one trial per frame, keeping each verdict in RAM so that forty bands render at
+once. **One capture reports the landing bin.**
+
+Trials 20-39 repeat the twenty probe positions with `CTRLPF` REF set. That is what lifts the
+answer out of modulo 80. With REF clear the right half repeats the left, so bit *b* lights
+pixels 4b..4b+3 and 80+4b..83+4b; with REF set the right half mirrors, so bit *b* lights
+4b..4b+3 and 156-4b..159-4b. For a landing L >= 80 the repeat index (L - 80) and the mirror
+index (159 - L) sum to 79, and no two numbers summing to 79 share a four-pixel bin, so the two
+halves cannot agree unless L < 80:
+
+| | means |
+|---|---|
+| same bin in both halves | L < 80, and L is in that bin |
+| bins b1 and b2 differ | L >= 80, L in [80+4b1, 83+4b1] and in [156-4b2, 159-4b2] |
+
+Each band carries its own index across it in binary -- five cells, eight pixels each, lit = 1 --
+so the index is read off the one band that matters instead of counted down from the top of the
+screen. That is the [retraction](#retracted-an-object-positioned-in-vertical-blank-wraps)'s
+lesson applied to the readout.
+
+**Resolution is four pixels.** A playfield bit is four wide and nothing subdivides it. Single
+pixels below are recovered by stepping the authored x until the bin moves, not by reading one.
+
+### The known-positive, which is four points and not one
+
+A single call lands an authored x at x + 3, measured 2026-08-30 by a different fixture, so
+every bin is predicted before the run. The four values reach different parts of the instrument,
+because "exactly one band is red" is just as true of a reversed probe table:
+
+| authored x | lands at | predicted bins | Stella | exercises |
+|---|---|---|---|---|
+| 0 | 3 | 0 / 0 | **0 / 0** | PF0 |
+| 40 | 43 | 10 / 10 | **10 / 10** | PF1 |
+| 60 | 63 | 15 / 15 | **15 / 15** | PF2 |
+| 100 | 103 | 5 / 14 | **5 / 14** | the right half, and the REF decode |
+
+The last row carries the weight. Its two bins DIFFER, and that difference is the whole reason
+for the second twenty trials -- a landing at pixel 23 would report bin 5 in both halves. The
+suite also mutates the PF2 table and asserts the answer moves from bin 15 to bin 16, so the
+detector is shown able to fail rather than assumed to be.
+
+### Measured
+
+`landing-sweep-second.asm` is the same ROM plus one call. Fourteen authored x values, each one
+capture:
+
+| authored x | x mod 15 | fine nibble | one call lands at | two calls land at | displaced by |
+|---|---|---|---|---|---|
+| 0 | 0 | left 6 | 3 | **141** | 22 |
+| 1 | 1 | left 5 | 4 | **141** | 23 |
+| 2 | 2 | left 4 | 5 | 5 | -- |
+| 5 | 5 | left 1 | 8 | 8 | -- |
+| 7 | 7 | right 1 | 10 | 10 | -- |
+| 15 | 0 | left 6 | 18 | **156** | 22 |
+| 16 | 1 | left 5 | 19 | **156** | 23 |
+| 17 | 2 | left 4 | 20 | 20 | -- |
+| 21 | 6 | none | 24 | 24 | -- |
+| 30 | 0 | left 6 | 33 | **11** | 22 |
+| 31 | 1 | left 5 | 34 | **11** | 23 |
+| 40 | 10 | right 4 | 43 | 43 | -- |
+| 46 | 1 | left 5 | 49 | **26** | 23 |
+| 60 | 0 | left 6 | 63 | **41** | 22 |
+
+**When the first object's authored x satisfies `x mod 15 == 0`, a following positioning call
+moves it 22 pixels LEFT, wrapping the 160-pixel line. When `x mod 15 == 1`, it moves 23. Every
+other x is undisturbed.**
+
+Two authored positions in every fifteen.
+
+Both magnitudes are exact rather than bins, and they had to be separated. Five readings bound
+the nibble-6 case to exactly 22. The nibble-5 case bounded only to [22, 23], and x = 31 was
+then run because it is a value where 22 and 23 fall in DIFFERENT bins -- it read the 23 bin.
+Taking the two classes to share one magnitude would have been a fitted assumption, not a
+measurement, and it would have been wrong.
+
+### When it fires, the landing does not depend on the fine adjustment at all
+
+The two magnitudes differ by exactly the one pixel that separates the two authored x values, so
+the landings coincide:
+
+| divide-loop iterations | authored x | lands at |
+|---|---|---|
+| 1 | 0 and 1 | **141** |
+| 2 | 15 and 16 | **156** |
+| 3 | 30 and 31 | **11** |
+| 4 | 46 | **26** |
+
+Three confirmed pairs, and the four landings are 15 apart -- the divide loop's own step.
+**A displaced object goes where the coarse strobe alone would send it; the fine adjustment is
+simply lost.** That is a structural clue, and it is the reason the two magnitudes had to be
+measured separately: reporting one number for both classes would have hidden it.
+
+### The second object's position is irrelevant
+
+`P1_X` was varied between 60 and 110 at both an affected x (0) and an unaffected one (40). All
+four captures reproduce their partner exactly. The displacement is a function of the FIRST
+object's authored x alone -- which also finishes off the "P1's fine adjustment" hypothesis that
+`P1_X = 66` had already wounded.
+
+### It explains ten earlier readings that were taken before the rule existed
+
+The 2026-09-12 coarse sweep used a sixteen-pixel block and swept x = 0, 16, ... 144, finding
+**red only at x = 80**. That was recorded at the time as proof the displacement is not a
+constant offset, and it is -- but the rule now predicts each of its ten points, including which
+single one is red:
+
+| x | 0 | 16 | 32 | 48 | 64 | 80 | 96 | 112 | 128 | 144 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `x mod 15` | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| lands at | 141 | 156 | 35 | 51 | 67 | 83 | 99 | 115 | 131 | 147 |
+| predicts | black | black | black | black | black | **RED** | black | black | black | black |
+
+`collide-two-objects.asm`'s own sweep falls out the same way: at x = 0..5 the rule puts the
+object at 141, 141, 5, 6, 7, 8, and none of those is inside a block at pixels 0-3 -- all black,
+which is what was measured. The reversed control puts an undisturbed P0 at 3, which is red.
+
+Ten points and six points, neither gathered with this rule in mind, both predicted exactly.
+That is worth more than the fourteen points the rule was fitted to.
+
+### The rule is scoped to one instruction sequence, and that scope is measured
+
+The effect depends on where the second call's `HMCLR` lands relative to the preceding `HMOVE`,
+so the rule holds for a particular gap and not for "two positioning calls" in general. The gap
+is a TIA-write property, so our own trace measures it directly:
+
+| sequence | HMOVE to next HMCLR | displaces? |
+|---|---|---|
+| `landing-sweep-second.asm`, the fixture the rule was measured with | **57 colour clocks** (19 CPU cycles) | yes, as above |
+| `tank-arena`'s vertical-blank HUD placement | **57 colour clocks** | the rule applies |
+| `tank-arena`'s visible-region band transition | **60 colour clocks** (20 cycles) | **UNTESTED** |
+
+The band transition differs because the compiler emits `lda <zero page>` there -- the actor's x
+comes from RAM -- against the fixture's `lda #imm`. One cycle. Nothing here says whether 20
+cycles behaves like 19, and the compiled tanks happen to sit at authored x values the rule would
+not fire on anyway, so they do not test it either. **Any fix must be verified against both
+gaps, not only against this probe.**
+
+### `tank-arena` is affected, and the earlier claim that it is not was wrong
+
+The HUD is `tank-arena`'s first band and holds two score glyphs, positioned back to back in
+vertical blank at the 57-clock gap the rule was measured at. The first is authored at 60, and
+60 mod 15 is 0:
+
+| glyph | authored | should land at | lands at |
+|---|---|---|---|
+| score P0 | 60 | 63 | **41** |
+| score P1 | 92 | 95 | 95 |
+
+The tanks are placed by the visible-region transition and are unaffected. A screenshot
+measurement made during the retracted work put the first glyph about 21 pixels left of its
+declared position; it was discarded with the method that produced it, and it was close to
+right. A bad method can still return a true number -- which is a reason to re-measure rather
+than to trust it.
+
+### One `sta WSYNC` between the calls removes it
+
+A probe with `sta WSYNC` inserted before the second `jsr PosObjectX` -- so that the second
+call's `HMCLR` begins a fresh line instead of arriving 57 colour clocks after the previous
+`HMOVE` -- reads the undisturbed landing. Run at both magnitudes:
+
+| probe | authored x | displaced reads | measured |
+|---|---|---|---|
+| WSYNC between the calls | 0 (nibble 6) | 15 / 4 | **0 / 0**, undisturbed |
+| WSYNC between the calls | 1 (nibble 5) | 15 / 4 | **1 / 1**, undisturbed |
+
+The cost is one scanline per positioning call after the first: `2n` lines becomes `3n - 1`.
+With five objects that is 14 of vertical blank's 37, so the budget absorbs it. Making that
+change means touching the positioning emitter, `positionLines`, and the golden, so it is its
+own piece of work.
+
+### The mechanism is NOT established
+
+Labelled `inferred` at best. `HMCLR` arrives 57 colour clocks -- 19 CPU cycles -- after the
+preceding `HMOVE` strobe, and the WSYNC probe shows the timing is what matters. The landing
+table above says the fine adjustment is lost when the effect fires, which is a stronger clue
+than the magnitudes were. But the TIA behaviour that produces it is not derived here, and
+neither 22 nor 23 is obviously 15, 19 or any fine-adjust value. The cause is `unknown`.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
@@ -805,11 +1015,19 @@ Carried forward. Nothing in this list may be treated as zero.
   are pixel -1. Coarse positioning happens in the visible region, so nothing in this repo hits
   it, but whether an in-blank clock difference moves an object is untested. Recording the
   colour clock in the golden format is the fix, and it changes the file format.
-- **How far a second positioning call displaces the first object.** THAT it does is measured
-  (2026-09-12, whole-screen colour, with a known-positive); the distance and direction are not,
-  because one lit block locates a landing only modulo 80. Our emulator does not model the
-  effect at all. See
-  [RETRACTED](#retracted-an-object-positioned-in-vertical-blank-wraps).
+- ~~**How far a second positioning call displaces the first object.**~~ MEASURED, 2026-11-21:
+  22 pixels left when the first object's authored `x mod 15` is 0, 23 when it is 1, and not at
+  all otherwise. Fourteen landings, each one Stella capture, plus ten earlier readings the rule
+  predicts without having been fitted to them. Scoped to the 57-colour-clock gap between the
+  calls that the fixture and tank-arena's HUD share; the band transition's 60 is untested. See
+  [A second positioning call displaces the
+  first object by 22 or 23
+  pixels](#a-second-positioning-call-displaces-the-first-object-by-22-or-23-pixels).
+- **WHY it displaces, and whether to model or to prevent it.** The rule and the remedy are
+  measured; the TIA behaviour behind them is not. Our emulator does not reproduce the effect,
+  and inserting one `sta WSYNC` between positioning calls removes it from the emitted ROM --
+  so modelling a sequence the compiler would no longer emit may be the wrong half of the fix.
+  `tank-arena` ships a score glyph 22 pixels out of place until this is decided.
 - **Per-object LINE cost differences.** Ball, missile and player all cost 2 lines through
   `PosObjectX`; no fixture has tried to make them differ. Their landing PIXELS were measured on
   2026-09-27 and do differ -- the player by one -- see
