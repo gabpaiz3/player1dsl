@@ -45,6 +45,7 @@ is testable without the layer above it.
 | `golden.test.ts` | 26 | Controller injection, the golden trace format, and the comparator |
 | `tank-arena-behaviour.test.ts` | 3 | Movement clamping and the measured bound asymmetry |
 | `static-build.test.ts` | 7 | A compiler-emitted ROM against the hand-written reference: 4096 bytes, 262 lines 3/37/192/30, and golden frame 0's visible region record for record |
+| `later-band-scores.test.ts` | 8 | A score band after the first: it builds, positions its scores at their declared x and draws its own digits; three and four scores hold 262 lines, static and with rules; the glyph-pointer line it costs is charged under `E705` |
 
 ### Assembler — `packages/assembler/test/`
 

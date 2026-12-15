@@ -381,6 +381,12 @@ score at top_center style bcd digits 4 value score
 score opponent_score at top_right style bcd digits 2 value opponent_score
 ```
 
+A score may sit in any band, not only the first: a band holds at most two scores (they take
+the player objects, `E501`), and a later score band pays a band transition like any other
+band, positioning its scores at their declared x. Every score's digit pointer is rebuilt each
+frame in vertical blank, 24 cycles a score; past two, that block needs a line of its own,
+which the compiler inserts and charges (§13, "`E704` is retired").
+
 The initial kernel favors stable timing and minimal RAM/ROM over arbitrary fonts or per-digit colors. Complex HUDs, labels, and animated scoreboards remain later kernels. This makes score display practical in the first `tank-arena` example without silently consuming the actors needed by gameplay.
 
 > **Open: `digits 4` is more expensive than this section implies.**
@@ -594,10 +600,18 @@ reach it, and the code is not to be reused. `E705` holds positioning and rule li
 36 of vertical blank's 37, so the region always has at least one line's 76 cycles more than
 the rules' lines; `E706` holds every rule fragment to 76 cycles. A cycle overrun therefore
 needs more than 76 cycles of code with no WSYNC of its own, and the only such code is the
-glyph-pointer block at 24 cycles a score, which §7.1's one or two scores keep at 48. The
-compiler still reports vertical blank's cycles spent; it no longer gates on them. A third
-score would need a **per-line** gate on that block, not a region-wide one: three scores and
-the first positioning call's preamble already overrun the single line they share.
+glyph-pointer block at 24 cycles a score. The compiler **lines** that block: it inserts a
+WSYNC wherever the next score's pointer code, or the code after the block, would carry a line
+past 76 cycles, re-reads every line the block touches to prove each fits, and counts the
+inserted lines under `E705` with positioning and the rules. With K such lines, `E705` leaves
+`available` at least `76 * (L + K + 1)`, and the block spends at most `76 * (K + 1)` of it.
+The compiler still reports vertical blank's cycles spent; it no longer gates on them.
+
+The hazard a third score raised was **per line**, not per region, and was measured: the
+block shares a line with the first positioning call, and before the lining three or four
+scores ran that line to 88–117 cycles and produced a 263-line frame while a region-wide sum
+reported thousands of cycles free (`docs/session-logs/2026-12-14.md`). One or two scores fit
+on the shared line, so the lining inserts nothing for them and their output is unchanged.
 
 ### Decisions
 

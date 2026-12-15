@@ -104,6 +104,38 @@ function wsyncLoop(count: number, label: string): string[] {
 }
 
 /**
+ * The code vertical blank's first line runs before `setup` does.
+ *
+ * Exported so the compiler can COST it rather than restate it: setup code with
+ * no WSYNC of its own shares this line, and a cycle count that hard-coded the
+ * five cycles here would silently go stale the day this changed.
+ */
+export function vsyncEnd(): string[] {
+  return ['    lda #0', '    sta VSYNC'];
+}
+
+/**
+ * The code vertical blank runs after `setup`, through the VBLANK write.
+ *
+ * Exported for the same reason as `vsyncEnd`: setup that ends without a WSYNC
+ * shares a line with the start of this.
+ */
+export function vblankTail(blankRemaining: number): string[] {
+  return [
+    '    lda #0                  ; survives the loop below; WSYNC does not touch A',
+    ...wsyncLoop(blankRemaining - 1, '.vblank'),
+    // The last vertical-blank WSYNC is emitted OUTSIDE the loop, with nothing
+    // between it and the VBLANK write. The visible kernel's first row group
+    // writes PF0, whose deadline is pixel 0, and the two cycles a `dex`/`bne`
+    // fall-through would spend here come straight out of that line's
+    // horizontal blank. The reference reaches its last write on this line at
+    // colour clock 66 of 68; there is no room to give away.
+    '    sta WSYNC',
+    '    sta VBLANK              ; blanking off; the visible region starts here',
+  ];
+}
+
+/**
  * Wrap a visible-region kernel in a complete NTSC frame loop.
  *
  * Returns a whole assembler source: equates, reset, the frame loop, the
@@ -167,21 +199,11 @@ export function emitFrame(options: FrameOptions): string[] {
     '    lda #2',
     '    sta VSYNC',
     ...wsyncLoop(NTSC_VSYNC_LINES, '.vsync'),
-    '    lda #0',
-    '    sta VSYNC',
+    ...vsyncEnd(),
     '',
     `; --- vertical blank: ${NTSC_VBLANK_LINES} lines, ${setupLines} of them inside setup ---`,
     ...setup,
-    '    lda #0                  ; survives the loop below; WSYNC does not touch A',
-    ...wsyncLoop(blankRemaining - 1, '.vblank'),
-    // The last vertical-blank WSYNC is emitted OUTSIDE the loop, with nothing
-    // between it and the VBLANK write. The visible kernel's first row group
-    // writes PF0, whose deadline is pixel 0, and the two cycles a `dex`/`bne`
-    // fall-through would spend here come straight out of that line's
-    // horizontal blank. The reference reaches its last write on this line at
-    // colour clock 66 of 68; there is no room to give away.
-    '    sta WSYNC',
-    '    sta VBLANK              ; blanking off; the visible region starts here',
+    ...vblankTail(blankRemaining),
     '',
     `; --- visible: ${NTSC_VISIBLE_LINES} lines ---`,
     ...kernel,
