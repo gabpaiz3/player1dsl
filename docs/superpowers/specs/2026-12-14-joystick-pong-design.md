@@ -3,8 +3,9 @@
 **Date:** 2026-12-14
 **Status:** proposal. The four surface-syntax choices below were made by the user on 2026-12-14.
 The open questions at the end are not yet decided.
-**Gate:** no golden is recorded until the positioning fix (`sta WSYNC` between positioning
-calls) has landed on `main`. See [Sequencing](#sequencing).
+**Gate:** no golden is recorded until the positioning fix, branch
+`wsync-between-positioning`, has merged to `main`. That branch puts `sta WSYNC` between
+positioning calls and aligns `PosObjectX` to 16 bytes. See [Sequencing](#sequencing).
 
 ## Why this game
 
@@ -31,7 +32,9 @@ The continuation prompt says `ball-and-paddles.asm` is "the kernel shape pong ne
 measured". That holds for the band boundary only. These findings change the scope:
 
 1. **No per-line kernel exists that can draw a ball.**
-   - What `ball-and-paddles.asm` measured is the boundary cost at n = 3, which is 7 lines. Its
+   - What `ball-and-paddles.asm` measured is the boundary cost at n = 3, which is 7 lines, in
+     the old back-to-back positioning shape. With the fix it is 3n = 9 (see
+     [Budget impact](#budget-impact)). Its
      header says both bands emit only WSYNCs. `GRP0`, `GRP1` and `ENABL` are written once in
      vertical blank, so all three objects are full height.
    - The field loop of `two-sprite-static-field` has **5 free cycles per line**, measured on
@@ -312,23 +315,38 @@ needs a fixture before it is trusted. See open question 3.
 Measured numbers carry their source. Derived numbers are labelled as derived, and none of them
 may be treated as settled.
 
+**Positioning costs are the post-fix ones.** Branch `wsync-between-positioning` makes
+`positionLines(n) = 3n − 1` (vertical blank) and `repositionLines(n) = 3n` (a visible band
+boundary), both in `packages/runtime/src/catalog.ts`. This budget uses those. The 2n and 2n + 1
+figures measured by `ball-and-paddles.asm` and `tank-arena` are the **old shape**, where calls
+ran back to back. `ball-and-paddles.asm` still calls `PosObjectX` back to back, so its
+measured 7 at n = 3 is **not** the current cost and must not be quoted as one.
+
 ### Visible region (192 lines)
 
 | Row | Lines | Status |
 |---|---|---|
 | HUD (`bcd-score-band`) | 12 | authored; entry 0, **measured** |
-| Transition, ball placed at the boundary (n = 3) | **7** with today's routine | **measured** (`ball-and-paddles`) |
-| ″ after the positioning fix | **9** = (3n − 1) + 1 | **derived**, to be re-measured |
-| Transition, ball placed in vertical blank (n = 2) | **5** with today's routine | **measured** (`tank-arena`) |
-| ″ after the positioning fix | **6** | **derived**, to be re-measured |
+| Transition, ball placed at the boundary (n = 3) | **9** = 3n | set by the fix branch; **not yet measured at n = 3** (the old shape measured 7) |
+| Transition, ball placed in vertical blank (n = 2) | **6** = 3n | set by the fix branch; the old shape measured 5 on `tank-arena` |
 | Field entry line | 0 or 1 | **unmeasured** for the new entry. `two-sprite-static-field` measured 1 |
 | Field loop | remainder: 192 − 12 − 6 − 1 = **173** in the recommended layout | solved by the ledger |
+
+Phase B re-measures the boundary at n = 3 in the new shape. Either `ball-and-paddles.asm`
+gains the WSYNC between calls, keeping the old shape as a recorded contrast the way the wrong
+extraction is kept, or a sibling fixture measures it. Until then, 9 is a value the compiler
+charges, not a measurement.
 
 The 60-colour-clock case matters here. `kernel-measurements.md` marks the visible-region
 transition's 60-clock HMOVE-to-HMCLR gap as **UNTESTED** for displacement. That transition is
 exactly what `rally` exercises with three objects. With the WSYNC fix the gap disappears, since
 `HMCLR` begins a fresh line, but that has to be checked on `rally`'s own transition and not
 inferred from `tank-arena`'s.
+
+**ROM:** `PosObjectX` now begins with `align 16`, which costs up to 15 bytes, so its divide loop
+can never cross a page. A crossing rendered objects 3 pixels right per divide step. That is
+negligible against 4 KiB, but it is one more reason to compute byte counts rather than copy
+them.
 
 ### Per-line cycles in the field (76 per line)
 
@@ -351,7 +369,7 @@ prints the real figures once the lowering exists.
 
 | Work | Lines (derived) |
 |---|---|
-| HUD glyph positioning, n = 2, after the fix | 5 (`positionLines` 3n − 1; today 4) |
+| HUD glyph positioning, n = 2 | 5 (`positionLines` = 3n − 1, after the fix; the old shape was 4) |
 | Ball positioned in vertical blank, if adopted | +3 |
 | Two vertical paddle moves, 2 fragments each | 4 |
 | Ball `moves by velocity`, one fragment per axis | 2 |
@@ -435,22 +453,24 @@ One branch per plan. Each phase below becomes its own implementation plan under
 | # | Phase | Depends on | Can start before the fix lands? |
 |---|---|---|---|
 | A | Parser, AST, `p1 fmt`, checker and IR for the four forms, and the new diagnostics | — | **yes** |
-| B | Measurement: `paddles-and-ball.asm`, plus the ball-in-vertical-blank fixture if adopted. Results go in `kernel-measurements.md` | open questions 1 and 3 | **yes**, with the fixture using the fixed sequence (`WSYNC` between calls) itself |
+| B | Measurement: `paddles-and-ball.asm`, the n = 3 boundary in the new 3n shape, and the ball-in-vertical-blank fixture if adopted. Results go in `kernel-measurements.md` | open questions 1 and 3 | **yes**, with each fixture using the fixed sequence itself: a `WSYNC` between calls and an aligned `PosObjectX` |
 | C | Runtime: the new catalog entry and field `applies`, its emitter and `EMITTERS` row, the borderless decomposition, ball binding, ball bounds, and the `CTRLPF`/`COLUPF` init | B | **yes** |
 | D | Lowering: velocity move, negation and assignment, edge events, vertical-only move; extend `checkBudget` | A, C | **yes** |
 | E | `examples/rally/`, behaviour tests, comparator deadlines for GRP and ENABL, Stella review | D | **yes**, but no golden |
-| **F** | **Golden.** Rebase on `main`, rebuild, check the HUD glyph landing and the visible transition in Stella, then record `rally.trace` | **the positioning fix merged on `main`**, and E | **no** |
+| **F** | **Golden.** Rebase on `main`, rebuild, check the HUD glyph landing and the visible transition in Stella, then record `rally.trace` | **branch `wsync-between-positioning` merged on `main`**, and E | **no** |
 | G | SPEC updates: `int8` realised (§4.2), §4.3 rule order, §9 table, §13 codes; session log; `next-session.md` | F | — |
 
 **Why F waits.** A second positioning call currently displaces the first object by 22 pixels
 when its authored `x mod 15` is 0, and by 23 when it is 1. `rally`'s HUD places `score p0` at
 60, and 60 mod 15 = 0. A golden recorded now would hold the compiler to a glyph 22 pixels out of
-place. The fix also changes `positionLines` from 2n to 3n − 1, so every line number below
-vertical blank moves, and a golden recorded before it is wrong in two ways at once.
+place. The fix also changes `positionLines` from 2n to 3n − 1 and `repositionLines` from
+2n + 1 to 3n, so every line number below vertical blank moves. The `align 16` also moves
+`PosObjectX` in the ROM. A golden recorded before the fix is wrong in all three ways at once.
+The gate is **that branch's PR merged**, not any fix for the displacement in general.
 
-**What A–E must not assume:** that `repositionLines` returns its current values. Tests in C and
-D should compute from `repositionLines` and `positionLines` and not from literals, or they
-break when the fix lands.
+**What A–E must not assume:** which `repositionLines` and `positionLines` values are on
+whatever `main` they branched from. Tests in C and D should compute from those two functions and
+not from literals, so they hold on both sides of the merge.
 
 ## Open questions for the user
 
