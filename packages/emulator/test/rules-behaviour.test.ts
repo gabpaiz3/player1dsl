@@ -215,9 +215,10 @@ describe('a rule longer than one scanline still costs whole frames', () => {
    * take one line, so the frame came out **261** on every frame without
    * contact. A cost that depends on the input can only be refused.
    *
-   * This is the first gate in the E70x range that anything has been seen to
-   * trip -- E704 still has not -- so it is asserted by code and by the number
-   * it reports, not merely by its existence.
+   * This was the first gate in the E70x range that anything was seen to trip
+   * -- E704 never was, and was deleted as unreachable on 2026-12-14 -- so it
+   * is asserted by code and by the number it reports, not merely by its
+   * existence.
    */
   it.each([3, 4])('refuses %i actions rather than emitting a variable-length frame', (actions) => {
     expect(() => frameLengths(actions)).toThrow(/E706/);
