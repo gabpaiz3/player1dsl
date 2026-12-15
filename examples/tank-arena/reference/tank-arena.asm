@@ -319,8 +319,9 @@ MainLoop
     ; columns. Repositioning is not free and cannot happen in VBLANK, because
     ; VBLANK is over -- the HUD has already been drawn.
     ;
-    ; PosObjectX costs 2 scanlines per object, so this boundary costs 4 VISIBLE
-    ; scanlines. SPEC.md 4.4's band model budgets ZERO for it: 12 + 168 + 12
+    ; PosObjectX costs 2 scanlines per object, and one more separates the two
+    ; calls, so this boundary costs 5 VISIBLE scanlines before the comb line.
+    ; SPEC.md 4.4's band model budgets ZERO for it: 12 + 168 + 12
     ; sums to exactly 192 with nothing left for the transition.
     ;
     ; The HMOVE comb also lands on visible lines here, unlike the VBLANK case.
