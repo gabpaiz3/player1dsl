@@ -154,7 +154,11 @@ function bandGap(lastLineAbove: number, firstLineBelow: number): number {
  * cost were really linear in n alone.
  */
 describe('the reposition cost rule', () => {
-  it('spends 2n + 1 visible lines repositioning n objects, at n = 3', () => {
+  // ball-and-paddles.asm calls PosObjectX back to back, so this measures the
+  // shape the compiler emitted until 2026-12-14 -- 2n + 1 -- not the 3n it
+  // emits now. Kept as the record of that measurement; the n = 2 case below is
+  // the current rule, read off tank-arena.
+  it('spends 2n + 1 visible lines on back-to-back calls, at n = 3', () => {
     const frame = frameOf('ball-and-paddles');
     const colubk = writesTo(frame, 'COLUBK').filter((w) => w.line >= 40);
     expect(colubk.map((w) => w.value)).toEqual([0xc4, 0x04]); // the two band marks
@@ -164,7 +168,7 @@ describe('the reposition cost rule', () => {
     expect(bandGap((top?.line ?? 0) + TOP_LINES - 1, bottom?.line ?? 0)).toBe(7);
   });
 
-  it('spends 2n + 1 visible lines repositioning n objects, at n = 2', () => {
+  it('spends 3n visible lines repositioning n objects, at n = 2', () => {
     // tank-arena's own boundary, read with the same formula and different marks:
     // the HUD's last glyph write, and the top wall's first PF0 write.
     const frame = frameOf('tank-arena');
@@ -174,7 +178,8 @@ describe('the reposition cost rule', () => {
     const firstWall = writesTo(frame, 'PF0').find((w) => w.line > (lastGlyph?.line ?? 0));
     expect(lastGlyph, 'no HUD glyph writes found').toBeDefined();
     expect(firstWall, 'no wall PF0 write found').toBeDefined();
-    expect(bandGap(lastGlyph?.line ?? 0, firstWall?.line ?? 0)).toBe(5);
+    // 6 since 2026-12-14: two per object, one between the calls, one comb line.
+    expect(bandGap(lastGlyph?.line ?? 0, firstWall?.line ?? 0)).toBe(6);
   });
 
   it('does not measure the boundary as the span of its own writes', () => {

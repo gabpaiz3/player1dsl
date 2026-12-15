@@ -82,18 +82,18 @@ export interface TemplateEntry {
  * Visible scanlines charged to reposition `count` movable objects at a band
  * boundary.
  *
- * MEASURED: two scanlines per object for the RESPx strobe, plus one to absorb
- * the HMOVE comb on a line whose background can hide it. The comb cannot be
- * suppressed, only placed.
+ * MEASURED: `positionLines(count)` -- two scanlines per object for the RESPx
+ * strobe and one between consecutive calls -- plus one to absorb the HMOVE comb
+ * on a line whose background can hide it. The comb cannot be suppressed, only
+ * placed. 3n in all; it was 2n + 1 until 2026-12-14, when the calls were
+ * separated because back to back they displaced the first object in Stella.
  *
- * This lives in the runtime rather than the compiler because 2-per-object and
- * the +1 are properties of the positioning routine the runtime emits. The
- * compiler derives only `count`.
+ * This lives in the runtime rather than the compiler because these counts are
+ * properties of the positioning routine the runtime emits. The compiler derives
+ * only `count`.
  */
 export function repositionLines(count: number): number {
-  // Still back to back at a visible boundary, so still 2n + 1. The separator
-  // `positionLines` charges for is emitted in vertical blank only, for now.
-  return count === 0 ? 0 : 2 * count + 1;
+  return count === 0 ? 0 : positionLines(count) + 1;
 }
 
 /**

@@ -26,8 +26,13 @@ describe('repositionLines', () => {
   // HUD -> field boundary repositions 2 objects and occupies frame lines
   // 52-56, which is 5 lines. Two per object for the RESPx strobe, plus one to
   // absorb the HMOVE comb on a line whose background can hide it.
-  it('charges 2n + 1 visible lines to reposition n objects', () => {
-    expect(repositionLines(2)).toBe(5);
+  //
+  // REVISED 2026-12-14 to 3n: the calls are now separated by one line each,
+  // because back to back the next call's HMCLR shared the previous HMOVE's
+  // line and Stella displaced the first object. The boundary is `positionLines`
+  // plus the comb line, which is 6 for two objects, frame lines 52-57.
+  it('charges 3n visible lines to reposition n objects', () => {
+    expect(repositionLines(2)).toBe(6);
     expect(repositionLines(1)).toBe(3);
   });
 

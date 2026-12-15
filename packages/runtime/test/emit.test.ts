@@ -109,16 +109,17 @@ describe('scanlines emitted against scanlines the ledger charged', () => {
     expect(wsyncLines([...entry.body, ...loop.body])).toBe(1 + 158);
   });
 
-  it('spends five lines repositioning two objects at a visible boundary', () => {
-    // Four from the routine, one to absorb the HMOVE comb. The routine's own
-    // WSYNCs are inside PosObjectX, so only the comb line is visible here --
+  it('spends six lines repositioning two objects at a visible boundary', () => {
+    // Four from the routine, one between the calls, one to absorb the HMOVE
+    // comb. The routine's own WSYNCs are inside PosObjectX, so only the
+    // separator and the comb line are visible here --
     // which is exactly why the count is asserted against the ledger's 5 in
     // static-build.test.ts rather than only here.
     const moves = [
       { object: 'p0' as const, x: 'tank0X' },
       { object: 'p1' as const, x: 'tank1X' },
     ];
-    expect(wsyncLines(emitTransition({ moves, visible: true }))).toBe(1);
+    expect(wsyncLines(emitTransition({ moves, visible: true }))).toBe(2);
   });
 
   it('separates consecutive positioning calls in vertical blank by one line', () => {

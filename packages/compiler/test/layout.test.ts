@@ -53,7 +53,7 @@ describe('layout', () => {
     const groups = layout(tankArena().scene).rowGroups;
     expect(groups.map((g) => [g.band, g.kind, g.template, g.lines])).toEqual([
       ['hud', 'glyphs', 'bcd-score-band', 12],
-      ['field', 'transition', null, 5],
+      ['field', 'transition', null, 6],
       ['field', 'run', 'solid-run', 8],
       ['field', 'entry', 'two-sprite-static-field', 1],
       ['field', 'loop', 'two-sprite-static-field', 'remainder'],

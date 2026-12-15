@@ -357,12 +357,10 @@ export interface TransitionContext {
 export function emitTransition(ctx: TransitionContext): string[] {
   const calls = ctx.moves.flatMap(({ object, x }, i) => [
     // Not on the line the previous call's HMOVE was strobed on. Back to back,
-    // this call's HMCLR lands 57 colour clocks after that HMOVE and displaces
-    // the previous object by 22 or 23 pixels in Stella. `positionLines` charges
-    // for this line.
-    ...(i > 0 && !ctx.visible
-      ? ['    sta WSYNC               ; keep HMCLR off the HMOVE line']
-      : []),
+    // this call's HMCLR lands 57 colour clocks after that HMOVE (60 when x
+    // comes from RAM, as at a band transition) and Stella displaced the
+    // previous object by 22 or 23 pixels. `positionLines` charges for this line.
+    ...(i > 0 ? ['    sta WSYNC               ; keep HMCLR off the HMOVE line'] : []),
     `    lda ${x}`,
     `    ldx #${OBJECT_INDEX[object]}          ; ${object}`,
     '    jsr PosObjectX',
@@ -399,6 +397,13 @@ export function emitTransition(ctx: TransitionContext): string[] {
  */
 export function positioningRoutine(): string[] {
   return [
+    // Sixteen-byte alignment keeps `.divide` and the instruction after its
+    // `bcs` on one page. A taken branch across a page costs a cycle more, and
+    // per iteration that is three pixels: a routine landing 247-250 bytes into
+    // a page put every object 3 pixels right per divide step. Where it lands is
+    // a function of how much code each game emits ahead of it, so it is fixed
+    // here rather than hoped for. Costs at most 15 bytes.
+    '    align 16',
     'PosObjectX subroutine',
     '    sta HMCLR               ; only THIS object may move when HMOVE strobes',
     '    sta WSYNC               ; line 1: begin from a known beam position',
