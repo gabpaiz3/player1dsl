@@ -13,8 +13,10 @@
 ; MEASURED 2026-12-14, Stella 7.0c, all fifteen residues: the first object
 ; lands 22 pixels LEFT when its authored x mod 15 is 0, and is undisturbed
 ; at every other residue -- including 1, which displaces at 57. tank-arena
-; repositions both tanks at this gap every frame from RAM, so tank 0 jumped
-; 22 pixels whenever its x passed a multiple of 15.
+; repositions both tanks at this gap every frame from RAM, so tank 0 sat 22
+; pixels left on every frame its x was a multiple of 15. Measured at x = 15,
+; 30, 60 and 135 as well, the positions a tank can reach, with x = 16 as the
+; control.
 ;
 ; READ IT exactly as landing-sweep.asm: its header explains the forty bands,
 ; the REF half, and why the answer is a four-pixel bin.
@@ -218,7 +220,7 @@ MainLoop
     jmp MainLoop
 
 ; ---------------------------------------------------------------------------
-; Byte for byte the routine the compiler emits, and the one
+; Byte for byte the routine the compiler emits, less its `align 16`, and the one
 ; collide-playfield.asm uses. Copied rather than shared because a fixture that
 ; drifted from the compiler would answer a question about itself.
 ; ---------------------------------------------------------------------------

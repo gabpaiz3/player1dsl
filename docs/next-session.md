@@ -114,7 +114,7 @@ wants more detail than the prompt carries.
 > Two more defects turned up while doing it, and both are fixed:
 >
 > - **The tanks jumped in play.** The band transition loads x from RAM, so its gap is 60
->   colour clocks, not 57, and at 60 tank 0 landed 22 pixels left whenever its x was a
+>   colour clocks, not 57, and at 60 tank 0 landed 22 pixels left on every frame its x was a
 >   multiple of 15. The November entry had called the tanks unaffected, from their starting
 >   positions alone.
 > - **`PosObjectX` sat two bytes from a page edge.** Four inserted bytes put `bcs .divide`

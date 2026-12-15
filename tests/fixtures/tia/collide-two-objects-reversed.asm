@@ -123,7 +123,7 @@ MainLoop
     jmp MainLoop
 
 ; ---------------------------------------------------------------------------
-; Byte for byte the routine the compiler emits, and the one
+; Byte for byte the routine the compiler emits, less its `align 16`, and the one
 ; collide-playfield.asm uses. Copied rather than shared because a fixture that
 ; drifted from the compiler would answer a question about itself.
 ; ---------------------------------------------------------------------------

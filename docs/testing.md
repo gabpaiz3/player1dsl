@@ -32,19 +32,32 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-116 tests across 14 files. They fall into four layers, and the layering matters: each one
-is testable without the layer above it.
+406 tests across 42 files, regenerated from the suite on 2026-12-14. It had said 116 across
+14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
+editing counts by hand. They fall into four layers, and the layering matters: each one is
+testable without the layer above it.
 
 ### Hardware model — `packages/emulator/test/`
+
+Includes the tests that hold compiled ROMs against the hardware model, because that is the
+layer they need.
 
 | File | Tests | Covers |
 |---|---|---|
 | `frame-timing.test.ts` | 4 | The reference ROM is 4096 bytes and produces a stable 262-scanline frame split 3/37/192/30. Validated against Stella independently. |
 | `timing-fixtures.test.ts` | 3 | WSYNC and the 6532 timer, each isolated by its own diagnostic ROM |
+| `write-timing.test.ts` | 3 | A bus access lands on the instruction's final cycle |
 | `trace.test.ts` | 5 | TIA write tracing and late-write detection |
-| `golden.test.ts` | 26 | Controller injection, the golden trace format, and the comparator |
+| `objects.test.ts` | 18 | Player position, NUSIZ copies, HMOVE motion, and the playfield's bit order |
+| `collision.test.ts` | 12 | The fifteen collision latches: level rather than edged, and cleared by CXCLR |
+| `golden.test.ts` | 33 | Controller injection, the golden trace format, and the comparator |
+| `kernel-fixtures.test.ts` | 13 | The kernel fixtures' measured line costs, including the reposition rule: 3n at tank-arena's boundary, while `ball-and-paddles.asm` still records the old back-to-back 2n + 1 |
+| `tia-fixtures.test.ts` | 19 | The TIA diagnostic ROMs against Stella's answers: one HMOVE moving every object, where RESPx, RESMx and RESBL land, the second-call displacement, and the landing-sweep instrument with its four-point known-positive |
+| `positioning-gap.test.ts` | 12 | No positioning call strobes HMCLR on the previous call's HMOVE line, in both ROMs and both regions; every tank lands at x + 3 for every x; the shipped gaps equal the Stella-verified ones; each landing-sweep fixture has the gap it was measured at; every fixture's divide loop is page-safe |
 | `tank-arena-behaviour.test.ts` | 3 | Movement clamping and the measured bound asymmetry |
-| `static-build.test.ts` | 7 | A compiler-emitted ROM against the hand-written reference: 4096 bytes, 262 lines 3/37/192/30, and golden frame 0's visible region record for record |
+| `static-build.test.ts` | 9 | A compiler-emitted ROM against the hand-written reference: 4096 bytes, 262 lines 3/37/192/30, and golden frame 0's visible region record for record |
+| `rules-behaviour.test.ts` | 14 | The compiled tank-arena obeys its own rules: clamps, one joystick per tank, debounced scoring, all ninety golden frames, and 262-line frames under rules longer than a scanline |
+| `scene-shapes.test.ts` | 6 | Scenes one edit away from the example, compiled and run: actors in the first band, fewer scores than objects, a named movement bound, actors drawn from different sprites |
 
 ### Assembler — `packages/assembler/test/`
 
@@ -59,14 +72,19 @@ is testable without the layer above it.
 |---|---|---|
 | `catalog.test.ts` | 10 | The catalog's own invariants, fed deliberately malformed entries |
 | `entries.test.ts` | 10 | The three entries against the measurements that produced them |
+| `costs.test.ts` | 8 | `positionLines` (3n - 1), `repositionLines` (3n), and template entry costs |
 | `select.test.ts` | 9 | Selection, its tie-break, and the two ways a request goes unsatisfied |
 | `timing-agreement.test.ts` | 3 | Declared write timing against the emulator's hardware table |
-| `registers.test.ts` | 4 | The emitter's equates against that same table |
+| `registers.test.ts` | 7 | The emitter's equates against that same table |
+| `cycles.test.ts` | 20 | The cycle model against the CPU, worst-case costing, and `fragmentCosts`' split on WSYNC |
 | `frame.test.ts` | 8 | The NTSC frame driver, counted in WSYNCs |
-| `emit.test.ts` | 12 | Scanlines emitted against scanlines charged, and registers written against registers declared |
+| `emit.test.ts` | 20 | Scanlines emitted against scanlines charged, including the line between positioning calls, and registers written against registers declared |
+| `positioning-routine.test.ts` | 1 | The emitted `PosObjectX` keeps its divide loop on one page behind every amount of preceding code from 0 to 255 bytes |
+| `bounds.test.ts` | 6 | Movement bounds derived from geometry |
+| `collisions.test.ts` | 8 | Which latch bit a pair of objects reads |
 | `font.test.ts` | 6 | The digit font against the glyph bytes the golden records |
 
-### Compiler front end — `packages/parser/test/`, `packages/compiler/test/`
+### Compiler — `packages/parser/test/`, `packages/compiler/test/`
 
 | File | Tests | Covers |
 |---|---|---|
@@ -76,13 +94,18 @@ is testable without the layer above it.
 | `format.test.ts` | 6 | Idempotency and byte-for-byte round-trip of the example |
 | `tank-arena.test.ts` | 6 | The example parses and matches the reference ROM's constants |
 | `check.test.ts` | 12 | Name resolution, range checks, and that no hardware detail leaks into the game IR |
-| `ram.test.ts` | 8 | Allocation, the stack reservation, and determinism |
+| `ram.test.ts` | 12 | Allocation, the stack reservation, and determinism |
+| `layout.test.ts` | 7 | Binding objects to bands and decomposing a scene into row groups |
+| `ledger.test.ts` | 9 | The line ledger: the derived field height, frame-line placement, the E503 gate measured against a balance point it asserts, and `formatLedger` |
+| `rules.test.ts` | 20 | Lowering moves, score additions and collision rules to assembly |
+| `budget.test.ts` | 6 | The vertical-blank cycle budget |
 
 ### CLI — `packages/cli/test/`
 
 | File | Tests | Covers |
 |---|---|---|
-| `cli.test.ts` | 6 | `p1 check` and `p1 fmt` exit codes and output |
+| `cli.test.ts` | 9 | `p1 check` and `p1 fmt` exit codes and output, including E503 on a frame that does not balance |
+| `build.test.ts` | 9 | `p1 build --static`, and its ledger agreeing with `p1 check`'s |
 
 `run()` returns an exit code and never calls `process.exit`, so the CLI is tested without
 spawning a process.

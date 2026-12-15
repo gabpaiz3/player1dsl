@@ -989,9 +989,26 @@ re-measure rather than to trust it.
 **The tanks were affected too, and worse.** This section first said they were unaffected,
 because they sat at x values the 57-clock rule does not fire on. But they are repositioned at
 the 60-clock band transition every frame from RAM, and at 60 a tank 0 whose x is a multiple of
-15 lands 22 pixels left. A driven tank passes through that residue, so in play tank 0 jumped 22
-pixels for one frame in fifteen positions. The HUD digit was static and merely wrong; this one
-was a visible glitch. Both are fixed: see below.
+15 lands 22 pixels left -- displaced on EVERY frame it sits there, not once. A driven tank
+passes through those positions, so in play tank 0 jumped 22 pixels left at each multiple of 15
+and back as it moved on. The HUD digit was static and merely wrong; this one was a visible
+glitch. Both are fixed: see below.
+
+The fifteen-residue sweep at 60 was all at x < 15, and a tank is bounded to 8-144, so the
+claim was first checked at x a tank can actually occupy. Predictions were written before the
+run:
+
+| x | one call lands | displaced 22 | predicted | Stella |
+|---|---|---|---|---|
+| 15 | 18 (4 / 4) | 156 (19 / 0) | 19 / 0 | **19 / 0** |
+| 30 | 33 (8 / 8) | 11 (2 / 2) | 2 / 2 | **2 / 2** |
+| 60 | 63 (15 / 15) | 41 (10 / 10) | 10 / 10 | **10 / 10** |
+| 135 | 138 (14 / 5) | 116 (9 / 10) | 9 / 10 | **9 / 10** |
+| 16, the control | 19 (4 / 4) | -- | 4 / 4 | **4 / 4** |
+
+And with the separating line, x = 30 read 8 / 8 and x = 135 read 14 / 5: undisturbed. Every
+fixture's divide loop was checked page-safe first, since none of the earlier readings at this
+gap had taken a single `bcs` branch and so could not have shown a crossing.
 
 ### One `sta WSYNC` between the calls removes it
 

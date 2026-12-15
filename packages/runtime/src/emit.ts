@@ -375,10 +375,14 @@ export function emitTransition(ctx: TransitionContext): string[] {
 /**
  * The positioning routine, shared with the reference kernel.
  *
- * Two scanlines per object, which is what `positionLines` charges. The loop
- * body is 5 CPU cycles = 15 colour clocks, which is the only reason 15 appears
- * here; the hardware granularity is 3 colour clocks. HMPx then trims by -8..+7
- * and HMOVE applies it.
+ * Two scanlines per call. `positionLines` charges those plus the one line
+ * `emitTransition` puts BETWEEN consecutive calls -- `3n - 1` for n -- because
+ * back to back the next call strobed HMCLR on this call's HMOVE line and Stella
+ * displaced the object this call placed.
+ *
+ * The loop body is 5 CPU cycles = 15 colour clocks, which is the only reason 15
+ * appears here; the hardware granularity is 3 colour clocks. HMPx then trims by
+ * -8..+7 and HMOVE applies it.
  *
  * HMP0+x covers $20-$24 and RESP0+x covers $10-$14, so one routine serves all
  * five movable objects.

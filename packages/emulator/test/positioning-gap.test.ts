@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { assembleSource } from '@player1dsl/assembler';
 import { build, check } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import { NTSC_FIRST_VISIBLE_LINE } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { Machine } from '../src/index.ts';
-import { romFor } from './support/roms.ts';
+import { fixtureSource, ROM_SOURCES, romFor } from './support/roms.ts';
 
 const HMOVE = 0x2a;
 const HMCLR = 0x2b;
@@ -167,5 +168,85 @@ describe('each landing-sweep fixture has the gap its measurement was made at', (
     const found = gaps('landing-sweep-separated');
     expect(found.length).toBe(1);
     expect(found[0]?.sameLine).toBe(false);
+  });
+});
+
+/**
+ * The shipped ROMs strobe HMCLR at exactly the gaps the remedy was verified at.
+ *
+ * The separated fixtures read undisturbed in Stella at all fifteen residues:
+ * `landing-sweep-separated.asm` at 258 colour clocks, and the zero-page variant
+ * at 261. Those numbers are what the Stella result is ABOUT. If the compiled
+ * ROM ran at some other gap, "verified in Stella" would be an analogy rather
+ * than a measurement of the thing shipped, so the link is asserted.
+ */
+describe('the shipped ROMs use the gaps the remedy was verified at', () => {
+  const roms = {
+    'the compiled tank-arena': () => build(check(parse(readFileSync(SOURCE, 'utf8'), SOURCE))).rom,
+    'the hand-written reference kernel': () => romFor('tank-arena'),
+  };
+  for (const [name, rom] of Object.entries(roms)) {
+    it(name, () => {
+      const machine = new Machine(rom());
+      machine.runFrame();
+      machine.runFrame();
+      const writes = machine.runFrame({ trace: true }).writes ?? [];
+      const gaps: { from: number; to: number; clocks: number }[] = [];
+      for (const [i, w] of writes.entries()) {
+        if (w.register !== HMOVE) continue;
+        const next = writes.slice(i + 1).find((n) => n.register === HMCLR || n.register === HMOVE);
+        if (next?.register !== HMCLR) continue;
+        gaps.push({
+          from: w.line,
+          to: next.line,
+          clocks: (next.line - w.line) * 228 + (next.clock - w.clock),
+        });
+      }
+      // A pair is "one call, then the next" only when both ends sit in the same
+      // region. The HUD's last HMOVE pairs with the band transition's first HMCLR
+      // thousands of clocks later; that is two sequences, not one gap.
+      const visibleEnd = NTSC_FIRST_VISIBLE_LINE + 192;
+      const inBlank = (line: number) => line < NTSC_FIRST_VISIBLE_LINE;
+      const inVisible = (line: number) => line >= NTSC_FIRST_VISIBLE_LINE && line < visibleEnd;
+      const blank = gaps.filter((g) => inBlank(g.from) && inBlank(g.to)).map((g) => g.clocks);
+      const transition = gaps
+        .filter((g) => inVisible(g.from) && inVisible(g.to))
+        .map((g) => g.clocks);
+      // The HUD's two calls, then the band transition's two.
+      expect(blank).toEqual([258]); // landing-sweep-separated.asm
+      expect(transition).toEqual([261]); // landing-sweep-second-zp.asm plus the line
+    });
+  }
+});
+
+/**
+ * Every fixture's copy of `PosObjectX` keeps its divide loop on one page.
+ *
+ * The fixtures carry the compiler's routine less its `align 16`, because adding
+ * it now would change bytes Stella has already measured. What the alignment
+ * guarantees is therefore checked here instead: a fixture whose `bcs .divide`
+ * crossed a page would run a cycle slow per iteration, and every measurement
+ * made with it at x >= 15 would be three pixels per divide step out. Checked on
+ * 2026-12-14 after the reference kernel was found two bytes from exactly that;
+ * all fourteen were safe, so no recorded result is contaminated.
+ */
+describe('every fixture keeps its positioning loop on one page', () => {
+  it('in every registered ROM that carries PosObjectX', () => {
+    const checked: string[] = [];
+    const crossing: string[] = [];
+    for (const [name, path] of Object.entries(ROM_SOURCES)) {
+      const { symbols } = assembleSource(fixtureSource(name), path, {
+        includeDirs: ['kernels/include'],
+      });
+      const divide = symbols.get('PosObjectX.divide');
+      if (divide === undefined) continue; // this ROM positions nothing
+      checked.push(name);
+      if (divide >> 8 !== (divide + 4) >> 8)
+        crossing.push(`${name}: bcs at ${(divide + 2).toString(16)}`);
+    }
+    // Fourteen carried the routine on 2026-12-14. Asserted first, so that a
+    // symbol renamed out from under this lookup cannot pass it by finding none.
+    expect(checked.length).toBeGreaterThanOrEqual(14);
+    expect(crossing).toEqual([]);
   });
 });
