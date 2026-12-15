@@ -33,11 +33,13 @@ function withSecondHud(names: readonly [string, number, number][]): string {
   return base().replace('\nevery frame:', `\n  band hud2 height 12:\n${scores}\nevery frame:`);
 }
 
-const threeScores = () => withSecondHud([['p2', 60, 7]]);
+// x values the first band does NOT use (it has 60 and 92), so an x taken from
+// the wrong score cannot land where the right one would.
+const threeScores = () => withSecondHud([['p2', 70, 7]]);
 const fourScores = () =>
   withSecondHud([
-    ['p2', 60, 7],
-    ['p3', 92, 8],
+    ['p2', 70, 7],
+    ['p3', 100, 8],
   ]);
 
 /** `extra` more movement rules, each spending four vertical-blank lines. */
@@ -64,11 +66,16 @@ describe('a score in a band after the first', () => {
    * The x is pinned as well as the build: the objects end the frame where the
    * LAST band put them, and an authored x renders at x + 3.
    */
-  it('builds, and positions the score at its declared x', () => {
-    const machine = new Machine(compile(threeScores()).rom);
-    machine.runFrame();
-    machine.runFrame();
-    expect(machine.tia.objects.p0).toBe(63);
+  it('builds, and positions each score at its own declared x', () => {
+    const endOfFrame = (text: string) => {
+      const machine = new Machine(compile(text).rom);
+      machine.runFrame();
+      machine.runFrame();
+      return machine.tia.objects;
+    };
+    expect(endOfFrame(threeScores()).p0).toBe(73);
+    const four = endOfFrame(fourScores());
+    expect({ p0: four.p0, p1: four.p1 }).toEqual({ p0: 73, p1: 103 });
   });
 
   /**
