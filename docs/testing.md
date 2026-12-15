@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-406 tests across 42 files, regenerated from the suite on 2026-12-14. It had said 116 across
+407 tests across 42 files, regenerated from the suite on 2026-12-14. It had said 116 across
 14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.
@@ -98,7 +98,7 @@ layer they need.
 | `layout.test.ts` | 7 | Binding objects to bands and decomposing a scene into row groups |
 | `ledger.test.ts` | 9 | The line ledger: the derived field height, frame-line placement, the E503 gate measured against a balance point it asserts, and `formatLedger` |
 | `rules.test.ts` | 20 | Lowering moves, score additions and collision rules to assembly |
-| `budget.test.ts` | 6 | The vertical-blank cycle budget |
+| `budget.test.ts` | 7 | The vertical-blank cycle budget, and the 48-cycle premise that the deletion of E704 rests on |
 
 ### CLI — `packages/cli/test/`
 
