@@ -355,7 +355,14 @@ export interface TransitionContext {
 
 /** Reposition movable objects at a band boundary, or in vertical blank. */
 export function emitTransition(ctx: TransitionContext): string[] {
-  const calls = ctx.moves.flatMap(({ object, x }) => [
+  const calls = ctx.moves.flatMap(({ object, x }, i) => [
+    // Not on the line the previous call's HMOVE was strobed on. Back to back,
+    // this call's HMCLR lands 57 colour clocks after that HMOVE and displaces
+    // the previous object by 22 or 23 pixels in Stella. `positionLines` charges
+    // for this line.
+    ...(i > 0 && !ctx.visible
+      ? ['    sta WSYNC               ; keep HMCLR off the HMOVE line']
+      : []),
     `    lda ${x}`,
     `    ldx #${OBJECT_INDEX[object]}          ; ${object}`,
     '    jsr PosObjectX',

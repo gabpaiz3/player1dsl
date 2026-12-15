@@ -231,11 +231,18 @@ MainLoop
 
     ; -- position both players at the HUD digit columns --
     ; P0 and P1 serve the score band first, then get repositioned for the tanks
-    ; at the band boundary. Positioning here costs 4 of the 37 VBLANK lines, and
+    ; at the band boundary. Positioning here costs 5 of the 37 VBLANK lines, and
     ; puts the HMOVE comb on an invisible line (spec review 3.3).
     lda #HUD_DIGIT0_X
     ldx #0                  ; object 0 = player 0
     jsr PosObjectX
+    ; One line BETWEEN the calls, so the second call's HMCLR does not land on
+    ; the line the first call's HMOVE was strobed on. Back to back it landed 57
+    ; colour clocks later, and Stella put the first digit 22 pixels left of
+    ; HUD_DIGIT0_X -- 60 mod 15 is 0 -- while our emulator drew it where it
+    ; belongs. See docs/kernel-measurements.md. The timer below absorbs the
+    ; line, so no count changes.
+    sta WSYNC
     lda #HUD_DIGIT1_X
     ldx #1                  ; object 1 = player 1
     jsr PosObjectX

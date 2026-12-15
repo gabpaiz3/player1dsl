@@ -1,5 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { entryById, repositionLines } from '../src/index.ts';
+import { entryById, positionLines, repositionLines } from '../src/index.ts';
+
+describe('positionLines', () => {
+  // Two lines per object for the strobe, plus one `sta WSYNC` BETWEEN calls --
+  // n - 1 of them -- so that no call strobes HMCLR on the line the previous
+  // call's HMOVE was strobed on. Back to back, that displaced the first object
+  // 22 or 23 pixels in Stella (docs/kernel-measurements.md). The WSYNC is what
+  // removed it, and it is not free.
+  it('charges 3n - 1 lines to position n objects', () => {
+    expect(positionLines(1)).toBe(2);
+    expect(positionLines(2)).toBe(5);
+    expect(positionLines(5)).toBe(14);
+  });
+
+  // 3n - 1 is -1 at n = 0, and `build.ts` calls this with the first band's
+  // binding count directly. A band holding nothing must cost nothing, not
+  // refund a line.
+  it('charges nothing when there is nothing to position', () => {
+    expect(positionLines(0)).toBe(0);
+  });
+});
 
 describe('repositionLines', () => {
   // MEASURED, and visible in tests/goldens/tank-arena.trace frame 0: the

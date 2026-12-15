@@ -12,10 +12,10 @@ frame 0 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -96,10 +96,10 @@ frame 1 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -180,10 +180,10 @@ frame 2 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -264,10 +264,10 @@ frame 3 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -348,10 +348,10 @@ frame 4 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -432,10 +432,10 @@ frame 5 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -516,10 +516,10 @@ frame 6 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -600,10 +600,10 @@ frame 7 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -684,10 +684,10 @@ frame 8 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -768,10 +768,10 @@ frame 9 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -852,10 +852,10 @@ frame 10 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -936,10 +936,10 @@ frame 11 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1020,10 +1020,10 @@ frame 12 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1104,10 +1104,10 @@ frame 13 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1188,10 +1188,10 @@ frame 14 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1272,10 +1272,10 @@ frame 15 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1356,10 +1356,10 @@ frame 16 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1440,10 +1440,10 @@ frame 17 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1524,10 +1524,10 @@ frame 18 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1608,10 +1608,10 @@ frame 19 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1692,10 +1692,10 @@ frame 20 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1776,10 +1776,10 @@ frame 21 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1860,10 +1860,10 @@ frame 22 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -1944,10 +1944,10 @@ frame 23 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2028,10 +2028,10 @@ frame 24 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2112,10 +2112,10 @@ frame 25 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2196,10 +2196,10 @@ frame 26 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2280,10 +2280,10 @@ frame 27 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2364,10 +2364,10 @@ frame 28 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2448,10 +2448,10 @@ frame 29 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2530,10 +2530,10 @@ frame 30 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2610,10 +2610,10 @@ frame 31 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2690,10 +2690,10 @@ frame 32 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2770,10 +2770,10 @@ frame 33 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2842,10 +2842,10 @@ frame 34 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -2922,10 +2922,10 @@ frame 35 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3002,10 +3002,10 @@ frame 36 swcha=$5a swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3084,10 +3084,10 @@ frame 37 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3166,10 +3166,10 @@ frame 38 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3248,10 +3248,10 @@ frame 39 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3330,10 +3330,10 @@ frame 40 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3412,10 +3412,10 @@ frame 41 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3494,10 +3494,10 @@ frame 42 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3576,10 +3576,10 @@ frame 43 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3658,10 +3658,10 @@ frame 44 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3740,10 +3740,10 @@ frame 45 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3822,10 +3822,10 @@ frame 46 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3904,10 +3904,10 @@ frame 47 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -3986,10 +3986,10 @@ frame 48 swcha=$ff swchb=$3f lines=262 regions=3/37/192/30
   5 HMP0 $60 px49
   5 RESP0 $60 px61
   6 HMOVE $60
-  6 HMCLR $5c
-  7 HMP1 $40 px79
-  7 RESP1 $40 px91
-  8 HMOVE $40
+  7 HMCLR $5c
+  8 HMP1 $40 px79
+  8 RESP1 $40 px91
+  9 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4068,10 +4068,10 @@ frame 49 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4150,10 +4150,10 @@ frame 50 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4232,10 +4232,10 @@ frame 51 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4306,10 +4306,10 @@ frame 52 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4388,10 +4388,10 @@ frame 53 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4470,10 +4470,10 @@ frame 54 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4552,10 +4552,10 @@ frame 55 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4636,10 +4636,10 @@ frame 56 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4722,10 +4722,10 @@ frame 57 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4808,10 +4808,10 @@ frame 58 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4894,10 +4894,10 @@ frame 59 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -4980,10 +4980,10 @@ frame 60 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5066,10 +5066,10 @@ frame 61 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5152,10 +5152,10 @@ frame 62 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5238,10 +5238,10 @@ frame 63 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5324,10 +5324,10 @@ frame 64 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5410,10 +5410,10 @@ frame 65 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5496,10 +5496,10 @@ frame 66 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5582,10 +5582,10 @@ frame 67 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5668,10 +5668,10 @@ frame 68 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5754,10 +5754,10 @@ frame 69 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5840,10 +5840,10 @@ frame 70 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -5926,10 +5926,10 @@ frame 71 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6012,10 +6012,10 @@ frame 72 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6098,10 +6098,10 @@ frame 73 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6184,10 +6184,10 @@ frame 74 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6270,10 +6270,10 @@ frame 75 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6356,10 +6356,10 @@ frame 76 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6442,10 +6442,10 @@ frame 77 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6528,10 +6528,10 @@ frame 78 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6614,10 +6614,10 @@ frame 79 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6700,10 +6700,10 @@ frame 80 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6786,10 +6786,10 @@ frame 81 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6872,10 +6872,10 @@ frame 82 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -6958,10 +6958,10 @@ frame 83 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -7044,10 +7044,10 @@ frame 84 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -7130,10 +7130,10 @@ frame 85 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -7216,10 +7216,10 @@ frame 86 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -7302,10 +7302,10 @@ frame 87 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -7388,10 +7388,10 @@ frame 88 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00
@@ -7474,10 +7474,10 @@ frame 89 swcha=$a5 swchb=$3f lines=262 regions=3/37/192/30
   6 HMP0 $60 px49
   6 RESP0 $60 px61
   7 HMOVE $60
-  7 HMCLR $5c
-  8 HMP1 $40 px79
-  8 RESP1 $40 px91
-  9 HMOVE $40
+  8 HMCLR $5c
+  9 HMP1 $40 px79
+  9 RESP1 $40 px91
+  10 HMOVE $40
   40 VBLANK $00
   40 PF0 $00
   40 PF1 $00

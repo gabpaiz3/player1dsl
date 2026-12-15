@@ -119,7 +119,19 @@ describe('scanlines emitted against scanlines the ledger charged', () => {
       { object: 'p1' as const, x: 'tank1X' },
     ];
     expect(wsyncLines(emitTransition({ moves, visible: true }))).toBe(1);
-    expect(wsyncLines(emitTransition({ moves, visible: false }))).toBe(0);
+  });
+
+  it('separates consecutive positioning calls in vertical blank by one line', () => {
+    // Back to back, the second call's HMCLR lands 57 colour clocks after the
+    // first call's HMOVE, on the same line, and Stella displaced the first
+    // object 22 or 23 pixels. One WSYNC between them is what removed it -- and
+    // it is the `- 1` in `positionLines`' 3n - 1: n - 1 separators for n calls.
+    const moves = [
+      { object: 'p0' as const, x: '#60' },
+      { object: 'p1' as const, x: '#92' },
+    ];
+    expect(wsyncLines(emitTransition({ moves, visible: false }))).toBe(1);
+    expect(wsyncLines(emitTransition({ moves: moves.slice(0, 1), visible: false }))).toBe(0);
   });
 });
 
