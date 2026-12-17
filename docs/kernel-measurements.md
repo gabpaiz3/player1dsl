@@ -1374,6 +1374,52 @@ against `paddles-and-ball-2line.asm`, which stays committed as the measured two-
 The cost of choosing (a) is no growth room. Two cycles cannot pay for anything else per line. A
 fourth per-line object, or a per-line colour change, needs (b) or a different kernel.
 
+**Grown into the reference, 2026-12-17 (phase B2).** Decision 1 recorded (a).
+`paddles-and-ball-1line.asm`'s loop is now `examples/rally/reference/field.asm`, with three changes:
+- every position, x and y, is in RAM;
+- y is **top-referenced**;
+- the cycle count is unchanged.
+
+Top-referenced y means the table is re-laid top row first, and the ball's range test is
+`clc / sbc / cmp #256-BALL_H / lda #0 / adc #1`, so ENABL is written `$02` and `$01`.
+`packages/emulator/test/rally-field-reference.test.ts` pins the reference:
+- 74 cycles a line;
+- six cases' rendered lines and object positions;
+- the art order, observed with sixteen distinct rows.
+
+`support/field-band.ts` holds the compiler's field band to the reference:
+- record for record;
+- per line for GRP0, GRP1 and ENABL;
+- the band's starting register state;
+- the objects' positions.
+
+## `PosObjectX` spends three lines for any x of 150 or more
+
+MEASURED 2026-12-17, in our emulator and in Stella 7.0c. Found by accident: a comparison case put
+paddle 1 at x = 150, and the reference produced a **263-line frame**.
+
+| object, where positioned | x = 144, 145, 148, 149 | x = 150, 151, 155, 159 |
+|---|---|---|
+| the ball, in vertical blank | 262 lines (vblank 37) | **263** (vblank **38**) |
+| paddle 0 or paddle 1, at the visible transition | 262 lines (visible 192) | **263** (visible **193**) |
+
+Stella's frame counter showed 262 at 149 and 263 at 150, for both the ball and paddle 1, beside
+`collide-ball` as the batch's known-positive. Our emulator matches it.
+
+**Derived, and consistent with the measurement.**
+- The divide loop runs floor(x / 15) + 1 times, at 5 cycles each.
+- `RESP0,x` completes at cycle 5k + 19 of the line, and the `sta WSYNC` after it at 5k + 21.
+- At k = 11, which is x >= 150, that WSYNC lands on cycle 76, the next line. It then halts to the
+  line after that.
+
+The routine is `positioningRoutine()`'s, unchanged, so **the compiler inherits this**.
+- `positionLines` and `repositionLines` charge 2 lines per object.
+- That holds only for x <= 149.
+- Tank-arena never reaches 150: its bounds stop at 145.
+- A borderless `rally` ball moves across the full width unless something bounds it. Phase C
+  must either bound every positioned x to 149 or charge the third line.
+- Where the object lands at x >= 150 is **not measured**.
+
 `unknown`: whether (a)'s 2 spare cycles survive the emitter's version of the loop. The fixture is
 hand-written, and a compiled loop that reads one more operand from absolute rather than zero page
 would cost 1 of them.

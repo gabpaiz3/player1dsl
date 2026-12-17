@@ -288,6 +288,12 @@ describe("rally's phase-B fixtures separate their positioning calls", () => {
     });
   }
 
+  // The reference loads the ball's x from RAM, as the compiler will for an
+  // actor that moves, so its second vertical-blank gap is the zero-page one.
+  it('rally-field: 258 then 261 in vertical blank, 261 at the boundary', () => {
+    expect(gapsByRegion('rally-field')).toEqual({ blank: [258, 261], visible: [261] });
+  });
+
   // Its boundary loads x from immediates, so both regions run at 258: a full
   // line and more after each HMOVE, never the same line.
   it('ball-and-paddles-separated: 258 between every pair, in both regions', () => {
