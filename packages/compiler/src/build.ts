@@ -293,11 +293,15 @@ function afterGlyphPointers(setup: readonly string[]): string[] {
   const call = setup.findIndex((l) => (l.split(';')[0]?.trim() ?? '') === 'jsr PosObjectX');
   if (call < 0) return throughWsync([...setup, ...vblankTail(NTSC_VBLANK_LINES)]);
 
+  // The routine opens with `align 16` (since 2026-12-14, to keep its divide
+  // loop off a page edge). Padding is never executed, so what runs after the
+  // `jsr` is everything after the LABEL -- found, not assumed to be line 0.
   const routine = positioningRoutine();
-  if (!/^PosObjectX\b/.test(routine[0] ?? '')) {
-    throw new Error('the positioning routine no longer starts with its PosObjectX label');
+  const label = routine.findIndex((l) => /^PosObjectX\b/.test(l));
+  if (label < 0) {
+    throw new Error('the positioning routine no longer carries its PosObjectX label');
   }
-  return throughWsync([...setup.slice(0, call + 1), ...routine.slice(1)]);
+  return throughWsync([...setup.slice(0, call + 1), ...routine.slice(label + 1)]);
 }
 
 /** No source span: the composer's own refusals are not about one token. */

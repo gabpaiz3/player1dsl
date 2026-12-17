@@ -130,24 +130,40 @@ describe('a third score in vertical blank', () => {
   }
 
   /**
-   * The line the lining adds is charged where E705 can see it. Six more rules
-   * leave positioning and rules one line short of vertical blank with two
-   * scores; the third and fourth scores' line is what fills it. Uncharged, the
-   * frame driver found no line left for its own final WSYNC and threw an
-   * internal error instead of a diagnostic.
+   * The line the lining adds is charged where E705 can see it.
+   *
+   * RECALIBRATED 2026-12-14, when vertical-blank positioning went from 2n to
+   * 3n - 1 lines (one `sta WSYNC` between calls, so the first call's object is
+   * not displaced). Before, six more rules left two scores exactly at E705's
+   * limit, so the third and fourth scores' line alone tipped the scene over.
+   * With positioning at 5 and movement rules in four-line steps, no rule count
+   * puts a scene exactly at the limit, so that flip is not constructible from
+   * whole rules any more. What stays assertable is the accounting itself: at
+   * the first count E705 refuses, the four-score scene's diagnostic charges the
+   * glyph pointers' line and the two-score scene's does not.
+   *
+   * Uncharged, the frame driver found no line left for its own final WSYNC and
+   * threw an internal error instead of a diagnostic.
    */
   it('counts the glyph line against vertical blank, with a diagnostic when it does not fit', () => {
-    expect(() => compile(withMoreRules(base(), 6))).not.toThrow();
+    expect(() => compile(withMoreRules(base(), 5))).not.toThrow();
 
-    let error: unknown;
-    try {
-      compile(withMoreRules(fourScores(), 6));
-    } catch (e) {
-      error = e;
+    const refusal = (text: string): unknown => {
+      try {
+        compile(text);
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    };
+    const two = refusal(withMoreRules(base(), 6));
+    const four = refusal(withMoreRules(fourScores(), 6));
+    for (const error of [two, four]) {
+      expect(error).toBeInstanceOf(P1Error);
+      expect((error as P1Error).diagnostics[0]?.code).toBe('E705');
     }
-    expect(error).toBeInstanceOf(P1Error);
-    expect((error as P1Error).diagnostics[0]?.code).toBe('E705');
-    expect((error as P1Error).diagnostics[0]?.message).toMatch(/glyph pointers' 1/);
+    expect((two as P1Error).diagnostics[0]?.message).not.toMatch(/glyph pointers/);
+    expect((four as P1Error).diagnostics[0]?.message).toMatch(/glyph pointers' 1/);
   });
 
   it('still builds a 262-line frame one rule short of that', () => {

@@ -17,17 +17,19 @@ function tankArenaSource(): string {
 
 describe('the line ledger', () => {
   // THE assertion this increment exists for. The source states a HUD height of
-  // 12 and a border thickness of 8 and nothing else; 158 is derived from
-  // 192 - 12 - 5 - 8 - 1 - 8. The reference kernel's FIELD_LINES is 158.
+  // 12 and a border thickness of 8 and nothing else; 157 is derived from
+  // 192 - 12 - 6 - 8 - 1 - 8. The reference kernel's FIELD_LINES is 157.
+  // It was 158 until 2026-12-14, when the band transition grew from 5 lines to
+  // 6 to keep the second positioning call off the first call's HMOVE line.
   //
   // This test alone cannot falsify the ledger -- it asserts that the compiler
   // computes what the compiler computes. Increment 5b builds a ROM from it and
   // runs it, which can. See the plan's note on why 5b exists.
-  it('derives 158 field lines from a HUD height and a border thickness', () => {
+  it('derives 157 field lines from a HUD height and a border thickness', () => {
     const rows = ledgerFor(tankArenaSource()).rows;
     const loop = rows.find((r) => r.kind === 'loop');
     expect(loop, 'the ledger has no loop row').toBeDefined();
-    expect(loop?.lines).toBe(158);
+    expect(loop?.lines).toBe(157);
   });
 
   it('sums to exactly the visible budget', () => {
@@ -43,10 +45,10 @@ describe('the line ledger', () => {
     const rows = ledgerFor(tankArenaSource()).rows;
     expect(rows.map((r) => [r.kind, r.firstLine, r.lastLine])).toEqual([
       ['glyphs', 40, 51],
-      ['transition', 52, 56],
-      ['run', 57, 64],
-      ['entry', 65, 65],
-      ['loop', 66, 223],
+      ['transition', 52, 57],
+      ['run', 58, 65],
+      ['entry', 66, 66],
+      ['loop', 67, 223],
       ['run', 224, 231],
     ]);
   });
@@ -74,14 +76,24 @@ describe('the ledger gate', () => {
     return source;
   }
 
+  // The field height at which the frame balances: 192 - 12 - 6 - 8 - 1 - 8.
+  // Named, and asserted to balance, because the two tests below are only "one
+  // short" and "one long" relative to it -- when the transition grew a line on
+  // 2026-12-14, the old "short" field of 157 silently became the balanced one.
+  const BALANCED_FIELD = 157;
+
+  it('accepts the field height that balances the frame', () => {
+    expect(() => ledgerFor(bothBandsFixed(BALANCED_FIELD))).not.toThrow();
+  });
+
   it('rejects a frame that is one line short', () => {
-    expect(() => ledgerFor(bothBandsFixed(157))).toThrow(/E503/);
-    expect(() => ledgerFor(bothBandsFixed(157))).toThrow(/191/);
+    expect(() => ledgerFor(bothBandsFixed(BALANCED_FIELD - 1))).toThrow(/E503/);
+    expect(() => ledgerFor(bothBandsFixed(BALANCED_FIELD - 1))).toThrow(/191/);
   });
 
   it('rejects a frame that is one line long', () => {
-    expect(() => ledgerFor(bothBandsFixed(159))).toThrow(/E503/);
-    expect(() => ledgerFor(bothBandsFixed(159))).toThrow(/193/);
+    expect(() => ledgerFor(bothBandsFixed(BALANCED_FIELD + 1))).toThrow(/E503/);
+    expect(() => ledgerFor(bothBandsFixed(BALANCED_FIELD + 1))).toThrow(/193/);
   });
 
   // MEASURED, not predicted: replacing the primary E503 branch with `if (false)`
@@ -95,14 +107,14 @@ describe('the ledger gate', () => {
   // thing covering that, so it is the only one that can notice the primary gate
   // going missing.
   it('names the shortfall so the author knows which way to move', () => {
-    expect(() => ledgerFor(bothBandsFixed(157))).toThrow(/1 short/);
-    expect(() => ledgerFor(bothBandsFixed(159))).toThrow(/1 too many/);
+    expect(() => ledgerFor(bothBandsFixed(BALANCED_FIELD - 1))).toThrow(/1 short/);
+    expect(() => ledgerFor(bothBandsFixed(BALANCED_FIELD + 1))).toThrow(/1 too many/);
 
     // The hint is on the diagnostic, not in Error.message, so `toThrow` cannot
     // see it. Read it where it lives -- an unhelpful hint is a real defect and
     // this is the only place that would notice one.
     try {
-      ledgerFor(bothBandsFixed(157));
+      ledgerFor(bothBandsFixed(BALANCED_FIELD - 1));
       expect.unreachable('the gate did not fire');
     } catch (error) {
       expect(error).toBeInstanceOf(P1Error);
@@ -116,7 +128,7 @@ describe('the ledger gate', () => {
 describe('formatLedger', () => {
   it('renders every row with its line span and where its count came from', () => {
     const text = formatLedger(ledgerFor(tankArenaSource()));
-    expect(text).toContain('158');
+    expect(text).toContain('157');
     expect(text).toContain('solved');
     expect(text).toContain('192');
   });

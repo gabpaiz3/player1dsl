@@ -135,7 +135,7 @@ MainLoop
     jmp MainLoop
 
 ; ---------------------------------------------------------------------------
-; Byte for byte the routine the compiler emits. Copied rather than shared
+; Byte for byte the routine the compiler emits, less its `align 16`. Copied rather than shared
 ; because a fixture that drifted from the compiler would answer a question
 ; about itself. `sta HMP0,x` and `sta RESP0,x` with x = 2 reach HMM0 and RESM0,
 ; which is the same indexing the compiler relies on.

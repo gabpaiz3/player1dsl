@@ -355,7 +355,12 @@ export interface TransitionContext {
 
 /** Reposition movable objects at a band boundary, or in vertical blank. */
 export function emitTransition(ctx: TransitionContext): string[] {
-  const calls = ctx.moves.flatMap(({ object, x }) => [
+  const calls = ctx.moves.flatMap(({ object, x }, i) => [
+    // Not on the line the previous call's HMOVE was strobed on. Back to back,
+    // this call's HMCLR lands 57 colour clocks after that HMOVE (60 when x
+    // comes from RAM, as at a band transition) and Stella displaced the
+    // previous object by 22 or 23 pixels. `positionLines` charges for this line.
+    ...(i > 0 ? ['    sta WSYNC               ; keep HMCLR off the HMOVE line'] : []),
     `    lda ${x}`,
     `    ldx #${OBJECT_INDEX[object]}          ; ${object}`,
     '    jsr PosObjectX',
@@ -370,10 +375,14 @@ export function emitTransition(ctx: TransitionContext): string[] {
 /**
  * The positioning routine, shared with the reference kernel.
  *
- * Two scanlines per object, which is what `positionLines` charges. The loop
- * body is 5 CPU cycles = 15 colour clocks, which is the only reason 15 appears
- * here; the hardware granularity is 3 colour clocks. HMPx then trims by -8..+7
- * and HMOVE applies it.
+ * Two scanlines per call. `positionLines` charges those plus the one line
+ * `emitTransition` puts BETWEEN consecutive calls -- `3n - 1` for n -- because
+ * back to back the next call strobed HMCLR on this call's HMOVE line and Stella
+ * displaced the object this call placed.
+ *
+ * The loop body is 5 CPU cycles = 15 colour clocks, which is the only reason 15
+ * appears here; the hardware granularity is 3 colour clocks. HMPx then trims by
+ * -8..+7 and HMOVE applies it.
  *
  * HMP0+x covers $20-$24 and RESP0+x covers $10-$14, so one routine serves all
  * five movable objects.
@@ -392,6 +401,13 @@ export function emitTransition(ctx: TransitionContext): string[] {
  */
 export function positioningRoutine(): string[] {
   return [
+    // Sixteen-byte alignment keeps `.divide` and the instruction after its
+    // `bcs` on one page. A taken branch across a page costs a cycle more, and
+    // per iteration that is three pixels: a routine landing 247-250 bytes into
+    // a page put every object 3 pixels right per divide step. Where it lands is
+    // a function of how much code each game emits ahead of it, so it is fixed
+    // here rather than hoped for. Costs at most 15 bytes.
+    '    align 16',
     'PosObjectX subroutine',
     '    sta HMCLR               ; only THIS object may move when HMOVE strobes',
     '    sta WSYNC               ; line 1: begin from a known beam position',

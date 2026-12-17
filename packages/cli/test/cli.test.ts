@@ -125,15 +125,16 @@ describe('p1 check: the line ledger', () => {
     expect(output).toContain('192 of 192 visible scanlines');
     // The field's 158 is the number the compiler had to earn; the source never
     // states it. Seeing it in the report is the point of printing the ledger.
-    expect(output).toContain('158');
+    expect(output).toContain('157');
     expect(output).toContain('solved');
   });
 
   // The gate, reached through the CLI rather than through buildLedger directly.
   // A gate that only fires in a unit test is not known to reach the user.
   it('exits 1 with E503 when the frame does not balance', async () => {
-    const source = readFileSync(example, 'utf8').replace('band field:', 'band field height 157:');
-    expect(source, 'the substitution found nothing').toContain('band field height 157');
+    // One short of the balanced 157 (192 - 12 - 6 - 8 - 1 - 8).
+    const source = readFileSync(example, 'utf8').replace('band field:', 'band field height 156:');
+    expect(source, 'the substitution found nothing').toContain('band field height 156');
     const path = join(mkdtempSync(join(tmpdir(), 'p1-')), 'short.p1');
     writeFileSync(path, source, 'utf8');
 
