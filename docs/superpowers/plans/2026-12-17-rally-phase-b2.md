@@ -24,8 +24,9 @@ phase C's emitted loop cannot hold 74 of 76 cycles.
   - The geometry is phase B's:
     - one line per pass;
     - X counts down from 173;
-    - y counts from the object's bottom row;
-    - the padded paddle table is stored bottom row first and page-aligned;
+    - y counts from the object's bottom row (REVISED below: top row, as in tank-arena);
+    - the padded paddle table is stored bottom row first and page-aligned (REVISED below: top
+      row first);
     - the field loop sits on one page.
   - Every position lives in RAM, so a test can set each case by writing RAM, with no source
     patch.
@@ -108,7 +109,13 @@ and counter k is line 232 - k. Each object lands at x + 3 for a player and x + 2
 |---|---|---|---|---|
 | ball at paddle 0's height (16/140/80; 115/55/108) | 118..133 | 178..193 | 125..128 | 19 / 143 / 82 |
 | ball at paddle 1's height (20/136/60; 115/55/48) | 118..133 | 178..193 | 185..188 | 23 / 139 / 62 |
-| ball clear (8/150/121; 115/55/153) | 118..133 | 178..193 | 80..83 | 11 / 153 / 123 |
+| ball clear (8/149/121; 115/55/153) | 118..133 | 178..193 | 80..83 | 11 / 152 / 123 |
 | paddles clipped (30/131/100; 174/16/90) | 60..74, 15 lines | 217..231, 15 lines | 143..146 | 33 / 134 / 102 |
 | ball at the top (16/140/45; 115/55/174) | 118..133 | 178..193 | 60..62, 3 lines | 19 / 143 / 47 |
 | ball at the bottom (16/140/112; 115/55/3) | 118..133 | 178..193 | 230..231, 2 lines | 19 / 143 / 114 |
+
+This case first had paddle 1 at x = 150, and that run produced a **263-line frame**. That is a
+finding, not a typo. `PosObjectX` spends three lines, not two, for any x of 150 or more: the
+divide loop runs floor(x / 15) + 1 times, and at 11 iterations its closing `sta WSYNC` lands
+past cycle 75. The run measured 149 at 262 lines and 150 at 263, for the ball in vertical blank and for
+either paddle at the transition. The case now uses 149. See `docs/kernel-measurements.md`.

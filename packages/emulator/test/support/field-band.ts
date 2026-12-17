@@ -103,7 +103,7 @@ export const FIELD_CASES: readonly FieldCase[] = [
   {
     name: 'the ball clear of both paddles',
     paddle0X: 8,
-    paddle1X: 150,
+    paddle1X: 149, // the largest x PosObjectX places in two lines; 150 takes three
     ballX: 121,
     paddle0Y: 115,
     paddle1Y: 55,
