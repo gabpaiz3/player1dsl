@@ -1,10 +1,10 @@
 # The second game: joystick pong — Design and plan
 
 **Date:** 2026-12-14
-**Status:** proposal. The four surface-syntax choices below were made by the user on 2026-12-14.
-The open questions at the end are not yet decided.
-**Gate:** no golden is recorded until the positioning fix, branch
-`wsync-between-positioning`, has merged to `main`. That branch puts `sta WSYNC` between
+**Status:** decided. The four surface-syntax choices below were made by the user on 2026-12-14,
+and the six open questions at the end were answered on 2026-12-17: every recommendation adopted.
+**Gate:** MET 2026-12-17 -- PR 14 merged the positioning fix to `main`. No golden was to be
+recorded until the positioning fix, branch `wsync-between-positioning`, had merged to `main`. That branch puts `sta WSYNC` between
 positioning calls and aligns `PosObjectX` to 16 bytes. See [Sequencing](#sequencing).
 
 ## Why this game
@@ -473,6 +473,19 @@ whatever `main` they branched from. Tests in C and D should compute from those t
 not from literals, so they hold on both sides of the merge.
 
 ## Open questions for the user
+
+**Decided 2026-12-17. The user adopted every recommendation:**
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Field kernel shape | Build fixtures for (a) and (b) in phase B and let the measured numbers decide; the prior is (b) |
+| 2 | Golden provenance | (b): the phase-B fixture grows into a hand-written field kernel; the game golden is recorded from the compiler after Stella review and the behaviour tests |
+| 3 | Ball positioned in vertical blank | Yes |
+| 4 | `when ... touches` | Once per contact, like `hits` |
+| 5 | Coordinate semantics | Do not block `rally` on it; fix after F and before the language reference |
+| 6 | Name | `rally` |
+
+The questions are kept below as asked, because the alternatives are the record of what was weighed.
 
 Each question has a recommendation, but the decision belongs to the user.
 

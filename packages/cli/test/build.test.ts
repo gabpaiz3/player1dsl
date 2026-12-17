@@ -112,7 +112,7 @@ describe('p1 build --static', () => {
     // equal, so without this the comparison passes hardest when it has nothing
     // to compare -- which is what the first version of this test did.
     expect(ledger(built)).toContain('two-sprite-static-field');
-    expect(ledger(built)).toContain('158');
+    expect(ledger(built)).toContain('157');
     expect(ledger(built)).toBe(ledger(checked));
   });
 

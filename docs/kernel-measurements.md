@@ -132,7 +132,15 @@ Measured on three different registers. **The catalog needs one boolean per entry
 ### `repositionLines` is linear in n
 
 Measured at n = 3 (7) and n = 2 (5). Two points make `2n + 1` a rule rather than a
-coincidence fitted to one kernel. The `+1` is the HMOVE comb and is constant; it is the part
+coincidence fitted to one kernel.
+
+> **REVISED 2026-12-14: `3n`.** Both points measured calls made back to back, and back to
+> back is a bug: see [A second positioning call displaces the first object, by 22 or 23
+> pixels](#a-second-positioning-call-displaces-the-first-object-by-22-or-23-pixels). The
+> compiler now separates consecutive calls by one line, and tank-arena's boundary measures
+> **6**, read off the regenerated trace by the same `bandGap` extraction.
+> `ball-and-paddles.asm` still calls back to back and still measures 7, which is now the
+> record of the old shape and not of what the compiler emits. The `+1` is the HMOVE comb and is constant; it is the part
 that would have shown up wrong first had the cost been linear in `n` alone.
 
 **The catalog needs nothing for this.** It is a property of the positioning routine the
@@ -884,6 +892,12 @@ capture:
 moves it 22 pixels LEFT, wrapping the 160-pixel line. When `x mod 15 == 1`, it moves 23. Every
 other x is undisturbed.**
 
+All fifteen residues are measured at this gap as of 2026-12-14. The table above reached seven,
+and 3, 4, 8, 9, 11, 12, 13 and 14 were captured afterwards rather than extrapolated, and all
+eight read undisturbed. "Undisturbed" means **stayed in its four-pixel bin**: a shift of one to
+three pixels would be invisible to this instrument. That does not matter for an effect of 22,
+but it is the limit of the claim.
+
 Two authored positions in every fifteen.
 
 Both magnitudes are exact rather than bins, and they had to be separated. Five readings bound
@@ -946,13 +960,15 @@ is a TIA-write property, so our own trace measures it directly:
 |---|---|---|
 | `landing-sweep-second.asm`, the fixture the rule was measured with | **57 colour clocks** (19 CPU cycles) | yes, as above |
 | `tank-arena`'s vertical-blank HUD placement | **57 colour clocks** | the rule applies |
-| `tank-arena`'s visible-region band transition | **60 colour clocks** (20 cycles) | **UNTESTED** |
+| `tank-arena`'s visible-region band transition | **60 colour clocks** (20 cycles) | **yes, at `x mod 15 == 0` only** |
 
 The band transition differs because the compiler emits `lda <zero page>` there -- the actor's x
-comes from RAM -- against the fixture's `lda #imm`. One cycle. Nothing here says whether 20
-cycles behaves like 19, and the compiled tanks happen to sit at authored x values the rule would
-not fire on anyway, so they do not test it either. **Any fix must be verified against both
-gaps, not only against this probe.**
+comes from RAM -- against the fixture's `lda #imm`. One cycle, and it changes which residues
+fire. MEASURED 2026-12-14 with `landing-sweep-second-zp.asm`, all fifteen residues: at 60 the
+first object lands 22 pixels left when its `x mod 15` is 0 and nowhere else. Residue 1, which
+fires at 57, does not fire at 60. **The firing set moves with the gap**, which is why two
+captures at x = 0 and 1 would not have been enough. The rule is a property of an instruction
+sequence, not of "two calls".
 
 ### `tank-arena` is affected, and the earlier claim that it is not was wrong
 
@@ -965,27 +981,52 @@ vertical blank at the 57-clock gap the rule was measured at. The first is author
 | score P0 | 60 | 63 | **41** |
 | score P1 | 92 | 95 | 95 |
 
-The tanks are placed by the visible-region transition and are unaffected. A screenshot
-measurement made during the retracted work put the first glyph about 21 pixels left of its
-declared position; it was discarded with the method that produced it, and it was close to
-right. A bad method can still return a true number -- which is a reason to re-measure rather
-than to trust it.
+A screenshot measurement made during the retracted work put the first glyph about 21 pixels
+left of its declared position. It was discarded along with the method that produced it, and it
+was close to right. A bad method can still return a true number, which is a reason to
+re-measure rather than to trust it.
+
+**The tanks were affected too, and worse.** This section first said they were unaffected,
+because they sat at x values the 57-clock rule does not fire on. But they are repositioned at
+the 60-clock band transition every frame from RAM, and at 60 a tank 0 whose x is a multiple of
+15 lands 22 pixels left -- displaced on EVERY frame it sits there, not once. A driven tank
+passes through those positions, so in play tank 0 jumped 22 pixels left at each multiple of 15
+and back as it moved on. The HUD digit was static and merely wrong; this one was a visible
+glitch. Both are fixed: see below.
+
+The fifteen-residue sweep at 60 was all at x < 15, and a tank is bounded to 8-144, so the
+claim was first checked at x a tank can actually occupy. Predictions were written before the
+run:
+
+| x | one call lands | displaced 22 | predicted | Stella |
+|---|---|---|---|---|
+| 15 | 18 (4 / 4) | 156 (19 / 0) | 19 / 0 | **19 / 0** |
+| 30 | 33 (8 / 8) | 11 (2 / 2) | 2 / 2 | **2 / 2** |
+| 60 | 63 (15 / 15) | 41 (10 / 10) | 10 / 10 | **10 / 10** |
+| 135 | 138 (14 / 5) | 116 (9 / 10) | 9 / 10 | **9 / 10** |
+| 16, the control | 19 (4 / 4) | -- | 4 / 4 | **4 / 4** |
+
+And with the separating line, x = 30 read 8 / 8 and x = 135 read 14 / 5: undisturbed. Every
+fixture's divide loop was checked page-safe first, since none of the earlier readings at this
+gap had taken a single `bcs` branch and so could not have shown a crossing.
 
 ### One `sta WSYNC` between the calls removes it
 
-A probe with `sta WSYNC` inserted before the second `jsr PosObjectX` -- so that the second
-call's `HMCLR` begins a fresh line instead of arriving 57 colour clocks after the previous
-`HMOVE` -- reads the undisturbed landing. Run at both magnitudes:
+A probe with `sta WSYNC` inserted before the second `jsr PosObjectX`, so that the second
+call's `HMCLR` begins a fresh line instead of arriving 57 or 60 colour clocks after the
+previous `HMOVE`, reads the undisturbed landing. Measured 2026-12-14 at **all fifteen residues,
+for both gaps**, thirty captures, every one undisturbed: `landing-sweep-separated.asm`, and
+`landing-sweep-second-zp.asm` with the same line added. (The first two probes, at x = 0 and 1
+on the 57-clock path, came first and agreed.)
 
-| probe | authored x | displaced reads | measured |
-|---|---|---|---|
-| WSYNC between the calls | 0 (nibble 6) | 15 / 4 | **0 / 0**, undisturbed |
-| WSYNC between the calls | 1 (nibble 5) | 15 / 4 | **1 / 1**, undisturbed |
-
-The cost is one scanline per positioning call after the first: `2n` lines becomes `3n - 1`.
-With five objects that is 14 of vertical blank's 37, so the budget absorbs it. Making that
-change means touching the positioning emitter, `positionLines`, and the golden, so it is its
-own piece of work.
+**DONE 2026-12-14.** The compiler emits the line between every pair of consecutive calls, in
+vertical blank and at visible band transitions alike, and the reference kernel was changed
+first so the golden stayed a discriminating check. `positionLines` is `3n - 1` and
+`repositionLines` is `3n`. tank-arena's field gave up one line, 158 to 157, and its HUD-to-field
+boundary went from 5 lines to 6. `packages/emulator/test/positioning-gap.test.ts` asserts on
+the trace that no `HMCLR` shares a scanline with the preceding `HMOVE`, in both ROMs and in
+both regions. That property is what the remedy changes, and our emulator, which does not model
+the displacement, can still see it.
 
 ### The mechanism is NOT established
 
@@ -995,6 +1036,75 @@ table above says the fine adjustment is lost when the effect fires, which is a s
 than the magnitudes were. But the TIA behaviour that produces it is not derived here, and
 neither 22 nor 23 is obviously 15, 19 or any fine-adjust value. The cause is `unknown`.
 
+## A taken branch across a page put every tank 12 to 15 pixels right
+
+FOUND 2026-12-14, in our emulator, while separating the band transition's positioning calls.
+Not a Stella measurement. The emulator charges the 6502's page-crossing cycle, and the
+mechanism is standard 6502 behaviour, documented rather than inferred.
+
+### How it surfaced
+
+Separating the transition's calls meant inserting a `sta WSYNC` into the reference kernel, so
+four bytes in all across both changes. Regenerating the golden then **dropped tank-arena's
+frame-35 hit**. P0's score digit stopped turning from 3 to 4, and every HUD record after it
+changed. A change to the transition should not reach the score.
+
+The field's GRP writes were byte-identical between the two traces, so the drawn graphics could
+not differ, and that left position. Replaying the golden's input and reading the TIA's objects
+after each frame:
+
+| | tank 0 | tank 1 |
+|---|---|---|
+| before the change | RAM x **+ 3** | RAM x **+ 3** |
+| after inserting four bytes | RAM x **+ 15** | RAM x **+ 18** |
+
+Strobe clocks from the trace put the RESP writes 12 and 15 colour clocks later, which is 4 and 5
+CPU cycles. That is exactly the number of taken `bcs .divide` branches for those x values (72
+takes 4, 78 takes 5), one cycle each.
+
+### The cause
+
+From the DASM listings:
+
+| | `.divide` | `bcs .divide` | fall-through | taken branch |
+|---|---|---|---|---|
+| before | `$F1FA` | `$F1FC` | `$F1FE` | same page, 3 cycles |
+| after | `$F1FC` | `$F1FE` | **`$F200`** | **crosses a page, 4 cycles** |
+
+A taken branch to another page costs one cycle more. In the divide loop that is one cycle per
+iteration, so three pixels per divide step. **The reference kernel had sat two bytes from this
+since step 1.**
+
+### Why nothing caught it
+
+- **The golden** asserts (line, register, value). A strobe's clock is compared only when the
+  two sides *differ*, and here both moved together, because the golden was regenerated from the
+  same broken kernel.
+- **Frame length** is unaffected. A slower divide loop still ends on its `WSYNC`.
+- **Static cycle budgets** are not involved. `cycles.ts` charges every branch as taken and
+  page-crossing, so budgets are already worst case. The divide loop is different: its exact
+  cycle count *is* the strobe position, so no bound can protect it, only a placement.
+
+It was visible only because a collision downstream happened to depend on a tank's x.
+
+### The fix, and the tests that could see it
+
+`align 16` ahead of `PosObjectX`, in the emitter and in the reference. The loop lives in the
+routine's first sixteen bytes, and a sixteen-byte block cannot straddle a page. Cost: at most 15
+bytes.
+
+- `packages/runtime/test/positioning-routine.test.ts` assembles the emitted routine behind every
+  amount of preceding code from 0 to 255 bytes and checks the loop's page. **Without the align,
+  paddings 247-250 cross**: four code sizes in 256 would have shipped a game with every
+  positioned object several pixels right, with no diagnostic.
+- `packages/emulator/test/positioning-gap.test.ts` drives both tanks through every x from 0 to
+  159 and asserts each lands at x + 3, in the compiled ROM and in the reference. It failed on
+  the unaligned reference, at tank 1 x = 77 landing at 95.
+
+With both in place, frame 35 scores again. The golden's diff against the vertical-blank-only
+stage is then exactly 14 records per frame, all in lines 54-66: the second positioning call and
+the top wall, each one line lower.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
@@ -1002,7 +1112,7 @@ Carried forward. Nothing in this list may be treated as zero.
 - **Mid-line `RESPx` multiplexing.** Separation, reload budget, exact-clock requirements.
   Marked in the catalog as `copies: 'repositioned'`.
 - **The HMOVE comb's visual extent.** Our TIA model does not render the 8-pixel blank the
-  comb puts on the following line; the `+1` in `2n + 1` is measured as a *line cost*, which
+  comb puts on the following line; the comb line in `repositionLines` is measured as a *line cost*, which
   is what the ledger needs, but the picture is unverified. Stella is the check.
 - ~~**`DEFAULT_STACK_RESERVED`.**~~ MEASURED, 2026-09-04: two bytes, one `jsr` level. See
   [How deep the call chain actually goes](#how-deep-the-call-chain-actually-goes).
@@ -1018,16 +1128,24 @@ Carried forward. Nothing in this list may be treated as zero.
 - ~~**How far a second positioning call displaces the first object.**~~ MEASURED, 2026-11-21:
   22 pixels left when the first object's authored `x mod 15` is 0, 23 when it is 1, and not at
   all otherwise. Fourteen landings, each one Stella capture, plus ten earlier readings the rule
-  predicts without having been fitted to them. Scoped to the 57-colour-clock gap between the
-  calls that the fixture and tank-arena's HUD share; the band transition's 60 is untested. See
+  predicts without having been fitted to them. The 60-colour-clock band transition was
+  measured on 2026-12-14 (22 left at `x mod 15 == 0` only), and the remedy at all fifteen
+  residues for both gaps. See
   [A second positioning call displaces the
   first object by 22 or 23
   pixels](#a-second-positioning-call-displaces-the-first-object-by-22-or-23-pixels).
-- **WHY it displaces, and whether to model or to prevent it.** The rule and the remedy are
-  measured; the TIA behaviour behind them is not. Our emulator does not reproduce the effect,
-  and inserting one `sta WSYNC` between positioning calls removes it from the emitted ROM --
-  so modelling a sequence the compiler would no longer emit may be the wrong half of the fix.
-  `tank-arena` ships a score glyph 22 pixels out of place until this is decided.
+- **WHY it displaces.** `unknown`. PREVENTED since 2026-12-14: the compiler separates
+  consecutive positioning calls, so no emitted ROM contains the sequence. Our emulator still
+  does not reproduce the effect, and whether it should is open. It matters for ROM recovery,
+  where someone else's kernel may contain the sequence, and not for anything this compiler
+  emits.
+- **Other code whose EXACT cycle count sets a beam position.** `PosObjectX`'s divide loop is
+  the one found, and `align 16` now fixes its placement (see [A taken branch across a page put
+  every tank 12 to 15 pixels
+  right](#a-taken-branch-across-a-page-put-every-tank-12-to-15-pixels-right)). Static budgets
+  are not exposed in the same way: `cycles.ts` charges every branch as taken and
+  page-crossing. A future routine that positions by counting cycles needs the same placement
+  guarantee, and nothing yet checks for one automatically.
 - **Per-object LINE cost differences.** Ball, missile and player all cost 2 lines through
   `PosObjectX`; no fixture has tried to make them differ. Their landing PIXELS were measured on
   2026-09-27 and do differ -- the player by one -- see

@@ -52,7 +52,9 @@ wants more detail than the prompt carries.
 >    and produced **261**-line frames, because the branch that skips the work really does
 >    take one line. A cost that depends on the input can only be refused, not charged. The
 >    double-charge and the overscan-against-vertical-blank misattribution went with it.
->    **E704 still has never fired** — E705 reaches every over-large scene first.
+>    **E704 never fired, and was deleted 2026-12-14** as unreachable: E705 and E706 together
+>    leave at least 76 cycles over, and only the glyph-pointer block (24 per score, two
+>    scores at most) has no line of its own. SPEC §13 records the argument.
 > 2. ~~**Delete the silent fallbacks in `build.ts`.**~~ DONE 2026-09-12. Three of the four
 >    broken scenes were one mistake: **pairing by array index** where a band binds scores
 >    before actors, so an index meant "the nth holder" and was used as "the nth actor".
@@ -102,28 +104,30 @@ wants more detail than the prompt carries.
 > band transition, where the compiler emits `lda <zero page>` instead of `lda #imm`. Nothing
 > says 60 behaves like 57. Verify any fix against both.
 >
-> ### The displacement is a shipped bug, and the fix is one instruction
+> ### ~~The displacement is a shipped bug~~ — FIXED 2026-12-14, along with two more
 >
-> **`tank-arena` is affected**, contrary to what the 2026-09-12 entry claimed. Its HUD is the
-> first band; the first score glyph is authored at 60, 60 mod 15 is 0, and it renders at
-> pixel 41 instead of 63. The tanks are placed by the visible-region transition and are fine.
-> The claim of immunity was made from the qualitative result alone, which could not speak to
-> any particular x — it should have stayed open until the distance existed.
+> **The compiler now separates consecutive positioning calls by one `sta WSYNC`**, in vertical
+> blank and at visible band transitions alike. The reference kernel was changed first and the
+> golden regenerated from it, so the 90-frame comparison stayed a discriminating check.
+> `positionLines` is `3n - 1` and `repositionLines` is `3n`. tank-arena's HUD-to-field
+> boundary is 6 lines and its field 157. The remedy was measured in Stella at all fifteen
+> residues for both gaps.
 >
-> **A single `sta WSYNC` between the two positioning calls removes the effect**, measured
-> with the same instrument: the second call's `HMCLR` then begins a fresh line instead of
-> arriving 57 colour clocks after the previous `HMOVE`. Confirmed at both magnitudes, an
-> authored 0 and an authored 1. Cost is one scanline per call after the first, `2n` lines
-> becoming `3n - 1`, which vertical blank's 37 absorbs at the five-object maximum. Doing it
-> means touching the positioning emitter, `positionLines`, and the golden.
+> Two more defects turned up while doing it, and both are fixed:
 >
-> **This is the first thing to do.** It is a correctness bug in the one example the project
-> ships, the remedy is measured rather than guessed, and a pong golden recorded before the
-> fix would bake a 22-pixel error into the reference the compiler is then held to. Decide at
-> the same time whether the EMULATOR should model the displacement: once the compiler emits
-> the WSYNC it would be modelling a sequence nothing emits, so the case is weaker than it
-> looks. The mechanism itself is still `unknown` — what is measured is the rule and the
-> remedy, not the TIA behaviour behind them.
+> - **The tanks jumped in play.** The band transition loads x from RAM, so its gap is 60
+>   colour clocks, not 57, and at 60 tank 0 landed 22 pixels left on every frame its x was a
+>   multiple of 15. The November entry had called the tanks unaffected, from their starting
+>   positions alone.
+> - **`PosObjectX` sat two bytes from a page edge.** Four inserted bytes put `bcs .divide`
+>   across a page, each iteration cost a cycle more, and every tank rendered 12 to 15 pixels
+>   right. No test, golden or frame count could see it, and it showed up only because a
+>   collision vanished. `align 16` now fixes the routine's placement in the emitter and the
+>   reference, and a test sweeps every possible amount of preceding code.
+>
+> Still open: **the mechanism** (`unknown`), and **whether the emulator should model the
+> displacement**. Nothing the compiler emits contains the sequence any more, so modelling it
+> would serve ROM recovery rather than compilation.
 >
 > ### Then a second game — and not either of the two the spec names
 >

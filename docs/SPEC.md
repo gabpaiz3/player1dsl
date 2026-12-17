@@ -185,6 +185,15 @@ scene play:
 > The cost model is deferred to step 3 (see `docs/roadmap.md`), which produces a second
 > data point by making the compiler emit a transition rather than copy one. Until then,
 > treat the band syntax as settled and the boundary accounting as unspecified.
+>
+> **Revised 2026-12-14: `3n`, so six for tank-arena's two objects.** Two lines per object,
+> one line BETWEEN consecutive positioning calls, and the comb line. The line between calls
+> is not optional. Back to back, the next call strobes `HMCLR` on the scanline the previous
+> call's `HMOVE` was strobed on, and Stella displaced the first object 22 or 23 pixels
+> depending on its x (`docs/kernel-measurements.md`). Positioning in vertical blank costs
+> `3n - 1` for the same reason, without the comb line. `positionLines` and
+> `repositionLines` in `packages/runtime/src/catalog.ts` are the authority, not this
+> paragraph.
 
 `playfield` supports `repeat`, `reflect`, and `asymmetric` modes. `reflect` is the only
 spelling: it is one hardware bit (`CTRLPF` D0), and an earlier draft used `mirror` and
@@ -319,7 +328,7 @@ template declares, as data:
   playfield is static within the band, the maximum sprite height, which strategies it
   supports;
 - its **costs** — cycles per line, and the scanlines it charges at band entry and exit
-  (for example `2n + 1` for a transition repositioning *n* objects, per §4.4);
+  (for example `3n` for a transition repositioning *n* objects, per §4.4);
 - the **register writes it emits, with each write's deadline**, so the schedule is
   checkable rather than asserted.
 
@@ -582,12 +591,22 @@ with an existing one.
 | `E4xx` | CLI | ambiguous project path |
 | `E5xx` | layout and ledger | `E501` too few movable objects, `E502` two remainder bands, `E503` frame does not sum to 192, `E504` no lines left for the remainder band, `E505` unaccounted exit lines, `E506` glyphs in one band disagree about their top line, `E507` more than one playfield in a scene |
 | `E6xx` | catalog and selector | `E601` no template applies, `E602` unmeasured copy strategy, `E610`–`E613` catalog validation |
-| `E7xx` | rule lowering and the cycle budget | `E701` unlowered movement speed, `E702` a control that is not a joystick, `E703` a collision pair the TIA has no latch for, `E704` rules exceed vertical blank's cycles, `E705` rules exceed a region's scanlines, `E706` one rule runs longer than a scanline between WSYNCs |
+| `E7xx` | rule lowering and the cycle budget | `E701` unlowered movement speed, `E702` a control that is not a joystick, `E703` a collision pair the TIA has no latch for, `E705` rules exceed a region's scanlines, `E706` one rule runs longer than a scanline between WSYNCs. `E704` is **retired, not free**: see below |
 
 `E5xx` and `E6xx` are split because they fail for different reasons and send the reader to
 different places: an `E5xx` means the scene does not fit, and an `E6xx` means the catalog has
 nothing that can draw it — one is fixed by editing the `.p1`, the other by measuring a kernel
 and adding an entry.
+
+`E704` ("rules exceed vertical blank's cycles") was deleted on 2026-12-14 because no scene can
+reach it, and the code is not to be reused. `E705` holds positioning and rule lines to at most
+36 of vertical blank's 37, so the region always has at least one line's 76 cycles more than
+the rules' lines; `E706` holds every rule fragment to 76 cycles. A cycle overrun therefore
+needs more than 76 cycles of code with no WSYNC of its own, and the only such code is the
+glyph-pointer block at 24 cycles a score, which §7.1's one or two scores keep at 48. The
+compiler still reports vertical blank's cycles spent; it no longer gates on them. A third
+score would need a **per-line** gate on that block, not a region-wide one: three scores and
+the first positioning call's preamble already overrun the single line they share.
 
 ### Decisions
 

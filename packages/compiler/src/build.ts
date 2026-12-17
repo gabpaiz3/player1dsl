@@ -142,24 +142,39 @@ function ruleLines(rules: readonly string[], ram: RamMap, region: string): numbe
 }
 
 /**
- * Hold the frame's rules to what vertical blank can actually run.
+ * Hold the frame's rules to vertical blank's LINES, and report its cycles.
  *
- * Worst case, counted by READING the emitted assembly rather than by modelling
- * what the lowerer meant to produce. The zero-page set matters: without it
- * `cycleCost` charges every unindexed symbol as absolute, and the allocator is
- * the only thing that knows which are not.
+ * `spent` is worst case, counted by READING the emitted assembly rather than by
+ * modelling what the lowerer meant to produce. The zero-page set matters:
+ * without it `cycleCost` charges every unindexed symbol as absolute, and the
+ * allocator is the only thing that knows which are not.
  *
  * `setupLines` here is POSITIONING'S alone. The rules' own lines are counted by
- * `ruleLines` and gated separately, so subtracting them from `available` too
- * would charge the same code twice -- which it did until 2026-09-08, making
- * E704's reported overrun smaller than the real one.
+ * `ruleLines` and gated here; subtracting them from `available` too would
+ * charge the same code twice -- which it did until 2026-09-08.
  *
- * REACHABILITY, stated rather than assumed: E705 fires first for every scene
- * tried so far, because a fragment costs at least a line and lines run out
- * before cycles do. E704 remains a true statement -- rules cannot spend more
- * cycles than the region holds -- and covers the un-lined code the line count
- * cannot see, but nothing has yet made it fire. That is recorded in
- * docs/session-logs/2026-09-08.md rather than left to be discovered.
+ * NO CYCLE GATE, and that is proved rather than assumed. There was one, E704
+ * ("rules exceed vertical blank's cycles"), and it was deleted on 2026-12-14
+ * because nothing can reach it. With P positioning lines, L rule lines and
+ * G cycles of glyph-pointer code (the only code here with no WSYNC of its own):
+ *
+ *   - E705 below admits only P + L <= 36, so available = 76 * (37 - P)
+ *     is at least 76 * (L + 1).
+ *   - E706 caps every rule fragment, WSYNC included, at 76 cycles, and
+ *     `ruleLines` asserts there is no trailing remainder, so the rules' cycles
+ *     are at most 76 * L.
+ *   - So spent > available needs G > 76. G is 24 cycles a score, and a scene
+ *     that builds has at most two scores -- SPEC 7.1's "one or two", held by
+ *     E501's two players a band and by a score in any later band not
+ *     assembling at all -- so G <= 48.
+ *
+ * The day a third score builds, the hazard is NOT the region running out of
+ * cycles. The glyph code shares one line with the first positioning call's
+ * 13-cycle preamble and its WSYNC, and 3 * 24 + 13 + 3 = 88 is past 76: a
+ * 263-line frame (derived, not measured -- no such scene builds yet) while a
+ * region-wide sum would still report thousands of cycles free. That needs a
+ * per-line gate on the glyph block, the way E706 gates rules.
+ * docs/session-logs/2026-12-14.md has the arithmetic.
  */
 function checkBudget(
   rules: readonly string[],
@@ -184,21 +199,6 @@ function checkBudget(
   }
   const available = VBLANK_CYCLE_BUDGET - setupLines * CPU_CYCLES_PER_SCANLINE;
   const spent = cycleCost(rules, { zeroPage: new Set(ram.slots.keys()) });
-  if (spent > available) {
-    throw new P1Error([
-      {
-        code: 'E704',
-        message:
-          `the frame's vertical-blank rules need ${spent} cycles but the region has ` +
-          `${available} once positioning has taken its ${setupLines} lines -- ` +
-          `${spent - available} over`,
-        span: { file: '<budget>', offset: 0, length: 0, line: 1, column: 1 },
-        hint:
-          'worst case, counted by reading the emitted assembly. Rules that overrun push ' +
-          'work into the visible region and tear the first band.',
-      },
-    ]);
-  }
   return { available, spent, free: available - spent };
 }
 
@@ -675,8 +675,8 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const setupLines = positioning + blankRuleLines;
 
   // Overscan's rules are NOT in this sum. They spend overscan's lines, and
-  // charging their cycles against vertical blank made E704 report a region's
-  // pressure using another region's code.
+  // charging their cycles against vertical blank reported a region's pressure
+  // using another region's code.
   const budget = checkBudget([...rules.blank, ...glyphPointers], positioning, ram, blankRuleLines);
 
   if (overscanRuleLines >= NTSC_OVERSCAN_LINES) {

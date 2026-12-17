@@ -1,13 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { entryById, repositionLines } from '../src/index.ts';
+import { entryById, positionLines, repositionLines } from '../src/index.ts';
+
+describe('positionLines', () => {
+  // Two lines per object for the strobe, plus one `sta WSYNC` BETWEEN calls --
+  // n - 1 of them -- so that no call strobes HMCLR on the line the previous
+  // call's HMOVE was strobed on. Back to back, that displaced the first object
+  // 22 or 23 pixels in Stella (docs/kernel-measurements.md). The WSYNC is what
+  // removed it, and it is not free.
+  it('charges 3n - 1 lines to position n objects', () => {
+    expect(positionLines(1)).toBe(2);
+    expect(positionLines(2)).toBe(5);
+    expect(positionLines(5)).toBe(14);
+  });
+
+  // 3n - 1 is -1 at n = 0, and `build.ts` calls this with the first band's
+  // binding count directly. A band holding nothing must cost nothing, not
+  // refund a line.
+  it('charges nothing when there is nothing to position', () => {
+    expect(positionLines(0)).toBe(0);
+  });
+});
 
 describe('repositionLines', () => {
   // MEASURED, and visible in tests/goldens/tank-arena.trace frame 0: the
   // HUD -> field boundary repositions 2 objects and occupies frame lines
   // 52-56, which is 5 lines. Two per object for the RESPx strobe, plus one to
   // absorb the HMOVE comb on a line whose background can hide it.
-  it('charges 2n + 1 visible lines to reposition n objects', () => {
-    expect(repositionLines(2)).toBe(5);
+  //
+  // REVISED 2026-12-14 to 3n: the calls are now separated by one line each,
+  // because back to back the next call's HMCLR shared the previous HMOVE's
+  // line and Stella displaced the first object. The boundary is `positionLines`
+  // plus the comb line, which is 6 for two objects, frame lines 52-57.
+  it('charges 3n visible lines to reposition n objects', () => {
+    expect(repositionLines(2)).toBe(6);
     expect(repositionLines(1)).toBe(3);
   });
 

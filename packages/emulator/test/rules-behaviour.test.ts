@@ -93,7 +93,10 @@ describe('the compiled ROM obeys its own rules', () => {
   it('clamps both vertical bounds, with up increasing the counter', () => {
     const up = settled();
     hold(up, J0_UP, 90);
-    expect(read(up, TANK0_Y)).toBe(159);
+    // 158 since 2026-12-14: the band transition grew a line, the open field
+    // starts one line later, and the highest counter a tank can reach falls by
+    // one with it. The bottom bound does not move.
+    expect(read(up, TANK0_Y)).toBe(158);
 
     const down = settled();
     hold(down, J0_DOWN, 200);
@@ -215,9 +218,10 @@ describe('a rule longer than one scanline still costs whole frames', () => {
    * take one line, so the frame came out **261** on every frame without
    * contact. A cost that depends on the input can only be refused.
    *
-   * This is the first gate in the E70x range that anything has been seen to
-   * trip -- E704 still has not -- so it is asserted by code and by the number
-   * it reports, not merely by its existence.
+   * This was the first gate in the E70x range that anything was seen to trip
+   * -- E704 never was, and was deleted as unreachable on 2026-12-14 -- so it
+   * is asserted by code and by the number it reports, not merely by its
+   * existence.
    */
   it.each([3, 4])('refuses %i actions rather than emitting a variable-length frame', (actions) => {
     expect(() => frameLengths(actions)).toThrow(/E706/);

@@ -26,6 +26,8 @@ export const ROM_SOURCES: Readonly<Record<string, string>> = {
   'collide-two-objects-reversed': 'tests/fixtures/tia/collide-two-objects-reversed.asm',
   'landing-sweep': 'tests/fixtures/tia/landing-sweep.asm',
   'landing-sweep-second': 'tests/fixtures/tia/landing-sweep-second.asm',
+  'landing-sweep-second-zp': 'tests/fixtures/tia/landing-sweep-second-zp.asm',
+  'landing-sweep-separated': 'tests/fixtures/tia/landing-sweep-separated.asm',
 };
 
 /**
