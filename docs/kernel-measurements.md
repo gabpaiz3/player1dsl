@@ -1207,7 +1207,8 @@ drawn on the same lines as the ball, and the worst-case path runs. The paddle is
 Before it was used, the cycle instrument was calibrated on tank-arena's field. It counts the
 cycles a line spends through its `sta WSYNC`, which is the WSYNC write's colour clock / 3 + 1.
 Tank-arena reads 59 cycles on a line with no tank and 65 on a line with one. That is 6 per drawn
-tank, so 71 with both, which matches the "5 free" measured on 2026-08-17. The suite asserts the
+tank, so 71 with both, which matches the "5 free" measured on 2026-08-17. The 71 is `inferred`:
+no line in that frame draws both tanks. The suite asserts the
 cheap path beside the dear one in (b), so a worst case that never varied could not pass for one
 that did.
 
@@ -1245,8 +1246,9 @@ loop sits on one page.
 
 This is the `PosObjectX` lesson again. Where an exact cycle count is the result, no bound protects
 it, only placement does. The entry's per-line cost must come from this measurement, and the
-emitter must guarantee both alignments. (b)'s text costs 68 on line A and 58 on line B the same
-way, both under 76.
+emitter must guarantee both alignments. Costed the same way, (b)'s drawn path comes to 68 on
+line A and 58 on line B, against measured 65 and 54, so both stay under 76. Counting the text of both
+branch arms, which `cycleCost` cannot tell apart, gives 70 and 60.
 
 ### The odd line, and (b)'s vertical model
 
@@ -1274,8 +1276,24 @@ from this model, not from the one-line one.
 
 ### (a)'s vertical model, which phase C inherits
 
-A value computed on the line whose counter is c renders on counter c - 1. An object at y renders
-on counters y - 1 .. y + H - 2. Its table is indexed **upward**: the first byte is the bottom row,
+A loop of N lines starts with X = N on its first line, so counter k is the frame line
+`firstLoopLine + N - k`. A value computed on the line whose counter is c renders on counter c - 1,
+and an object at y renders on counters y - 1 .. y + H - 2.
+
+This is `observed`, not derived. The contact sweeps alone could not settle it: they measure a
+separation, and they would read the same if the paddle and the ball both moved a line. The
+absolute lines are therefore asserted from the trace, at P0_Y = 100 and BALL_Y = 105:
+
+| | (a) | (b) |
+|---|---|---|
+| paddle 0, frame lines from `firstLoopLine` | **+59..+74**, 16 lines (counters 99..114) | **+60..+75**, 16 lines (counters 97..112) |
+| ball | **+66..+69** (counters 104..107) | **+65..+68** (counters 104..107) |
+| (b) only: paddle at y = 99 / 100 / 101 / 102 | -- | **+60, +60, +58, +58** for the first line, 16 lines each |
+
+So the pairing of 99 with 100 and 101 with 102 in (b) is `observed` too. The (a) assertion
+was watched go red when `dex` was moved ahead of the ball's compute.
+
+(a)'s table is indexed **upward**: the first byte is the bottom row,
 so an emitter must store art bottom-up.
 
 Tank-arena references the top row instead (`tankY - lineTmp`). Matching that in (a) means reading

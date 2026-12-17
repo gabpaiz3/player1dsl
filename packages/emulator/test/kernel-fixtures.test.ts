@@ -332,6 +332,29 @@ function cyclesPerLine(frame: FrameResult, from: number, to: number): Map<number
   return used;
 }
 
+/**
+ * Lines, counted from `from`, on which a register HOLDS a non-zero value.
+ *
+ * Held, not written: (b) writes GRP0 only on line A, and line B renders the
+ * same value. Every write here lands in horizontal blank (asserted per shape),
+ * so a value written on a line is the value that line renders.
+ */
+function heldLines(frame: FrameResult, register: string, from: number, to: number): number[] {
+  const writes = writesTo(frame, register);
+  const held: number[] = [];
+  let value = 0;
+  for (let line = from; line < to; line++) {
+    for (const w of writes) if (w.line === line) value = w.value;
+    if (value !== 0) held.push(line - from);
+  }
+  return held;
+}
+
+/** [first, last] of a run, and its length, so a gap inside it cannot pass. */
+function span(lines: readonly number[]): [number, number, number] {
+  return [lines[0] ?? -1, lines.at(-1) ?? -1, lines.length];
+}
+
 /** Labels' addresses in a fixture, through the same assembler the ROM uses. */
 function symbolsOf(name: string) {
   return assembleSource(fixtureSource(name), name, { includeDirs: ['kernels/include'] }).symbols;
@@ -447,8 +470,18 @@ describe('ball-in-vblank: the boundary leaves a ball placed in vertical blank al
  * Stella 7.0c painted the same colour at all four sweep edges of each shape.
  */
 const SHAPES = {
-  'paddles-and-ball-1line': { loopLines: 173, touches: [97, 115] },
-  'paddles-and-ball-2line': { loopLines: 172, touches: [95, 113] },
+  'paddles-and-ball-1line': {
+    loopLines: 173,
+    touches: [97, 115],
+    paddleLines: [59, 74, 16],
+    ballLines: [66, 69, 4],
+  },
+  'paddles-and-ball-2line': {
+    loopLines: 172,
+    touches: [95, 113],
+    paddleLines: [60, 75, 16],
+    ballLines: [65, 68, 4],
+  },
 } as const;
 
 for (const [name, shape] of Object.entries(SHAPES)) {
@@ -494,6 +527,23 @@ for (const [name, shape] of Object.entries(SHAPES)) {
       expect((table ?? 0) >> 8).toBe(((tableEnd ?? 0) - 1) >> 8);
     });
 
+    // The absolute vertical model, which the contact sweep cannot pin: that
+    // measures a SEPARATION, and would read the same if paddle and ball both
+    // moved a line. A loop of N lines starts X at N on its first line, a value
+    // computed at counter c renders on counter c - 1, and counter k is the line
+    // first + N - k. MEASURED 2026-12-17 against that formula, at the default
+    // P0_Y = 100 and BALL_Y = 105:
+    //
+    //   (a) paddle counters  99..114  ->  first + 59..74, 16 lines
+    //       ball   counters 104..107  ->  first + 66..69
+    //   (b) paddle counters  97..112  ->  first + 60..75, 16 lines (8 pairs)
+    //       ball   counters 104..107  ->  first + 65..68
+    it('renders paddle 0 and the ball on the lines the vertical model names', () => {
+      const end = firstLoopLine + shape.loopLines;
+      expect(span(heldLines(frame, 'GRP0', firstLoopLine, end))).toEqual(shape.paddleLines);
+      expect(span(heldLines(frame, 'ENABL', firstLoopLine, end))).toEqual(shape.ballLines);
+    });
+
     it('draws the ball against paddle 0 exactly where the vertical model says', () => {
       const [low, high] = shape.touches;
       const at = (y: number) => painted(patchedFrame(name, 'BALL_Y', y));
@@ -522,6 +572,21 @@ for (const [name, shape] of Object.entries(SHAPES)) {
         expect(Math.min(...lineA)).toBe(59);
         expect(Math.max(...lineB)).toBe(54);
         expect(Math.min(...lineB.slice(0, -1))).toBe(48);
+      });
+
+      // Half resolution in a full-resolution coordinate: y = 99 and 100 render
+      // on the same 16 lines, 101 and 102 one pair higher. MEASURED 2026-12-17.
+      it('quantises a paddle to pairs: y = 99 and 100 coincide, as do 101 and 102', () => {
+        const at = (y: number) => {
+          const f = patchedFrame(name, 'P0_Y', y);
+          return span(heldLines(f, 'GRP0', firstLoopLine, firstLoopLine + shape.loopLines));
+        };
+        expect([at(99), at(100), at(101), at(102)]).toEqual([
+          [60, 75, 16],
+          [60, 75, 16],
+          [58, 73, 16],
+          [58, 73, 16],
+        ]);
       });
 
       it('spends the odd 173rd line blank, after the loop', () => {
