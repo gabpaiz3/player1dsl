@@ -188,3 +188,72 @@ describe('the ball kernel loop page check', () => {
     expect(crossesPage(0xf0c0, 0xf0ff)).toBe(false);
   });
 });
+
+/**
+ * E203 against the movement bounds, not the visible field.
+ *
+ * The checker holds an assigned x to 0..159, and at x >= 150 the positioning
+ * routine spends a third line: a 263-line frame on every frame the actor sits
+ * there (rally-field-emitted.test.ts measures it). The bounds the clamp uses
+ * cap x at 149, and the build now holds an assignment to them.
+ */
+describe('an assigned position is held to the movement bounds', () => {
+  const SURFACE = 'tests/fixtures/p1/rally-surface.p1';
+  const RESET = 'when puck touches field left:\n  score p1 += 1\n  puck.x = 80\n';
+
+  function assigned(stmt: string): string | undefined {
+    const source = readFileSync(SURFACE, 'utf8');
+    expect(source).toContain(RESET);
+    return buildCode(
+      check(parse(source.replace(RESET, RESET.replace('puck.x = 80', stmt)), SURFACE)),
+    );
+  }
+
+  it('builds the rally surface with every rule, so the refusals below are about the value', () => {
+    expect(assigned('puck.x = 80')).toBeUndefined();
+  });
+
+  it('accepts x = 149 and refuses x = 150, which the visible field admits', () => {
+    expect([assigned('puck.x = 149'), assigned('puck.x = 150'), assigned('puck.x = 159')]).toEqual([
+      undefined,
+      'E203',
+      'E203',
+    ]);
+  });
+
+  it('says why: the bounds, and the 263-line frame past 149', () => {
+    const source = readFileSync(SURFACE, 'utf8').replace(RESET, RESET.replace('80', '150'));
+    try {
+      build(check(parse(source, SURFACE)));
+      throw new Error('should have thrown');
+    } catch (error) {
+      const first = (error as P1Error).diagnostics?.[0];
+      expect(first?.code).toBe('E203');
+      expect(first?.message).toContain('x position 150');
+      expect(first?.hint).toContain('0 to 149');
+      expect(first?.hint).toContain('263');
+    }
+  });
+
+  /** y too: one past each bound, read from the emitted clamp of the build itself. */
+  it('holds y to the bounds the clamp rests on, at both ends', () => {
+    const { source } = build(check(parse(readFileSync(SURFACE, 'utf8'), SURFACE)));
+    const lines = source.split('\n').map((l) => l.split(';')[0]?.trim() ?? '');
+    const constant = (branch: string) =>
+      lines.flatMap((l, i) =>
+        l === 'ldx puck_y' && lines[i + 2]?.startsWith(branch)
+          ? [Number(lines[i + 1]?.replace('cpx #', ''))]
+          : [],
+      );
+    const [yMax] = constant('bcs');
+    const [lower] = constant('bcc');
+    expect([yMax, lower].every((v) => Number.isInteger(v))).toBe(true);
+    const yMin = (lower ?? 0) - 1;
+    expect([yMin - 1, yMin, yMax, (yMax ?? 0) + 1].map((y) => assigned(`puck.y = ${y}`))).toEqual([
+      'E203',
+      undefined,
+      undefined,
+      'E203',
+    ]);
+  });
+});

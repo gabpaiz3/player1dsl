@@ -6,7 +6,16 @@ import {
   POSITIONING_OFFSET,
 } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
-import { lowerAdd, lowerCollision, lowerMove, type MoveRule } from '../src/index.ts';
+import {
+  edgeRest,
+  lowerAdd,
+  lowerAssign,
+  lowerCollision,
+  lowerMove,
+  lowerTouches,
+  type MoveRule,
+  type WhenTouchesIr,
+} from '../src/index.ts';
 
 const ARENA = {
   wallPixels: 4,
@@ -381,5 +390,144 @@ describe('lowerCollision', () => {
   // give the vertical-blank budget a worst case.
   it('is costable, so the budget gate can see it', () => {
     expect(cycleCost(lowerCollision(RULE, LATCH, '.c0', ACTIONS))).toBeGreaterThan(0);
+  });
+});
+
+describe('lowerAssign', () => {
+  const zeroPage = new Set(['puck_vx', 'puck_vy', 'puck_x']);
+
+  // Stored as its byte: unmasked, -1 reached the source as `#$-1`.
+  it("stores a literal as its two's complement byte, in 5 cycles", () => {
+    const code = lowerAssign({
+      kind: 'assign',
+      variable: 'puck_vx',
+      value: { kind: 'literal', value: -1 },
+    });
+    expect(code.map((l) => l.trim())).toEqual(['lda #$FF', 'sta puck_vx']);
+    expect(cycleCost(code, { zeroPage })).toBe(5);
+  });
+
+  /**
+   * The design's sequence: invert, then add one, with the carry cleared first
+   * -- a stale carry would add two. Whether it gives -1 for 1 and 1 for -1 is
+   * run in rally-rules.test.ts.
+   */
+  it('negates as lda / eor #$FF / clc / adc #1 / sta, in 12 cycles', () => {
+    const code = lowerAssign({
+      kind: 'assign',
+      variable: 'puck_vx',
+      value: { kind: 'negate', variable: 'puck_vy' },
+    });
+    expect(code.map((l) => l.trim())).toEqual([
+      'lda puck_vy',
+      'eor #$FF',
+      'clc',
+      'adc #1',
+      'sta puck_vx',
+    ]);
+    expect(cycleCost(code, { zeroPage })).toBe(12);
+  });
+
+  // An action, like lowerAdd: the WSYNC is the context's.
+  it('ends on no WSYNC of its own', () => {
+    const code = lowerAssign({
+      kind: 'assign',
+      variable: 'puck_x',
+      value: { kind: 'literal', value: 80 },
+    });
+    expect(code.some((l) => l.includes('WSYNC'))).toBe(false);
+  });
+});
+
+describe('lowerTouches', () => {
+  const bounds = movementBounds(ARENA);
+  const rule = (edges: WhenTouchesIr['edges']): WhenTouchesIr => ({
+    actor: 'puck',
+    band: 'field',
+    edges,
+    debounce: 'puck_touch',
+    actions: [],
+  });
+  const zeroPage = new Set(['puck_x', 'puck_y', 'puck_touch']);
+
+  /**
+   * The compare is the CLAMP's constant and branch, so the condition is "the
+   * clamp would stop the next step outward", and it holds first on the value
+   * the clamp rests on. A lower bound rests one below its constant.
+   */
+  it.each([
+    ['left', 'puck_x', bounds.xMin + 1, 'bcc', bounds.xMin],
+    ['right', 'puck_x', bounds.xMax, 'bcs', bounds.xMax],
+    ['top', 'puck_y', bounds.yMax, 'bcs', bounds.yMax],
+    ['bottom', 'puck_y', bounds.yMin + 1, 'bcc', bounds.yMin],
+  ] as const)(
+    'tests the %s edge with the clamp constant that rests it there',
+    (edge, variable, constant, branch, rest) => {
+      expect(edgeRest(bounds, edge)).toBe(rest);
+      const lines = lowerTouches(rule([edge]), bounds, '.t0', []).map((l) =>
+        l.split(';')[0]?.trim(),
+      );
+      const load = lines.indexOf(`lda ${variable}`);
+      expect(lines.slice(load, load + 3)).toEqual([
+        `lda ${variable}`,
+        `cmp #${constant}`,
+        `${branch} .t0Contact`,
+      ]);
+    },
+  );
+
+  /** The clamp emits the same constant and branch, so the two cannot drift apart. */
+  it('uses the constants the clamp uses', () => {
+    const move = lowerMove({ ...RULE, actor: 'puck' }, bounds, '.m0').map((l) => l.trim());
+    const clamps = move.flatMap((l, i) =>
+      l.startsWith('cpx #') ? [`${l.slice(5)} ${move[i + 1]?.slice(0, 3)}`] : [],
+    );
+    expect(clamps).toHaveLength(4);
+    const tests = (['left', 'right', 'top', 'bottom'] as const).map((edge) => {
+      const lines = lowerTouches(rule([edge]), bounds, '.t0', []).map(
+        (l) => l.split(';')[0]?.trim() ?? '',
+      );
+      const at = lines.findIndex((l) => l.startsWith('cmp #'));
+      return `${lines[at]?.slice(5)} ${lines[at + 1]?.slice(0, 3)}`;
+    });
+    expect(tests).toEqual(clamps); // left, right, up (top), down (bottom): the clamp's order
+  });
+
+  it('fires the actions once per contact, as hits does', () => {
+    const action = ['    inc puck_x'];
+    const code = lowerTouches(rule(['left']), bounds, '.t0', action).map(
+      (l) => l.split(';')[0]?.trim() ?? '',
+    );
+    const contact = code.indexOf('.t0Contact');
+    const noContact = code.indexOf('.t0NoContact');
+    expect([contact, noContact].every((i) => i > 0)).toBe(true);
+    // From contact: skip if already fired, act, then set the flag.
+    expect(code.slice(contact + 1, contact + 6)).toEqual([
+      'lda puck_touch',
+      'bne .t0Done',
+      'inc puck_x',
+      'lda #1',
+      'sta puck_touch',
+    ]);
+    // Off every edge: clear it, or it never fires again.
+    expect(code.slice(noContact + 1, noContact + 3)).toEqual(['lda #0', 'sta puck_touch']);
+  });
+
+  /**
+   * 32 worst-case cycles for one edge and no actions, every branch charged
+   * taken: the test 3 + 2 + 4, `jmp` 3, the debounce read 3 + 4, the set
+   * 2 + 3 and its `jmp` 3, the clear 2 + 3. Each more edge is 9.
+   */
+  it('costs 32 worst-case cycles for one edge, and 9 for each more', () => {
+    expect(cycleCost(lowerTouches(rule(['left']), bounds, '.t0', []), { zeroPage })).toBe(32);
+    expect(cycleCost(lowerTouches(rule(['top', 'bottom']), bounds, '.t0', []), { zeroPage })).toBe(
+      41,
+    );
+  });
+
+  it('ends on no WSYNC of its own: the caller ends the line after Done', () => {
+    const code = lowerTouches(rule(['left']), bounds, '.t0', []);
+    expect(code.some((l) => l.includes('WSYNC'))).toBe(false);
+    expect(code.at(-1)).toBe('.t0Done');
   });
 });

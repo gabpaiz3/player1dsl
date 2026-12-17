@@ -42,9 +42,10 @@ const NOWHERE = { file: '<rules>', offset: 0, length: 0, line: 1, column: 1 };
  * would notice.
  *
  * Rally's phase A added the forms this first refused -- the axis adverbs, a
- * move by velocity, assignment and edge events -- and its phase D lowers them.
+ * move by velocity, assignment and edge events -- and its phase D lowered them.
  * The code outlives that: it is what any form unlowered in some context gets,
- * such as a move inside a `when` rule, which was silently dropped before it.
+ * such as a move inside a `when` rule, which was silently dropped before it,
+ * a score add in `every frame`, and an add to state that is not a score.
  */
 export function unlowered(what: string, hint: string): P1Error {
   return new P1Error([

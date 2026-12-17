@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-601 tests across 48 files, regenerated from the suite on 2026-12-17. It had said 116 across
+649 tests across 49 files, regenerated from the suite on 2026-12-17. It had said 116 across
 14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.
@@ -59,7 +59,8 @@ layer they need.
 | `positioning-gap.test.ts` | 17 | No positioning call strobes HMCLR on the previous call's HMOVE line, in both ROMs and both regions; every tank lands at x + 3 for every x; the shipped gaps equal the Stella-verified ones; each landing-sweep fixture has the gap it was measured at; every fixture's divide loop is page-safe; rally's phase-B fixtures and field reference run at the 258 and 261 gaps the remedy was verified at |
 | `tank-arena-behaviour.test.ts` | 3 | Movement clamping and the measured bound asymmetry |
 | `static-build.test.ts` | 9 | A compiler-emitted ROM against the hand-written reference: 4096 bytes, 262 lines 3/37/192/30, and golden frame 0's visible region record for record |
-| `rules-behaviour.test.ts` | 14 | The compiled tank-arena obeys its own rules: clamps, one joystick per tank, debounced scoring, all ninety golden frames, and 262-line frames under rules longer than a scanline |
+| `rules-behaviour.test.ts` | 24 | The compiled tank-arena obeys its own rules: clamps, one joystick per tank, debounced scoring, all ninety golden frames, and 262-line frames under rules longer than a scanline; a score add wrapping modulo ten for every 9 + k |
+| `rally-rules.test.ts` | 16 | Rally's phase D rules run on the surface fixture: a move by velocity reversing at each of the four bounds and never wrapping (x = 0 against vx = -1 stays 0); `touches` firing on the first frame at the clamp's resting value, once per contact, and again after leaving, on each edge; the left edge scoring for p1; negation of +1 and -1, and as a `hits` rule's only action; the whole surface at 262 lines while it bounces and scores |
 | `tank-arena-rows.test.ts` | 3 | tank-arena's vertical bounds held to what the tank kernel draws: both clamps read from the compiled source, a whole tank mid-field, whole at yMin and yMax and a row short one step past either |
 | `scene-shapes.test.ts` | 7 | Scenes one edit away from the example, compiled and run: actors in the first band, and one of them drawn where its rule moved it; fewer scores than objects, a named movement bound, actors drawn from different sprites |
 | `later-band-scores.test.ts` | 7 | A score band after the first: it builds, positions its scores at their declared x and draws its own digits; three and four scores hold 262 lines, static and with rules; the glyph-pointer line it costs is charged under `E705`, in a scene that binds only P0 so the flip stays constructible |
@@ -102,8 +103,8 @@ layer they need.
 | `ram.test.ts` | 12 | Allocation, the stack reservation, and determinism |
 | `layout.test.ts` | 14 | Binding objects to bands and decomposing a scene into row groups; a block bound to the ball, `E508` for a second block in one band, `E509` for a block that disagrees with the playfield or another block, `E601` for a ball over a playfield, and `E511` for a band holding scores and actors, walled or not |
 | `ledger.test.ts` | 9 | The line ledger: the derived field height, frame-line placement, the E503 gate measured against a balance point it asserts, and `formatLedger` |
-| `rules.test.ts` | 24 | Lowering moves, score additions and collision rules to assembly, `E708` for a move it does not lower, and no control found on Object.prototype |
-| `build.test.ts` | 12 | `build` refusing, with `E708`, each rule form it used to drop or mis-lower without a word; an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary |
+| `rules.test.ts` | 39 | Lowering moves, score additions and collision rules to assembly, and no control found on Object.prototype; rally's phase D forms: only the chosen axis's directions, the velocity sign branch with one WSYNC an axis (41 cycles), assignment (5) and negation (12), and the edge compare holding the clamp's own constants (32 cycles for one edge, 9 a further edge) |
+| `build.test.ts` | 19 | `build` refusing, with `E708`, the rule forms it still does not lower, and lowering the four phase D did, each of which it refused; the per-action switch throwing on a kind it has no case for, in `every frame` and in `hits`; `E203` for an assigned position outside the movement bounds (x = 150 on the rally surface); an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary |
 | `budget.test.ts` | 7 | The vertical-blank cycle budget, and the 48-cycle premise that the deletion of E704 rests on |
 
 ### CLI — `packages/cli/test/`
