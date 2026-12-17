@@ -4,6 +4,7 @@ import {
   NTSC_OVERSCAN_LINES,
   NTSC_VBLANK_LINES,
   NTSC_VSYNC_LINES,
+  vblankFirstLine,
 } from '../src/index.ts';
 import { wsyncLines } from './support/wsync.ts';
 
@@ -101,5 +102,28 @@ describe('emitFrame', () => {
     const lines = frame().map((l) => l.split(';')[0]?.trim() ?? '');
     const write = lines.findIndex((l) => l === 'sta VBLANK');
     expect(lines[write - 1]).toBe('sta WSYNC');
+  });
+});
+
+/**
+ * What the compiler costs as vertical blank's first line is what runs on it.
+ *
+ * Found in review on 2026-12-17: the costing used `vsyncEnd()`, which is the
+ * code EMITTED after the VSYNC loop, and missed that the loop's own `dex` and
+ * untaken `bne` run on that same line after its last WSYNC. Four cycles short.
+ * Read from the emitted frame, so neither side can drift from the other.
+ */
+describe('vertical blank first line', () => {
+  it('costs the VSYNC loop fall-through as well as what follows it', () => {
+    const code = frame().map((l) => l.split(';')[0]?.trim() ?? '');
+    const vsyncWrite = code.indexOf('sta VSYNC', code.indexOf('sta VSYNC') + 1);
+    const lastWsync = code.lastIndexOf('sta WSYNC', vsyncWrite);
+    // The instructions between the loop's last WSYNC and the VSYNC-off write,
+    // labels excluded: what actually runs on that line before setup.
+    const runs = code
+      .slice(lastWsync + 1, vsyncWrite + 1)
+      .filter((l) => l !== '' && !l.startsWith('.'));
+    expect(runs.length).toBeGreaterThan(2); // the fall-through was found, not just lda/sta
+    expect(vblankFirstLine().map((l) => l.trim())).toEqual(runs);
   });
 });
