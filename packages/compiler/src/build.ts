@@ -654,10 +654,17 @@ function lowerRules(
     );
   }
 
+  const scoreVariables = new Set(game.scene.scores.map((score) => `${score.name}_score`));
   const overscan = game.collisions.flatMap((rule, i) => {
     const latch = collisionLatch(bindingFor(rule.a), bindingFor(rule.b));
     const actions = rule.actions.flatMap((action, j) => {
-      if (action.kind === 'add') return lowerAdd(action, SCORE_WRAP, `.sc${i}_${j}`);
+      // `lowerAdd` is a ONE-DIGIT SCORE add -- `adc / cmp #10 / bcc / lda #0`
+      // -- so it lowers an add to a score and nothing else. Until the review of
+      // PR 15 every add went through it, and `tank0.x += 1` on a hit built a ROM
+      // that sent the tank to x = 0.
+      if (action.kind === 'add' && scoreVariables.has(action.variable)) {
+        return lowerAdd(action, SCORE_WRAP, `.sc${i}_${j}`);
+      }
       throw unlowered(
         `${describe(action)} in "when ${rule.a} hits ${rule.b}"`,
         unloweredHint(action),
@@ -693,9 +700,11 @@ function describe(action: RuleAction): string {
 }
 
 function unloweredHint(action: RuleAction): string {
-  return action.kind === 'assign'
-    ? 'assignment is rally phase D'
-    : 'this context has no lowering for it; nothing was ever emitted for it here';
+  if (action.kind === 'assign') return 'assignment is rally phase D';
+  if (action.kind === 'add') {
+    return 'only a one-digit score add is lowered: `score p0 += 1` in a `when hits` rule';
+  }
+  return 'this context has no lowering for it; nothing was ever emitted for it here';
 }
 
 /** One BCD digit wraps 9 -> 0. SPEC 7.1: multi-digit scores need their own kernel. */

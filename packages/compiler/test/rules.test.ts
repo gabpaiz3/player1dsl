@@ -119,6 +119,18 @@ describe('lowerMove', () => {
     expect(() => lowerMove(rule, movementBounds(ARENA), '.m0')).toThrow(/E708/);
   });
 
+  // JOYSTICK_MASKS was a plain object, so `toString` found a function there,
+  // passed the guard, and lowered to `and #$00`: an actor that never moves.
+  it('takes no control from Object.prototype', () => {
+    expect(() =>
+      lowerMove(
+        { ...RULE, source: { kind: 'control', control: 'toString', speed: 1 } },
+        movementBounds(ARENA),
+        '.m0',
+      ),
+    ).toThrow(/E702/);
+  });
+
   it('refuses a control that is not a joystick', () => {
     expect(() =>
       lowerMove(

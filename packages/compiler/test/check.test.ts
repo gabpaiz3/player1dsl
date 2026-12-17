@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { NTSC_VISIBLE_LINES } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { P1Error, parse } from '../../parser/src/index.ts';
 import { check } from '../src/index.ts';
@@ -192,7 +193,10 @@ describe('checker: the forms rally adds', () => {
   it.each([
     ['a width the ball cannot be', 'actor puck is block 3x4 at (80, 96) color c'],
     ['a zero height', 'actor puck is block 2x0 at (80, 96) color c'],
-    ['a height taller than the screen', 'actor puck is block 2x193 at (80, 96) color c'],
+    [
+      'a height taller than the screen',
+      `actor puck is block 2x${NTSC_VISIBLE_LINES + 1} at (80, 96) color c`,
+    ],
   ])('rejects %s with E220', (_, puck) => {
     expect(codes(court(puck))).toEqual(['E220']);
   });
@@ -290,6 +294,35 @@ describe('checker: the forms rally adds', () => {
     expect(codes(`${court()}every frame:\n  puck moves by velocity within hud\n`)).toEqual([
       'E219',
     ]);
+  });
+
+  /**
+   * The amount was never range-checked, though `=` was: `score p0 += 200`
+   * checked clean and lowered to a one-digit add. A negative amount read
+   * "must be a literal number", which stopped being true when `-1` became one.
+   */
+  it.each([
+    ['more than one digit', 'score p0 += 200'],
+    ['a negative amount', 'score p0 += -1'],
+  ])('rejects adding %s to a one-digit score with E205', (_, stmt) => {
+    expect(codes(`${court()}every frame:\n  ${stmt}\n`)).toEqual(['E205']);
+  });
+
+  /**
+   * A debounce flag is the compiler's, not the author's. While it sat in the
+   * scope a rule reads and writes, `puck_paddle_hit = 1` checked clean and a
+   * rule could defeat its own once-per-contact promise.
+   */
+  it.each([
+    [
+      'writing a hits flag',
+      'when puck hits paddle:\n  score p0 += 1\n\nevery frame:\n  puck_paddle_hit = 1\n',
+    ],
+    ['adding to a hits flag', 'when puck hits paddle:\n  puck_paddle_hit += 1\n'],
+    ['writing a touches flag', 'when puck touches field left:\n  puck_left_touch = 0\n'],
+    ['reading a touches flag', 'when puck touches field left:\n  puck.vx = -puck_left_touch\n'],
+  ])("keeps generated flags out of a rule's reach: %s is E208", (_, rules) => {
+    expect(codes(`${court()}${rules}`)).toEqual(['E208']);
   });
 
   it('lowers an edge event with its own debounce flag', () => {

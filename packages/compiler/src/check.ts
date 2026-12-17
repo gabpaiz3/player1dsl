@@ -174,10 +174,12 @@ class Checker {
       ),
       scores: new Set(sceneIr.scores.map((s) => `${s.name}_score`)),
     };
+    // A debounce flag is allocated but NOT put in `known`. It is the
+    // compiler's, and a rule that could write it -- `puck_paddle_hit = 1` --
+    // would defeat its own once-per-contact promise. Until the review of PR 15
+    // it was in scope, and checked clean.
     const debounceFlag = (name: string) => {
-      const flag: Variable = { name, type: 'bool', initial: 0 };
-      variables.push(flag);
-      known.set(name, flag);
+      variables.push({ name, type: 'bool', initial: 0 });
     };
 
     const everyFrame = {
@@ -540,9 +542,25 @@ class Checker {
         if (!scope.variables.has(name)) {
           this.report('E208', `no state named "${name}"`, stmt.span);
         }
-        const amount = stmt.value.kind === 'number' ? stmt.value.value : 0;
-        if (stmt.value.kind !== 'number') {
+        const literal = literalOf(stmt.value);
+        const amount = literal ?? 0;
+        if (literal === null) {
           this.report('E207', 'the amount added must be a literal number', stmt.span);
+        }
+        const target = scope.variables.get(name);
+        if (literal !== null && target && !scope.velocity.has(name)) {
+          // An amount the target could not hold is no amount to add. A one-digit
+          // score takes 0 to 9, so `+= 200` and `+= -1` are both E205; until
+          // the review of PR 15 neither was checked, though `=` was.
+          const [min, max] = this.range(target, scope);
+          if (literal < 0 || literal > max - min) {
+            this.report(
+              'E205',
+              `${literal} cannot be added to "${name}"`,
+              stmt.span,
+              `"${name}" holds ${min} to ${max}, so an amount is 0 to ${max - min}`,
+            );
+          }
         }
         if (scope.velocity.has(name)) {
           this.report(
@@ -640,13 +658,7 @@ class Checker {
         return;
       }
     }
-    const [min, max] = scope.scores.has(target.name)
-      ? [0, 9]
-      : target.type === 'bool'
-        ? [0, 1]
-        : target.type === 'int8'
-          ? [-128, 127]
-          : [0, BYTE_MAX];
+    const [min, max] = this.range(target, scope);
     if (value < min || value > max) {
       this.report(
         'E205',
@@ -655,6 +667,14 @@ class Checker {
         `"${target.name}" holds ${min} to ${max}`,
       );
     }
+  }
+
+  /** What a piece of state holds: a one-digit score 0-9, otherwise its type's range. */
+  private range(target: Variable, scope: Scope): readonly [number, number] {
+    if (scope.scores.has(target.name)) return [0, 9];
+    if (target.type === 'bool') return [0, 1];
+    if (target.type === 'int8') return [-128, 127];
+    return [0, BYTE_MAX];
   }
 
   /** How the author wrote a target, for a hint that quotes it back. */

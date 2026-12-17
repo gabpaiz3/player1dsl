@@ -47,6 +47,9 @@ describe('build refuses a rule form it does not lower', () => {
     ['a score added to every frame', MOVE, `${MOVE}\n  score p0 += 1`],
     ['a move inside a when rule', HIT, `${HIT}  tank1 moves with joystick2 speed 1 within field\n`],
     ['an edge event', HIT, `${HIT}\nwhen tank0 touches field left:\n  score p1 += 1\n`],
+    // lowerAdd is a ONE-DIGIT score add: before this, the hit lowered to
+    // `adc #1 / cmp #10 / bcc / lda #0` on tank0_x and the tank jumped to 0.
+    ['an add to state that is not a score', HIT, `${HIT}  tank0.x += 1\n`],
   ])('refuses %s with E708', (_, from, to) => {
     expect(buildCode(variant(from, to))).toBe('E708');
   });

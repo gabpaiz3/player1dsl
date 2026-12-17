@@ -34,10 +34,16 @@ class Bail extends Error {}
 
 const PLAYFIELD_MODES = new Set(['reflect', 'repeat', 'asymmetric']);
 const EDGES: ReadonlySet<string> = new Set<Edge>(['top', 'bottom', 'left', 'right']);
-const ADVERBS: Readonly<Record<string, MoveAxes>> = {
-  vertically: 'vertical',
-  horizontally: 'horizontal',
-};
+/**
+ * A Map, not an object literal: the key is source text, and `ADVERBS['toString']`
+ * on an object finds Object.prototype's function. That parsed `moves toString
+ * with ...` with `axes` set to a function, and `p1 fmt` then overwrote the
+ * author's file with `moves undefinedwith`.
+ */
+const ADVERBS: ReadonlyMap<string, MoveAxes> = new Map([
+  ['vertically', 'vertical'],
+  ['horizontally', 'horizontal'],
+]);
 
 class Parser {
   private index = 0;
@@ -465,8 +471,14 @@ class Parser {
     let color = '';
     let controls: string | null = null;
     let velocity: Velocity | null = null;
+    // A repeated attribute is E110, as on a playfield: keeping the last one
+    // silently meant `p1 fmt` deleted the first from the author's file.
+    const seen = new Set<string>();
     while (this.at('name')) {
+      const keySpan = this.peek().span;
       const key = this.name();
+      if (seen.has(key)) this.error(`actor attribute "${key}" is set twice`, 'E110', keySpan);
+      seen.add(key);
       if (key === 'color') color = this.name();
       else if (key === 'controls') controls = this.name();
       else if (key === 'velocity') velocity = this.parseVelocity();
@@ -573,7 +585,7 @@ class Parser {
     if (this.at('name', 'moves')) {
       this.next();
       let axes: MoveAxes = 'both';
-      const adverb = ADVERBS[this.peek().text];
+      const adverb = ADVERBS.get(this.peek().text);
       if (this.at('name') && adverb) {
         this.next();
         axes = adverb;

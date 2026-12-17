@@ -20,10 +20,15 @@ import type { AddRule, MoveRule, WhenHitsIr } from './ir.ts';
  * The HIGH nibble is the left controller and the low nibble the right, which is
  * why joystick2's masks are joystick1's shifted down by four.
  */
-const JOYSTICK_MASKS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  joystick1: { up: 0x10, down: 0x20, left: 0x40, right: 0x80 },
-  joystick2: { up: 0x01, down: 0x02, left: 0x04, right: 0x08 },
-};
+/**
+ * A Map, because the key is the control the author wrote. As an object literal
+ * `toString` found Object.prototype's function, passed the E702 guard, and
+ * lowered to `and #$00`: an actor that builds and never moves.
+ */
+const JOYSTICK_MASKS: ReadonlyMap<string, Readonly<Record<string, number>>> = new Map([
+  ['joystick1', { up: 0x10, down: 0x20, left: 0x40, right: 0x80 }],
+  ['joystick2', { up: 0x01, down: 0x02, left: 0x04, right: 0x08 }],
+]);
 
 /** No rule carries a span: the IR resolved them away. */
 const NOWHERE = { file: '<rules>', offset: 0, length: 0, line: 1, column: 1 };
@@ -149,14 +154,14 @@ export function lowerMove(rule: MoveRule, bounds: MovementBounds, label: string)
     ]);
   }
 
-  const masks = JOYSTICK_MASKS[source.control];
+  const masks = JOYSTICK_MASKS.get(source.control);
   if (!masks) {
     throw new P1Error([
       {
         code: 'E702',
         message: `"${rule.actor}" is controlled by "${source.control}", which is not a joystick`,
         span: NOWHERE,
-        hint: `known controls: ${Object.keys(JOYSTICK_MASKS).join(', ')}`,
+        hint: `known controls: ${[...JOYSTICK_MASKS.keys()].join(', ')}`,
       } satisfies Diagnostic,
     ]);
   }

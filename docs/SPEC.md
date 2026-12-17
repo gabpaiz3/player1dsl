@@ -618,7 +618,8 @@ lowering would have dropped the rest without a word.
 block in one band, until missiles are emitted. `E708` refuses each rule form that a context
 has no code for: the axis adverbs, a move by velocity, assignment and edge events until rally
 phase D, and, after phase D, a `move` inside a `when` rule or a score added in `every frame`,
-both of which were silently dropped before.
+both of which were silently dropped before, and a `+=` on state that is not a one-digit
+score, which was lowered as a score add (`tank0.x += 1` on a hit sent the tank to x = 0).
 
 `E704` ("rules exceed vertical blank's cycles") was deleted on 2026-12-14 because no scene can
 reach it, and the code is not to be reused. `E705` holds positioning and rule lines to at most

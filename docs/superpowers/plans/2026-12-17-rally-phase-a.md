@@ -15,6 +15,26 @@ row A of its Sequencing table. The surface syntax is the user's choice and is se
 (phase C); lowering the new rule forms (phase D); `examples/rally/` and the golden (E, F).
 This plan stops at the IR.
 
+Two diagnostics the design asks for are **phase C's**, named here so they are not lost:
+
+- **A block's colour against the playfield's, the design's new `E5xx`.** The ball draws in
+  `COLUPF`, so a scene whose block and playfield differ in colour cannot be drawn. Which
+  register a block uses depends on its binding (the ball uses `COLUPF`, and a future missile
+  would use `COLUP0`/`COLUP1`), and binding is a layout decision, so the check belongs with
+  the binding. Until then `E508` keeps every block out of the kernel.
+- **A second block in one band, the design's other new `E5xx`.** This is what `E508`
+  narrows to once the ball is bound, until missiles are emitted.
+
+## Notes for phase D
+
+- `E203` checks an assigned x or y against the **visible field**, not against
+  `movementBounds`. So `puck.x = 159` checks clean but lies outside the clamp, and the
+  clamp's compare never fires from there. Phase D, which has the bounds, should check an
+  assigned position against them, or the lowering should clamp it.
+- A debounce flag is allocated but is not in a rule's scope (`E208`), so no rule can
+  defeat its own once-per-contact promise.
+- `lowerAdd` is a one-digit score add, and `E708` refuses an add to anything else.
+
 ## The boundary this plan leaves behind
 
 Phase A adds forms the downstream layers cannot draw or lower yet. Today those layers would

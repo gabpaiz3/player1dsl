@@ -198,6 +198,29 @@ describe('parser', () => {
     expect(body[1]).toMatchObject({ axes: 'vertical', by: { kind: 'velocity' } });
   });
 
+  /**
+   * The adverb was looked up in a plain object, so `toString` found
+   * Object.prototype's function: the move parsed with `axes` set to it, and
+   * `p1 fmt` rewrote the file as `moves undefinedwith`.
+   */
+  it('takes no adverb from Object.prototype', () => {
+    expect(() =>
+      parse(
+        `${header}every frame:\n  tank0 moves toString with joystick1 speed 1 within field\n`,
+        't.p1',
+      ),
+    ).toThrow(/E133/);
+  });
+
+  it.each([
+    ['velocity', 'velocity (1, 1) velocity (1, -1)'],
+    ['color', 'color red color blue'],
+    ['controls', 'controls joystick1 controls joystick2'],
+  ])('rejects an actor setting %s twice with E110', (_, attributes) => {
+    const src = `${header}scene s:\n  background b\n\n  band f:\n    actor a uses t at (1, 2) ${attributes}\n`;
+    expect(() => parse(src, 't.p1')).toThrow(/E110/);
+  });
+
   it('rejects a move by anything but velocity', () => {
     expect(() =>
       parse(`${header}every frame:\n  puck moves by magic within field\n`, 't.p1'),
