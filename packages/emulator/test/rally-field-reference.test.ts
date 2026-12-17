@@ -235,12 +235,17 @@ describe('the rally field reference', () => {
 });
 
 /** The reference with one edit, applied to its source. Throws if the edit missed. */
-function variant(edit: [string, string]): string {
-  const [from, to] = edit;
-  const source = fixtureSource(REFERENCE);
-  if (!source.includes(from)) throw new Error(`the variant's edit does not apply: ${from}`);
-  return source.replace(from, to);
+function variant(...edits: [string, string][]): string {
+  let source = fixtureSource(REFERENCE);
+  for (const [from, to] of edits) {
+    if (!source.includes(from)) throw new Error(`the variant's edit does not apply: ${from}`);
+    source = source.replace(from, to);
+  }
+  return source;
 }
+
+/** A frame counter in RAM the reference does not use, for the flicker variants. */
+const PARITY = '$89';
 
 /** Every mismatch a variant produces across every case. */
 function mismatchesOf(source: string): { name: string; found: FieldMismatch[] }[] {
@@ -286,8 +291,9 @@ describe('the field-band comparison', () => {
       expect(moved.frame.scanlines).toBe(262);
       const found = compareFieldBands(run(REFERENCE, c), moved);
       const render = found.filter((m) => m.kind === 'render').map((m) => m.subject);
-      // ENABL, and only ENABL: the paddles are drawn exactly as before.
-      expect(render, c.name).toEqual(['ENABL']);
+      // ENABL, and only ENABL, on each of the two traced frames: the paddles
+      // are drawn exactly as before.
+      expect(render, c.name).toEqual(['ENABL', 'ENABL']);
       expect(found.filter((m) => m.kind === 'blank')).toEqual([]);
     }
   });
@@ -325,7 +331,7 @@ describe('the field-band comparison', () => {
    * 2026-12-17, each rebuilt here as an edit to the reference. Every one draws
    * a different picture and every one must now be rejected, for its own reason.
    */
-  const WRONG: [string, [string, string], FieldMismatch['kind'], string][] = [
+  const WRONG: [string, [string, string] | [string, string][], FieldMismatch['kind'], string][] = [
     [
       'paddle 0 positioned one pixel right',
       ['    lda paddle0X\n', '    lda paddle0X\n    clc\n    adc #1\n'],
@@ -366,11 +372,72 @@ describe('the field-band comparison', () => {
       'position',
       'bl',
     ],
+    [
+      // Review, second round: p0 is one pixel off for the whole band, then put
+      // back by a PosObjectX call in overscan, which ends the frame where the
+      // reference does. Only the rule refusing strobes in or after the band
+      // sees it, because the end-of-frame position agrees.
+      'paddle 0 one pixel off through the band and put back in overscan',
+      [
+        ['    lda paddle0X\n', '    lda paddle0X\n    clc\n    adc #1\n'],
+        [
+          '    ldx #30\n.overscan',
+          '    lda paddle0X\n    ldx #0\n    jsr PosObjectX\n    ldx #28\n.overscan',
+        ],
+      ],
+      'position',
+      'RESP0',
+    ],
+    [
+      // Flicker, which AGENTS.md forbids silently: right on every other frame,
+      // so one traced frame passes it half the time.
+      'the ball in the playfield colour only on alternate frames',
+      [
+        [
+          '    lda #HUD0_X\n',
+          [
+            `    inc ${PARITY}`,
+            `    lda ${PARITY}`,
+            '    and #1',
+            '    bne .colourOff', // wrong on the SECOND traced frame, not the first
+            '    lda #$0E',
+            '    bne .colourSet',
+            '.colourOff',
+            '    lda #$00',
+            '.colourSet',
+            '    sta COLUPF',
+            '    lda #HUD0_X',
+            '',
+          ].join('\n'),
+        ],
+      ],
+      'state',
+      'COLUPF',
+    ],
+    [
+      'the ball one pixel right on alternate frames',
+      [
+        [
+          '    lda ballX\n',
+          [
+            `    inc ${PARITY}`,
+            `    lda ${PARITY}`,
+            '    and #1',
+            '    clc',
+            '    adc ballX',
+            '',
+          ].join('\n'),
+        ],
+      ],
+      'position',
+      'bl',
+    ],
   ];
 
   for (const [what, edit, kind, subject] of WRONG) {
     it(`rejects ${what}, as a ${kind} mismatch on ${subject}, in every case`, () => {
-      for (const { name, found } of mismatchesOf(variant(edit))) {
+      const edits = (typeof edit[0] === 'string' ? [edit] : edit) as [string, string][];
+      for (const { name, found } of mismatchesOf(variant(...edits))) {
         expect(
           found.some((m) => m.kind === kind && m.subject === subject),
           `${name}: ${found.map((m) => m.detail).join('; ')}`,
