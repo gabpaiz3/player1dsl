@@ -357,8 +357,9 @@ export interface TransitionContext {
 export function emitTransition(ctx: TransitionContext): string[] {
   const calls = ctx.moves.flatMap(({ object, x }, i) => [
     // Not on the line the previous call's HMOVE was strobed on. Back to back,
-    // this call's HMCLR lands 57 colour clocks after that HMOVE (60 when x
-    // comes from RAM, as at a band transition) and Stella displaced the
+    // this call's HMCLR lands 57 colour clocks after that HMOVE when x is an
+    // immediate (a score's), 60 when it is a zero-page load (an actor's, at a
+    // band transition), and Stella displaced the
     // previous object by 22 or 23 pixels. `positionLines` charges for this line.
     ...(i > 0 ? ['    sta WSYNC               ; keep HMCLR off the HMOVE line'] : []),
     `    lda ${x}`,
