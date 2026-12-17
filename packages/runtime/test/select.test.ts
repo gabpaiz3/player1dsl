@@ -126,3 +126,33 @@ describe('when nothing applies', () => {
     expect(result.diagnostic.code).toBe('E601');
   });
 });
+
+/**
+ * Rally's ball kernel is a second `loop` entry, and the two field kernels both
+ * cost one entry line. Matched as a capability, `ball` would let the
+ * alphabetical tie-break hand tank-arena's field to `two-sprite-ball-field`;
+ * the first test below is the one that would go red.
+ */
+describe('the ball', () => {
+  it('keeps a field without a ball on the tank kernel, walled or not', () => {
+    expect(selected(request())).toBe('two-sprite-static-field');
+    expect(selected(request({ playfield: false }))).toBe('two-sprite-static-field');
+  });
+
+  it('selects the ball kernel for a borderless field with a ball', () => {
+    expect(selected(request({ ball: true, playfield: false }))).toBe('two-sprite-ball-field');
+  });
+
+  it('refuses a ball over a playfield, saying what was asked and offered', () => {
+    const result = selectTemplate(request({ ball: true, playfield: true }));
+    if (result.ok) throw new Error(`selected ${result.entry.id}`);
+    expect(result.diagnostic.code).toBe('E601');
+    expect(result.diagnostic.message).toContain('the ball and a playfield');
+    expect(result.diagnostic.message).toContain('two-sprite-ball-field (ball, no playfield)');
+  });
+
+  it('cannot match three players to two players and the ball', () => {
+    expect(selected(request({ objects: 3, playfield: false }))).toBe('E601');
+    expect(selected(request({ objects: 3, ball: true, playfield: false }))).toBe('E601');
+  });
+});

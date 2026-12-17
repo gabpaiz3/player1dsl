@@ -6,6 +6,7 @@ import {
   emitRowGroup,
   emitTransition,
   entryById,
+  paddedSpriteTable,
   TIA_REGISTERS,
 } from '../src/index.ts';
 import { wsyncLines } from './support/wsync.ts';
@@ -69,6 +70,19 @@ function loopContext(kind: 'entry' | 'loop', lines: number): EmitContext {
       objects: [TANK, TANK1],
       scratch: 'lineTmp',
     },
+  });
+}
+
+const PADDLE0: ObjectDraw = { ...TANK, table: 'PaddleSpritePadded', height: 16 };
+const PADDLE1: ObjectDraw = { ...TANK1, table: 'PaddleSpritePadded', height: 16 };
+const BALL: ObjectDraw = { object: 'ball', color: 0x0e, height: 4, y: 'puck_y', gfx: 'gfx2' };
+
+function ballContext(kind: 'entry' | 'loop', lines: number): EmitContext {
+  return context({
+    kind,
+    lines,
+    // Declared ball first, to show the kernel draws in P0, P1, ball order.
+    content: { playfield: [0, 0, 0], objects: [BALL, PADDLE0, PADDLE1] },
   });
 }
 
@@ -147,6 +161,8 @@ describe('emitted registers against declared registers', () => {
       ['bcd-score-band', glyphContext(12, 2)],
       ['two-sprite-static-field', loopContext('entry', 1)],
       ['two-sprite-static-field', loopContext('loop', 158)],
+      ['two-sprite-ball-field', ballContext('entry', 1)],
+      ['two-sprite-ball-field', ballContext('loop', 173)],
     ];
 
     for (const [id, ctx] of cases) {
@@ -180,6 +196,29 @@ describe('emitted registers against declared registers', () => {
       ...registersWritten(emitRowGroup(entry, loopContext('loop', 158))),
     ]);
     expect([...written].sort()).toEqual(['COLUP0', 'COLUP1', 'GRP0', 'GRP1', 'PF0', 'PF1', 'PF2']);
+  });
+
+  it('emits every register the ball field declares, across its entry and loop', () => {
+    const entry = template('two-sprite-ball-field');
+    const written = new Set([
+      ...registersWritten(emitRowGroup(entry, ballContext('entry', 1))),
+      ...registersWritten(emitRowGroup(entry, ballContext('loop', 173))),
+    ]);
+    expect([...written].sort()).toEqual(['COLUP0', 'COLUP1', 'ENABL', 'GRP0', 'GRP1']);
+  });
+
+  it('writes GRP0, GRP1 and ENABL in that order, whatever order the band declares', () => {
+    const { body } = emitRowGroup(template('two-sprite-ball-field'), ballContext('loop', 173));
+    const drawn = body.filter((l) => /^\s*sta (GRP0|GRP1|ENABL)\b/.test(l)).map((l) => l.trim());
+    // three in the loop's blank, three clears at its exit
+    expect(drawn).toEqual([
+      'sta GRP0',
+      'sta GRP1',
+      'sta ENABL',
+      'sta GRP0',
+      'sta GRP1',
+      'sta ENABL',
+    ]);
   });
 
   it('emits every register the wall and score templates declare', () => {
@@ -327,5 +366,28 @@ describe('the template the selector chose is the template that draws', () => {
         );
       }
     }
+  });
+});
+
+/**
+ * The ball kernel indexes its table with `X - y`: 0 on the top row's counter,
+ * then 255, 254, ... down the sprite. Everything else must be 0, because
+ * nothing range-tests the index.
+ */
+describe('the padded sprite table', () => {
+  it('puts the top row at 0, the rest from 255 down, and zeros between', () => {
+    const rows = [0x81, 0x42, 0x24, 0x18];
+    const text = paddedSpriteTable('T', rows);
+    expect(text.slice(0, 2)).toEqual(['    align 256', 'T']);
+    const bytes: number[] = [];
+    for (const line of text.slice(2)) {
+      const ds = /^\s*ds (\d+)$/.exec(line);
+      if (ds) bytes.push(...new Array(Number(ds[1])).fill(0));
+      const byte = /^\s*\.byte \$([0-9A-F]{2})$/.exec(line);
+      if (byte) bytes.push(Number.parseInt(byte[1] ?? '', 16));
+    }
+    expect(bytes.length).toBe(256);
+    expect([bytes[0], bytes[255], bytes[254], bytes[253]]).toEqual(rows);
+    expect(bytes.slice(1, 253).every((b) => b === 0)).toBe(true);
   });
 });

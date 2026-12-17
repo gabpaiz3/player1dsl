@@ -23,6 +23,8 @@
  * four numbers nobody could reuse.
  */
 
+import { POSITIONABLE_X_MAX } from './catalog.ts';
+
 export interface BoundsInput {
   /** Screen pixels the side wall occupies, from the playfield bits. 0 with no playfield. */
   readonly wallPixels: number;
@@ -100,7 +102,12 @@ export function movementBounds(input: BoundsInput): MovementBounds {
   // assemble. The cost of the floor is the offset's pixels at the left edge,
   // which an object cannot reach: authored x is a byte, and 0 is its least.
   const xMin = Math.max(0, wallPixels - positioningOffset);
-  const xMax = 160 - wallPixels - spriteWidth - positioningOffset;
+  //
+  // xMax is CAPPED at POSITIONABLE_X_MAX: past it the positioning routine
+  // spends a third line, and the frame is 263 lines whenever the object is
+  // there. So a 2-pixel ball in an open field stops at 149 (pixels 151-152),
+  // not 156, and the right edge's last 7 pixels are out of its reach.
+  const xMax = Math.min(160 - wallPixels - spriteWidth - positioningOffset, POSITIONABLE_X_MAX);
 
   // Vertical, in loop-counter terms, which run OPPOSITE to screen lines: a
   // larger y is higher up. The top row renders at counterOrigin - y, and the

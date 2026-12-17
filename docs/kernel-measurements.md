@@ -1420,9 +1420,14 @@ The routine is `positioningRoutine()`'s, unchanged, so **the compiler inherits t
   must either bound every positioned x to 149 or charge the third line.
 - Where the object lands at x >= 150 is **not measured**.
 
-`unknown`: whether (a)'s 2 spare cycles survive the emitter's version of the loop. The fixture is
-hand-written, and a compiled loop that reads one more operand from absolute rather than zero page
-would cost 1 of them.
+~~`unknown`: whether (a)'s 2 spare cycles survive the emitter's version of the loop.~~
+`observed`, 2026-12-17 (phase C): they do. The emitted loop reads 74 cycles a line and 73 on the
+last, every operand zero page. Its band matches the reference in all six cases.
+- Placement is guaranteed, not hoped for. Each padded table is `align 256`. The loop is reached
+  by a `jmp` over an `align 64`, which can never run its `$00` (BRK) padding.
+- `build.ts` reads both back from the assembled symbols, and refuses a loop whose
+  `FieldEnd >> 8` differs from `Field >> 8`.
+- Bounding x to 149 (above) is `movementBounds`' cap plus `E510` for an authored x.
 
 ## What is still unmeasured
 
@@ -1471,8 +1476,11 @@ Carried forward. Nothing in this list may be treated as zero.
   [A missile and the ball land two pixels right](#a-missile-and-the-ball-land-two-pixels-right-of-their-authored-x).
 - **Two-line kernels with VDEL**, rally's option (c). Our emulator throws on an enabling
   VDELxx write, so nothing here has measured one. A full-resolution two-line paddle needs it.
-- **Whether a hand kernel's spare cycles survive emission.** `paddles-and-ball-1line.asm`
-  measures 2 free; the emitted loop must be measured again, not assumed equal.
+- ~~**Whether a hand kernel's spare cycles survive emission.**~~ MEASURED, 2026-12-17 (rally
+  phase C): the compiler's `two-sprite-ball-field` loop reads **74** cycles on every line but
+  the last (73) from the trace of a static build, the same as the hand kernel, and its field
+  band matches `examples/rally/reference/field.asm` in all six cases. Held by
+  `rally-field-emitted.test.ts`, which goes red under one `nop` in the loop.
 - **Our TIA model's systematic errors.** Increment 5b's static build reproduces golden frame 0's
   visible region record for record -- but the golden was recorded from *this* emulator, so an
   error shared by the model and the golden (playfield bit order, REF mirroring, sprite column

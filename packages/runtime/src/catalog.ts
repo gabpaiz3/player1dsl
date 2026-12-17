@@ -79,6 +79,22 @@ export interface TemplateEntry {
 }
 
 /**
+ * The largest x `PosObjectX` places in its two lines.
+ *
+ * MEASURED 2026-12-17, in our emulator and in Stella: 262 lines at x = 149,
+ * 263 at x = 150, for the ball in vertical blank and for a paddle at a visible
+ * boundary. At 150 the divide loop runs 11 times and the routine's closing
+ * `sta WSYNC` lands on cycle 76, which is the next line. `positionLines` and
+ * `repositionLines` hold only up to here, so every positioned x is held to it:
+ * `movementBounds` caps `xMax`, and layout refuses an authored x past it
+ * (E510). Where an object lands at 150 or more is unmeasured.
+ *
+ * tank-arena never reaches it (its bounds stop at 145). A borderless field
+ * can, which is how rally found it.
+ */
+export const POSITIONABLE_X_MAX = 149;
+
+/**
  * Visible scanlines charged to reposition `count` movable objects at a band
  * boundary.
  *

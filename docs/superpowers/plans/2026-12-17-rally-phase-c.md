@@ -4,6 +4,13 @@
 > Sequencing row C. It stacks on phase A (PR 15, merged), phase B (PR 16) and phase B2 (PR 17),
 > and follows B2's reference rather than re-deciding its geometry.
 
+**Status: built, 2026-12-17.** The emitted field band matches the reference in all six of its
+cases. The emitted loop reads 74 cycles a line (73 on the last) from the trace. Two things
+were added mid-plan at the orchestrator's direction:
+- y became top-referenced;
+- x is bounded to 149, because `PosObjectX` spends a third line at 150. That is `E510`, and
+  `movementBounds` caps `xMax`.
+
 **Explicitly not in this plan:** lowering velocity, negation, assignment and edge events
 (phase D); `examples/rally/` and its golden (E, F); session logs and `docs/next-session.md`.
 
@@ -40,8 +47,8 @@ Each one starts with a test that is watched red.
    A two-sprite borderless band goes green on `two-sprite-static-field`, both static and ruled.
 2. **The selector learns the ball.** `Applicability` and `BandRequirement` gain `ball: boolean`,
    matched EXACTLY, so tank-arena's field can never tie-break onto the ball kernel. They also
-   gain `sideWalls: boolean` as a capability: a walled band asks for side walls, and an entry
-   that cannot draw them is not a candidate. That way a walled band with a ball is refused with
+   gain `playfield: boolean` as a capability: a walled band asks for a playfield, and an entry
+   that cannot draw one is not a candidate. That way a walled band with a ball is refused with
    E601, not drawn without its walls.
 3. **Ball binding.**
    - `bindObjects` binds a band's first block to `ball`. E508 narrows to a second block in one
@@ -61,7 +68,7 @@ Each one starts with a test that is watched red.
    comes from the block when there is no playfield.
 7. **The emitter**, after the updated reference is merged in.
    - A new entry, `two-sprite-ball-field`: `kinds: ['loop']`, `objects: 2`, `ball: true`,
-     `sideWalls: false`, entry 1 line (measured), writes `COLUP0`, `COLUP1`, `GRP0`, `GRP1` and
+     `playfield: false`, entry 1 line (measured), writes `COLUP0`, `COLUP1`, `GRP0`, `GRP1` and
      `ENABL`.
    - The entry row: zero the precomputed bytes, write GRP0, GRP1 and ENABL as 0, and
      `ldx #<loop lines>`, taken from the ledger.

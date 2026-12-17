@@ -10,6 +10,7 @@ import { type Diagnostic, P1Error, type Span } from '@player1dsl/parser';
 import {
   type BandRequirement,
   type ObjectBinding,
+  POSITIONABLE_X_MAX,
   type RowGroupKind,
   repositionLines,
   selectTemplate,
@@ -87,6 +88,7 @@ export function bindObjects(scene: SceneIr): ObjectBinding[] {
   }
 
   diagnostics.push(...ballStateConflicts(scene));
+  diagnostics.push(...unplaceableX(scene));
 
   if (diagnostics.length > 0) throw new P1Error(diagnostics);
   return bindings;
@@ -151,6 +153,30 @@ function ballStateConflicts(scene: SceneIr): Diagnostic[] {
     }
   }
   return diagnostics;
+}
+
+/**
+ * E510: an authored x the positioning routine cannot place in the lines it is
+ * charged for. Past `POSITIONABLE_X_MAX` it spends a third line, and the frame
+ * is 263 lines from the first frame. MEASURED in our emulator and Stella.
+ */
+function unplaceableX(scene: SceneIr): Diagnostic[] {
+  const holders = [
+    ...scene.scores.map((s) => ({ name: `score ${s.name}`, x: s.x, span: s.span })),
+    ...scene.actors.map((a) => ({ name: a.name, x: a.x, span: a.span })),
+  ];
+  return holders
+    .filter((h) => h.x > POSITIONABLE_X_MAX)
+    .map((h) => ({
+      code: 'E510',
+      message:
+        `${h.name} is at x ${h.x}, and the positioning routine places x up to ` +
+        `${POSITIONABLE_X_MAX} in the scanlines it is charged for`,
+      span: h.span,
+      hint:
+        `at x ${POSITIONABLE_X_MAX + 1} or more its divide loop runs past the end of a line and ` +
+        `the frame is 263 lines. Use an x of ${POSITIONABLE_X_MAX} or less.`,
+    }));
 }
 
 function hex2(value: number): string {
