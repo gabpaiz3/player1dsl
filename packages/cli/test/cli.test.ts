@@ -22,6 +22,22 @@ function capture() {
 }
 
 describe('p1 check', () => {
+  /**
+   * Rally's surface checks, and its puck is a block nothing binds until phase
+   * C. `p1 check` reaches the layout, so it must refuse there rather than
+   * print a frame for a scene the compiler cannot draw.
+   */
+  it('refuses the rally surface fixture at the block, with E508', async () => {
+    const io = capture();
+    const code = await run(['check', 'tests/fixtures/p1/rally-surface.p1']);
+    const errors = io.errors();
+    io.restore();
+
+    expect(code).toBe(1);
+    expect(errors).toContain('E508');
+    expect(errors).toContain('puck');
+  });
+
   it('exits 0 and reports the RAM map for a valid project', async () => {
     const io = capture();
     const code = await run(['check', example]);

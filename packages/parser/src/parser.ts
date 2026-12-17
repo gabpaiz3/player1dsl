@@ -12,13 +12,19 @@ import type {
   BandDecl,
   BandItem,
   Decl,
+  Edge,
   Expr,
+  MemberRef,
+  MoveAxes,
+  MoveBy,
+  NameRef,
   PaletteEntry,
   PlayfieldDecl,
   Program,
   ScoreDecl,
   SpriteDecl,
   Stmt,
+  Velocity,
 } from './ast.ts';
 import { lex, type Token } from './lexer.ts';
 import { type Diagnostic, P1Error, type Span } from './span.ts';
@@ -27,6 +33,17 @@ import { type Diagnostic, P1Error, type Span } from './span.ts';
 class Bail extends Error {}
 
 const PLAYFIELD_MODES = new Set(['reflect', 'repeat', 'asymmetric']);
+const EDGES: ReadonlySet<string> = new Set<Edge>(['top', 'bottom', 'left', 'right']);
+/**
+ * A Map, not an object literal: the key is source text, and `ADVERBS['toString']`
+ * on an object finds Object.prototype's function. That parsed `moves toString
+ * with ...` with `axes` set to a function, and `p1 fmt` then overwrote the
+ * author's file with `moves undefinedwith`.
+ */
+const ADVERBS: ReadonlyMap<string, MoveAxes> = new Map([
+  ['vertically', 'vertical'],
+  ['horizontally', 'horizontal'],
+]);
 
 class Parser {
   private index = 0;
@@ -212,7 +229,7 @@ class Parser {
       case 'every':
         return this.parseEveryFrame(leading, span);
       case 'when':
-        return this.parseWhenHits(leading, span);
+        return this.parseWhen(leading, span);
       default:
         this.error(`unknown declaration "${token.text}"`, 'E100', span);
     }
@@ -431,23 +448,66 @@ class Parser {
     return { kind: 'playfield', span, leading, shape: 'border', thickness, mode, color };
   }
 
-  /** `actor tank0 uses tank at (40, 120) color red controls joystick1` */
+  /**
+   * `actor tank0 uses tank at (40, 120) color red controls joystick1`
+   * `actor puck is block 2x4 at (80, 96) color white velocity (1, 1)`
+   */
   private parseActor(leading: string[], span: Span): ActorDecl {
     const name = this.name();
-    this.expect('name', 'E117', 'uses');
-    const sprite = this.name();
+    let shape: ActorDecl['shape'];
+    if (this.at('name', 'is')) {
+      this.next();
+      this.expect('name', 'E117', 'block');
+      const width = this.number().value;
+      this.punct('x');
+      const height = this.number().value;
+      shape = { kind: 'block', width, height };
+    } else {
+      this.expect('name', 'E117', 'uses');
+      shape = { kind: 'sprite', sprite: this.name() };
+    }
     this.expect('name', 'E117', 'at');
     const [x, y] = this.parsePoint();
     let color = '';
     let controls: string | null = null;
+    let velocity: Velocity | null = null;
+    // A repeated attribute is E110, as on a playfield: keeping the last one
+    // silently meant `p1 fmt` deleted the first from the author's file.
+    const seen = new Set<string>();
     while (this.at('name')) {
+      const keySpan = this.peek().span;
       const key = this.name();
+      if (seen.has(key)) this.error(`actor attribute "${key}" is set twice`, 'E110', keySpan);
+      seen.add(key);
       if (key === 'color') color = this.name();
       else if (key === 'controls') controls = this.name();
+      else if (key === 'velocity') velocity = this.parseVelocity();
       else this.error(`unknown actor attribute "${key}"`, 'E118', span);
     }
     this.endOfLine();
-    return { kind: 'actor', span, leading, name, sprite, x, y, color, controls };
+    return { kind: 'actor', span, leading, name, shape, x, y, color, controls, velocity };
+  }
+
+  /**
+   * `velocity (vx, vy)`. Signed, unlike `at (x, y)`, which stays unsigned: a
+   * negative position is not a thing the author can mean, and a negative
+   * velocity is half of them.
+   */
+  private parseVelocity(): Velocity {
+    this.punct('(');
+    const vx = this.signedNumber();
+    this.punct(',');
+    const vy = this.signedNumber();
+    this.punct(')');
+    return { vx, vy };
+  }
+
+  private signedNumber(): number {
+    if (this.at('punct', '-')) {
+      this.next();
+      return -this.number().value;
+    }
+    return this.number().value;
   }
 
   private parsePoint(): [number, number] {
@@ -468,13 +528,37 @@ class Parser {
     return { kind: 'everyFrame', span, leading, body };
   }
 
-  private parseWhenHits(leading: string[], span: Span): Decl {
+  /** `when A hits B:` and `when A touches band edge [or edge ...]:` */
+  private parseWhen(leading: string[], span: Span): Decl {
     this.next();
     const a = this.name();
+    if (this.at('name', 'touches')) {
+      this.next();
+      const band = this.name();
+      const edges = [this.parseEdge([])];
+      while (this.at('name', 'or')) {
+        this.next();
+        edges.push(this.parseEdge(edges));
+      }
+      const body = this.parseStmtBlock();
+      return { kind: 'whenTouches', span, leading, actor: a, band, edges, body };
+    }
     this.expect('name', 'E131', 'hits');
     const b = this.name();
     const body = this.parseStmtBlock();
     return { kind: 'whenHits', span, leading, a, b, body };
+  }
+
+  private parseEdge(seen: readonly Edge[]): Edge {
+    const token = this.peek();
+    const edge = this.name('E136');
+    if (!EDGES.has(edge)) {
+      this.error(`"${edge}" is not an edge`, 'E136', token.span, 'top, bottom, left or right');
+    }
+    if (seen.includes(edge as Edge)) {
+      this.error(`edge "${edge}" is named twice`, 'E110', token.span);
+    }
+    return edge as Edge;
   }
 
   private parseStmtBlock(): Stmt[] {
@@ -496,24 +580,44 @@ class Parser {
     const span = this.peek().span;
     const first = this.name('E132');
 
-    // `tank0 moves with joystick1 speed 1 within field`
+    // `tank0 moves [vertically|horizontally] with joystick1 speed 1 within field`
+    // `puck moves [vertically|horizontally] by velocity within field`
     if (this.at('name', 'moves')) {
       this.next();
-      this.expect('name', 'E133', 'with');
-      const control = this.name();
-      this.expect('name', 'E133', 'speed');
-      const speed = this.parseExpr();
+      let axes: MoveAxes = 'both';
+      const adverb = ADVERBS.get(this.peek().text);
+      if (this.at('name') && adverb) {
+        this.next();
+        axes = adverb;
+      }
+      let by: MoveBy;
+      if (this.at('name', 'by')) {
+        this.next();
+        this.expect('name', 'E133', 'velocity');
+        by = { kind: 'velocity' };
+      } else {
+        this.expect('name', 'E133', 'with');
+        const control = this.name();
+        this.expect('name', 'E133', 'speed');
+        by = { kind: 'control', control, speed: this.parseExpr() };
+      }
       this.expect('name', 'E133', 'within');
       const within = this.name();
       this.endOfLine();
-      return { kind: 'move', span, leading, actor: first, control, speed, within };
+      return { kind: 'move', span, leading, actor: first, axes, by, within };
     }
 
-    // `score p0 += 1` and `p0.score = 1`
-    const target =
-      this.at('name') && !this.at('punct')
-        ? ({ kind: 'member', span, target: first, member: this.name(), dotted: false } as const)
-        : ({ kind: 'name', span, name: first } as const);
+    // `score p0 += 1`, and the dotted `puck.vx = 1`. The dotted form failed with
+    // E134 until rally's phase A: the `.` met the `=` this expected.
+    let target: MemberRef | NameRef;
+    if (this.at('punct', '.')) {
+      this.next();
+      target = { kind: 'member', span, target: first, member: this.name(), dotted: true };
+    } else if (this.at('name')) {
+      target = { kind: 'member', span, target: first, member: this.name(), dotted: false };
+    } else {
+      target = { kind: 'name', span, name: first };
+    }
 
     if (this.at('punct', '+')) {
       this.next();
@@ -542,6 +646,11 @@ class Parser {
 
   private parsePrimary(): Expr {
     const token = this.peek();
+    // Binds tighter than the binary operators: `a - -b` is `a - (-b)`.
+    if (this.at('punct', '-')) {
+      this.next();
+      return { kind: 'negate', span: token.span, operand: this.parsePrimary() };
+    }
     if (token.kind === 'number' || token.kind === 'hex') {
       const { value, hex } = this.number();
       return { kind: 'number', span: token.span, value, hex };

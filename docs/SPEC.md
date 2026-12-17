@@ -591,18 +591,35 @@ with an existing one.
 | Range | Layer | Examples |
 |---|---|---|
 | `E0xx` | lexer | indentation, unterminated constructs |
-| `E1xx` | parser | unexpected token, repeated attribute |
-| `E2xx` | checker | undefined name, type mismatch, `E219` movement bounded by a band the actor does not live in, `E230` band feasibility |
+| `E1xx` | parser | unexpected token, repeated attribute, `E136` a `touches` edge that is not `top`, `bottom`, `left` or `right` |
+| `E2xx` | checker | undefined name, type mismatch, `E219` movement bounded by (or `touches` the edges of) a band the actor does not live in, `E220` a block size the hardware cannot draw (width not 1, 2, 4 or 8; height not 1–192), `E221` negation of a state that is not `int8`, `E222` `moves by velocity` on an actor that declares none, `E230` band feasibility |
 | `E3xx` | RAM allocator | out of zero page, stack reservation exceeded |
 | `E4xx` | CLI | ambiguous project path |
-| `E5xx` | layout and ledger | `E501` too few movable objects, `E502` two remainder bands, `E503` frame does not sum to 192, `E504` no lines left for the remainder band, `E505` unaccounted exit lines, `E506` glyphs in one band disagree about their top line, `E507` more than one playfield in a scene |
+| `E5xx` | layout and ledger | `E501` too few movable objects, `E502` two remainder bands, `E503` frame does not sum to 192, `E504` no lines left for the remainder band, `E505` unaccounted exit lines, `E506` glyphs in one band disagree about their top line, `E507` more than one playfield in a scene, `E508` a block actor with no TIA object to draw it |
 | `E6xx` | catalog and selector | `E601` no template applies, `E602` unmeasured copy strategy, `E610`–`E613` catalog validation |
-| `E7xx` | rule lowering and the cycle budget | `E701` unlowered movement speed, `E702` a control that is not a joystick, `E703` a collision pair the TIA has no latch for, `E705` rules exceed a region's scanlines, `E706` one rule runs longer than a scanline between WSYNCs. `E704` is **retired, not free**: see below |
+| `E7xx` | rule lowering and the cycle budget | `E701` unlowered movement speed, `E702` a control that is not a joystick, `E703` a collision pair the TIA has no latch for, `E705` rules exceed a region's scanlines, `E706` one rule runs longer than a scanline between WSYNCs, `E707` a velocity component that is not ±1, `E708` a rule form not lowered in its context. `E704` is **retired, not free**: see below |
 
 `E5xx` and `E6xx` are split because they fail for different reasons and send the reader to
 different places: an `E5xx` means the scene does not fit, and an `E6xx` means the catalog has
 nothing that can draw it — one is fixed by editing the `.p1`, the other by measuring a kernel
 and adding an entry.
+
+`E707` is raised by the checker, where the span is, but belongs to `E7xx` because the limit
+is a lowering one: it mirrors `E701`. A step larger than one needs a clamp that cannot
+overshoot the bound, and nothing has measured one. It applies wherever a component is set
+(declared, assigned or added to), and it refuses 0 as well as ±2, because the lowering
+branches on the sign and steps by one either way.
+
+`E508` and `E708` mark where the compiler stops, and both narrow rather than retire as it
+grows. Rally's phase A added forms that parse and check before anything draws or lowers them.
+Without these codes, the layout would have bound a block to a player object, and the
+lowering would have dropped the rest without a word.
+`E508` refuses every block until the ball is bound (rally phase C), and after that a second
+block in one band, until missiles are emitted. `E708` refuses each rule form that a context
+has no code for: the axis adverbs, a move by velocity, assignment and edge events until rally
+phase D, and, after phase D, a `move` inside a `when` rule or a score added in `every frame`,
+both of which were silently dropped before, and a `+=` on state that is not a one-digit
+score, which was lowered as a score add (`tank0.x += 1` on a hit sent the tank to x = 0).
 
 `E704` ("rules exceed vertical blank's cycles") was deleted on 2026-12-14 because no scene can
 reach it, and the code is not to be reused. `E705` holds positioning and rule lines to at most

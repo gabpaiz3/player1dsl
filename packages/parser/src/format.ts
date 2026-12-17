@@ -23,9 +23,25 @@
  * answer it.
  */
 
-import type { BandDecl, BandItem, Decl, Expr, Program, SpriteDecl, Stmt } from './ast.ts';
+import type {
+  ActorDecl,
+  BandDecl,
+  BandItem,
+  Decl,
+  Expr,
+  MoveAxes,
+  Program,
+  SpriteDecl,
+  Stmt,
+} from './ast.ts';
 
 const INDENT = '  ';
+
+const ADVERBS: Readonly<Record<MoveAxes, string>> = {
+  both: '',
+  vertical: 'vertically ',
+  horizontal: 'horizontally ',
+};
 
 function num(value: number, hex: boolean): string {
   return hex ? `$${value.toString(16).toUpperCase().padStart(2, '0')}` : `${value}`;
@@ -41,6 +57,8 @@ function expr(node: Expr): string {
       return node.dotted ? `${node.target}.${node.member}` : `${node.target} ${node.member}`;
     case 'binary':
       return `${expr(node.left)} ${node.op} ${expr(node.right)}`;
+    case 'negate':
+      return `-${expr(node.operand)}`;
     case 'call':
       return `${node.callee}(${node.args.map(expr).join(', ')})`;
   }
@@ -54,11 +72,15 @@ function statement(stmt: Stmt, depth: number, out: string[]): void {
   comments(stmt.leading, depth, out);
   const pad = INDENT.repeat(depth);
   switch (stmt.kind) {
-    case 'move':
-      out.push(
-        `${pad}${stmt.actor} moves with ${stmt.control} speed ${expr(stmt.speed)} within ${stmt.within}`,
-      );
+    case 'move': {
+      const adverb = ADVERBS[stmt.axes];
+      const by =
+        stmt.by.kind === 'velocity'
+          ? 'by velocity'
+          : `with ${stmt.by.control} speed ${expr(stmt.by.speed)}`;
+      out.push(`${pad}${stmt.actor} moves ${adverb}${by} within ${stmt.within}`);
       return;
+    }
     case 'assign':
       out.push(`${pad}${expr(stmt.target)} = ${expr(stmt.value)}`);
       return;
@@ -103,14 +125,22 @@ function bandItem(item: BandItem, out: string[]): void {
         `${pad}playfield ${item.shape} thickness ${item.thickness}, mode ${item.mode}, color ${item.color}`,
       );
       return;
-    case 'actor': {
-      const controls = item.controls === null ? '' : ` controls ${item.controls}`;
-      out.push(
-        `${pad}actor ${item.name} uses ${item.sprite} at (${item.x}, ${item.y}) color ${item.color}${controls}`,
-      );
+    case 'actor':
+      out.push(`${pad}${actor(item)}`);
       return;
-    }
   }
+}
+
+/** Canonical attribute order: color, controls, velocity. */
+function actor(item: ActorDecl): string {
+  const shape =
+    item.shape.kind === 'block'
+      ? `is block ${item.shape.width}x${item.shape.height}`
+      : `uses ${item.shape.sprite}`;
+  const controls = item.controls === null ? '' : ` controls ${item.controls}`;
+  const velocity =
+    item.velocity === null ? '' : ` velocity (${item.velocity.vx}, ${item.velocity.vy})`;
+  return `actor ${item.name} ${shape} at (${item.x}, ${item.y}) color ${item.color}${controls}${velocity}`;
 }
 
 function band(decl: BandDecl, out: string[]): void {
@@ -162,7 +192,23 @@ function declaration(decl: Decl, out: string[]): void {
       for (const stmt of decl.body) statement(stmt, 1, out);
       return;
     }
+    case 'whenTouches': {
+      out.push(`when ${decl.actor} touches ${decl.band} ${decl.edges.join(' or ')}:`);
+      for (const stmt of decl.body) statement(stmt, 1, out);
+      return;
+    }
+    default:
+      unreachable(decl);
   }
+}
+
+/**
+ * A declaration kind this file does not know is a compile error, not a
+ * declaration silently left out of the output. `p1 fmt` rewrites the author's
+ * file in place, so a dropped kind would delete their code.
+ */
+function unreachable(node: never): never {
+  throw new Error(`the formatter has no case for ${JSON.stringify(node)}`);
 }
 
 /**
