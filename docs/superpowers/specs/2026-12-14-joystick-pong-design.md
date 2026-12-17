@@ -625,7 +625,7 @@ decided.
 ## Calls made without asking, for review
 
 - The document lives in `docs/superpowers/specs/`, because it is a design with alternatives and
-  open questions. The step-by-step plans for phases A–G go in `docs/superpowers/plans/`.
+  the questions they raised. The step-by-step plans for phases A–G go in `docs/superpowers/plans/`.
 - `touches` is used for scoring as well as bouncing, replacing `leaves`. The reason is under
   [The conditional](#the-conditional-edge-events).
 - `horizontally` lands together with `vertically`.
