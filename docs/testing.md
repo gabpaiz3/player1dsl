@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-407 tests across 42 files, regenerated from the suite on 2026-12-14. It had said 116 across
+415 tests across 43 files, regenerated from the suite on 2026-12-14. It had said 116 across
 14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.
@@ -58,6 +58,7 @@ layer they need.
 | `static-build.test.ts` | 9 | A compiler-emitted ROM against the hand-written reference: 4096 bytes, 262 lines 3/37/192/30, and golden frame 0's visible region record for record |
 | `rules-behaviour.test.ts` | 14 | The compiled tank-arena obeys its own rules: clamps, one joystick per tank, debounced scoring, all ninety golden frames, and 262-line frames under rules longer than a scanline |
 | `scene-shapes.test.ts` | 6 | Scenes one edit away from the example, compiled and run: actors in the first band, fewer scores than objects, a named movement bound, actors drawn from different sprites |
+| `later-band-scores.test.ts` | 7 | A score band after the first: it builds, positions its scores at their declared x and draws its own digits; three and four scores hold 262 lines, static and with rules; the glyph-pointer line it costs is charged under `E705` |
 
 ### Assembler — `packages/assembler/test/`
 
@@ -77,7 +78,7 @@ layer they need.
 | `timing-agreement.test.ts` | 3 | Declared write timing against the emulator's hardware table |
 | `registers.test.ts` | 7 | The emitter's equates against that same table |
 | `cycles.test.ts` | 20 | The cycle model against the CPU, worst-case costing, and `fragmentCosts`' split on WSYNC |
-| `frame.test.ts` | 8 | The NTSC frame driver, counted in WSYNCs |
+| `frame.test.ts` | 9 | The NTSC frame driver, counted in WSYNCs |
 | `emit.test.ts` | 20 | Scanlines emitted against scanlines charged, including the line between positioning calls, and registers written against registers declared |
 | `positioning-routine.test.ts` | 1 | The emitted `PosObjectX` keeps its divide loop on one page behind every amount of preceding code from 0 to 255 bytes |
 | `bounds.test.ts` | 6 | Movement bounds derived from geometry |

@@ -32,9 +32,11 @@ describe('the vertical blank cycle budget', () => {
    * rules' lines, and E706 holds every rule fragment to a line, so the only way
    * to run out of CYCLES is code with no WSYNC of its own spending more than
    * that one spare line. A static build has no rules: what it spends IS that
-   * code, the glyph-pointer block, here for the two scores SPEC 7.1 allows. If
-   * this goes red, a region can overrun its cycles again, and the fix is a
-   * per-line gate on whatever grew -- not E704 back.
+   * code, the glyph-pointer block, here for tank-arena's two scores -- which fit
+   * the line they share, so the compiler lines nothing. Three or more are lined
+   * with WSYNCs and held per line (later-band-scores.test.ts). If this goes
+   * red, a region can overrun its cycles again, and the fix is a per-line gate
+   * on whatever grew -- not E704 back.
    */
   it('keeps the code with no line of its own inside the one spare line', () => {
     const { budget } = buildStatic(ir());
