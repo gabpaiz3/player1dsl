@@ -23,6 +23,7 @@ const COLUP0: DeclaredWrite = { register: 0x06, timing: 'deadline' };
 const COLUP1: DeclaredWrite = { register: 0x07, timing: 'deadline' };
 const GRP0: DeclaredWrite = { register: 0x1b, timing: 'deadline' };
 const GRP1: DeclaredWrite = { register: 0x1c, timing: 'deadline' };
+const ENABL: DeclaredWrite = { register: 0x1f, timing: 'deadline' };
 
 /**
  * The three entries tank-arena's three row-group shapes need.
@@ -45,6 +46,29 @@ export const ENTRIES: readonly TemplateEntry[] = [
     // colours, written in the top wall's blank (line 57) because that is the
     // blank available; GRP0/GRP1 are the tanks themselves.
     writes: [PF0, PF1, PF2, COLUP0, COLUP1, GRP0, GRP1],
+  },
+  {
+    id: 'two-sprite-ball-field',
+    summary: 'two players and the ball, one line per pass, with no playfield',
+    // Two PLAYER objects, plus the ball, matched exactly. A three-player
+    // request has objects 3 and matches nothing here.
+    applies: { kinds: ['loop'], objects: 2, copies: 'none', ball: true, playfield: false },
+    // MEASURED 2026-12-17 (docs/kernel-measurements.md, "Rally's field kernel,
+    // measured"): `paddles-and-ball-1line.asm`, grown into
+    // examples/rally/reference/field.asm. The entry row primes the per-line
+    // bytes as 0 and the loop's first pass writes them, so the line the entry
+    // runs on renders the previous region: one entry line, observed at line
+    // 58. The loop is 74 cycles on every line but the last (73), read from the
+    // trace. cycles.ts's static worst case says 77 for the same line and would
+    // refuse it, which is why this cost is the measurement's and the emitter
+    // guarantees the placement it rests on.
+    cost: { entryLines: 1, exitLines: 0 },
+    perLineData: true,
+    // COLUP0/COLUP1 are the players' colours, hoisted onto the line before the
+    // entry row as the tank kernel's are. GRP0, GRP1 and ENABL are the three
+    // hblank writes. The ball's colour is COLUPF and its width CTRLPF, written
+    // once at reset, so neither is this entry's.
+    writes: [COLUP0, COLUP1, GRP0, GRP1, ENABL],
   },
   {
     id: 'solid-run',

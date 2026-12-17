@@ -32,6 +32,7 @@ export const TIA_REGISTERS: Readonly<Record<string, number>> = {
   RESP1: 0x11,
   GRP0: 0x1b,
   GRP1: 0x1c,
+  ENABL: 0x1f,
   HMP0: 0x20,
   HMP1: 0x21,
   HMOVE: 0x2a,

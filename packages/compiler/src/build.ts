@@ -17,6 +17,7 @@ import { assembleSource } from '@player1dsl/assembler';
 import { type Diagnostic, P1Error } from '@player1dsl/parser';
 import {
   BALL_POSITIONING_OFFSET,
+  ballLoopLabels,
   CPU_CYCLES_PER_SCANLINE,
   collisionLatch,
   cycleCost,
@@ -37,6 +38,7 @@ import {
   type ObjectDraw,
   PLAYFIELD_BIT_PIXELS,
   POSITIONING_OFFSET,
+  paddedSpriteTable,
   positioningRoutine,
   positionLines,
   type RowGroupCode,
@@ -370,6 +372,14 @@ function spriteLabel(name: string): string {
   return `${clean.charAt(0).toUpperCase()}${clean.slice(1)}Sprite`;
 }
 
+/** The ball kernel's copy of a sprite: 256 bytes, page-aligned. See `paddedSpriteTable`. */
+function paddedLabel(name: string): string {
+  return `${spriteLabel(name)}Padded`;
+}
+
+/** The kernel that draws rally's field: two players and the ball, one line a pass. */
+const BALL_FIELD = 'two-sprite-ball-field';
+
 /** Zero-page names for one band's kernel scratch, by binding order. */
 function gfxSymbol(index: number): string {
   return `gfx${index}`;
@@ -650,7 +660,9 @@ function codeFor(
             // A borderless field writes PF as 0 rather than drawing an arena's
             // side walls in a band that has none.
             playfield: walled ? SIDE_ROW : ([0, 0, 0] as const),
-            objects: fieldObjects(actors, sprites, bindings, (sprite) => spriteLabel(sprite.name)),
+            objects: fieldObjects(actors, sprites, bindings, (sprite) =>
+              template.id === BALL_FIELD ? paddedLabel(sprite.name) : spriteLabel(sprite.name),
+            ),
             scratch: SCRATCH,
           };
 
@@ -827,12 +839,17 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     // x + 2 and a player at x + 3, both measured against Stella.
     const walled = scene.playfields.some((p) => p.band === actor.band);
     const ball = objectFor(ir.bindings, actorName) === 'ball';
+    // The ball kernel's first loop line renders the entry row's primed zeros,
+    // so the first line it can draw an object on is the one after. Read from
+    // the trace: an object at the yMax this gives draws all its rows, and one
+    // line higher loses its top row (rally-field-emitted.test.ts).
+    const firstDrawn = row.template === BALL_FIELD ? row.firstLine + 1 : row.firstLine;
     return movementBounds({
       wallPixels: walled ? PLAYFIELD_BIT_PIXELS : 0,
       positioningOffset: ball ? BALL_POSITIONING_OFFSET : POSITIONING_OFFSET,
       spriteWidth: shape.width,
       spriteHeight: shape.height,
-      fieldFirstLine: row.firstLine,
+      fieldFirstLine: firstDrawn,
       fieldLastLine: row.lastLine,
       counterOrigin: row.lastLine + 2,
     });
@@ -887,8 +904,18 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const init = emitInit(
     scene,
     playfield?.color ?? block?.color ?? 0,
-    CTRLPF_MODE[playfield?.mode ?? 'reflect'] | (ballWidth === null ? 0 : ballSizeBits(ballWidth)),
+    (playfield ? CTRLPF_MODE[playfield.mode] : 0) |
+      (ballWidth === null ? 0 : ballSizeBits(ballWidth)),
     initialState(game),
+  );
+
+  const ballBands = new Set(
+    ledger.rows.filter((r) => r.kind === 'loop' && r.template === BALL_FIELD).map((r) => r.band),
+  );
+  const ballKernelSprites = new Set(
+    scene.actors.flatMap((a) =>
+      ballBands.has(a.band) && a.shape.kind === 'sprite' ? [a.shape.sprite] : [],
+    ),
   );
 
   const data = [
@@ -906,6 +933,11 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
       '',
       ...emitTable(spriteLabel(sprite.name), sprite.rows, 8),
     ]),
+    // Only the sprites a ball-kernel band draws, because each copy costs a
+    // page: tank-arena's ROM does not move.
+    ...game.sprites
+      .filter((sprite) => ballKernelSprites.has(sprite.name))
+      .flatMap((sprite) => ['', ...paddedSpriteTable(paddedLabel(sprite.name), sprite.rows)]),
   ];
 
   // Rule lines are MEASURED from the emitted text, not multiplied out from a
@@ -964,15 +996,56 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     data,
   }).join('\n');
 
-  const { rom } = assembleSource(`${source}\n`, `${game.title}.asm`);
+  const { rom, symbols } = assembleSource(`${source}\n`, `${game.title}.asm`);
   if (rom.byteLength !== CARTRIDGE_BYTES) {
     throw new Error(
       `the assembled image is ${rom.byteLength} bytes, not ${CARTRIDGE_BYTES}: ` +
         'a 4 KiB cartridge is defined by its vectors sitting at $FFFC',
     );
   }
+  checkBallKernelPlacement(ir, symbols, [...ballKernelSprites].map(paddedLabel));
 
   return { rom, source: `${source}\n`, ledger, budget };
+}
+
+/**
+ * The placement the ball kernel's 74 cycles rest on, read back from the
+ * assembled symbols.
+ *
+ * The emitter aligns both halves -- the padded tables to a page, the loop to a
+ * block it fits in -- and this confirms the assembler put them there. It is
+ * the only check that can: `cycleCost` charges every indexed read and branch
+ * as crossing a page, 77 on this line, so no static bound distinguishes a loop
+ * that crosses from one that does not. A taken `bne` pays by the address
+ * AFTER it, so the loop's end label is that address, not its last byte.
+ */
+function checkBallKernelPlacement(
+  ir: LayoutIr,
+  symbols: ReadonlyMap<string, number>,
+  tables: readonly string[],
+): void {
+  const at = (name: string) => {
+    const address = symbols.get(name);
+    if (address === undefined) throw new Error(`the assembled ROM has no label ${name}`);
+    return address;
+  };
+  ir.rowGroups.forEach((group, index) => {
+    if (group.kind !== 'loop' || group.template !== BALL_FIELD) return;
+    const { loop, end } = ballLoopLabels(`.r${index}`);
+    if (at(loop) >> 8 !== at(end) >> 8) {
+      throw new Error(
+        `the ball kernel's loop runs $${at(loop).toString(16)}-$${at(end).toString(16)}, ` +
+          'across a page: its branch would cost a cycle the line does not have',
+      );
+    }
+  });
+  for (const table of tables) {
+    if ((at(table) & 0xff) !== 0) {
+      throw new Error(
+        `the padded table ${table} is at $${at(table).toString(16)}, not a page start`,
+      );
+    }
+  }
 }
 
 /**
