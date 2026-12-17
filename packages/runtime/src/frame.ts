@@ -104,14 +104,28 @@ function wsyncLoop(count: number, label: string): string[] {
 }
 
 /**
- * The code vertical blank's first line runs before `setup` does.
+ * The code the frame driver EMITS after the VSYNC loop, before `setup`.
  *
- * Exported so the compiler can COST it rather than restate it: setup code with
- * no WSYNC of its own shares this line, and a cycle count that hard-coded the
- * five cycles here would silently go stale the day this changed.
+ * Exported so the compiler can cost what is emitted rather than restate it.
+ * Emission and costing must not share one list that includes the loop's
+ * fall-through: that list would be emitted a second time outside the loop.
  */
 export function vsyncEnd(): string[] {
   return ['    lda #0', '    sta VSYNC'];
+}
+
+/**
+ * Everything that RUNS on vertical blank's first line before `setup`: the
+ * VSYNC loop's fall-through, then `vsyncEnd()`. For costing only.
+ *
+ * After the loop's last WSYNC, `dex` and the untaken `bne` run on this line
+ * before `lda #0`. Until 2026-12-17 the compiler costed only `vsyncEnd()`, 4
+ * cycles short of the real line. Derived from `wsyncLoop` itself, so the
+ * loop's shape and this cost cannot disagree.
+ */
+export function vblankFirstLine(): string[] {
+  const loop = wsyncLoop(NTSC_VSYNC_LINES, '.vsync');
+  return [...loop.slice(loop.lastIndexOf('    sta WSYNC') + 1), ...vsyncEnd()];
 }
 
 /**

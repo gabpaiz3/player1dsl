@@ -41,8 +41,8 @@ import {
   type Store,
   stores,
   type TiaObject,
+  vblankFirstLine,
   vblankTail,
-  vsyncEnd,
 } from '@player1dsl/runtime';
 import type { ActorIr, GameIr, PlayfieldIr, SceneIr, ScoreIr, SpriteIr } from './ir.ts';
 import { type LayoutIr, layout, type RowGroup } from './layout.ts';
@@ -804,7 +804,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // fresh line; without them it shares the line the VSYNC write is on.
   const glyphs = lineGlyphPointers(
     pointerBlocks,
-    rules.blank.length > 0 ? [] : vsyncEnd(),
+    rules.blank.length > 0 ? [] : vblankFirstLine(),
     afterGlyphPointers(setup),
     new Set(ram.slots.keys()),
   );

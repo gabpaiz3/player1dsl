@@ -383,7 +383,7 @@ anything to check it against.
 
 ### 7.1 Score display (early kernel)
 
-Score is a first-class display primitive, not a collection of ordinary actors. v0.1 ships a compact, low-resource `score` kernel that renders one or two fixed-width BCD scores in a small top band using player graphics and timing-compatible digit data. It reserves a documented scanline/cycle budget and exposes the trade-off in the report.
+Score is a first-class display primitive, not a collection of ordinary actors. v0.1 ships a compact, low-resource `score` kernel that renders fixed-width BCD scores, at most two to a band, using player graphics and timing-compatible digit data. It reserves a documented scanline/cycle budget and exposes the trade-off in the report.
 
 ```p1
 score at top_center style bcd digits 4 value score

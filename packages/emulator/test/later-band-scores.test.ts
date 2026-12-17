@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { build, check } from '@player1dsl/compiler';
 import { P1Error, parse } from '@player1dsl/parser';
-import { DIGIT_FONT } from '@player1dsl/runtime';
+import { DIGIT_FONT, NTSC_VBLANK_LINES, positionLines } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { Machine } from '../src/index.ts';
 
@@ -41,6 +41,48 @@ const fourScores = () =>
     ['p2', 70, 7],
     ['p3', 100, 8],
   ]);
+
+/**
+ * ONE score in the first band and eight more in four later bands: nine in all.
+ *
+ * One first-band object makes vertical-blank positioning positionLines(1) = 2
+ * rather than tank-arena's 5, which is what leaves room for a rule count where
+ * positioning and rules fit and only the glyph lines do not.
+ */
+function oneFirstBandScore(): string {
+  const p1 = '    score p1 at (92, 2) digits 1 start 5 color hud\n';
+  const text = base();
+  expect(text, 'the substitution found nothing').toContain(p1);
+  const bands = [
+    [
+      ['p1', 20, 1],
+      ['p2', 50, 2],
+    ],
+    [
+      ['p3', 30, 3],
+      ['p4', 70, 4],
+    ],
+    [
+      ['p5', 40, 5],
+      ['p6', 100, 6],
+    ],
+    [
+      ['p7', 80, 7],
+      ['p8', 110, 8],
+    ],
+  ] as const;
+  const later = bands
+    .map(
+      (scores, i) =>
+        `  band hud${i + 2} height 12:\n` +
+        scores
+          .map(([n, x, s]) => `    score ${n} at (${x}, 2) digits 1 start ${s} color hud\n`)
+          .join('') +
+        '\n',
+    )
+    .join('');
+  return text.replace(p1, '').replace('\nevery frame:', `\n${later}every frame:`);
+}
 
 /** `extra` more movement rules, each spending four vertical-blank lines. */
 function withMoreRules(text: string, extra: number): string {
@@ -130,43 +172,56 @@ describe('a third score in vertical blank', () => {
   }
 
   /**
-   * The line the lining adds is charged where E705 can see it.
+   * The glyph lines are charged where E705 can see them, and they DECIDE it.
    *
-   * RECALIBRATED 2026-12-14, when vertical-blank positioning went from 2n to
-   * 3n - 1 lines (one `sta WSYNC` between calls, so the first call's object is
-   * not displaced). Before, six more rules left two scores exactly at E705's
-   * limit, so the third and fourth scores' line alone tipped the scene over.
-   * With positioning at 5 and movement rules in four-line steps, no rule count
-   * puts a scene exactly at the limit, so that flip is not constructible from
-   * whole rules any more. What stays assertable is the accounting itself: at
-   * the first count E705 refuses, the four-score scene's diagnostic charges the
-   * glyph pointers' line and the two-score scene's does not.
+   * CORRECTED 2026-12-17. The merge of main earlier that day weakened this to a
+   * check on the diagnostic's text, saying the flip "is not constructible from
+   * whole rules" once positioning went to 3n - 1. Review disproved that: it
+   * holds only when the first band positions TWO objects (5 lines). With ONE
+   * first-band score positioning costs positionLines(1) = 2, and nine scores
+   * need three glyph lines, so a rule count exists where positioning and rules
+   * fit and the glyph lines alone push the frame over. The weakened version
+   * survived deleting `+ glyphScanlines` from E705's comparison; this one fails
+   * under it, because the internal error comes back.
    *
-   * Uncharged, the frame driver found no line left for its own final WSYNC and
-   * threw an internal error instead of a diagnostic.
+   * The boundary is found, not pinned: the smallest rule count refused, read
+   * back through the diagnostic's own accounting.
    */
-  it('counts the glyph line against vertical blank, with a diagnostic when it does not fit', () => {
-    expect(() => compile(withMoreRules(base(), 5))).not.toThrow();
-
-    const refusal = (text: string): unknown => {
+  it('refuses through the glyph lines alone a frame that positioning and rules still fit', () => {
+    const scene = oneFirstBandScore();
+    let extra = 0;
+    let refusal: unknown;
+    for (; extra <= 12; extra++) {
       try {
-        compile(text);
+        compile(withMoreRules(scene, extra));
       } catch (e) {
-        return e;
+        refusal = e;
+        break;
       }
-      return undefined;
-    };
-    const two = refusal(withMoreRules(base(), 6));
-    const four = refusal(withMoreRules(fourScores(), 6));
-    for (const error of [two, four]) {
-      expect(error).toBeInstanceOf(P1Error);
-      expect((error as P1Error).diagnostics[0]?.code).toBe('E705');
     }
-    expect((two as P1Error).diagnostics[0]?.message).not.toMatch(/glyph pointers/);
-    expect((four as P1Error).diagnostics[0]?.message).toMatch(/glyph pointers' 1/);
-  });
+    // An internal error here, rather than a diagnostic, is the defect guarded.
+    expect(refusal, 'no rule count up to 12 was refused').toBeInstanceOf(P1Error);
+    const diagnostic = (refusal as P1Error).diagnostics[0];
+    expect(diagnostic?.code).toBe('E705');
+    const counts =
+      /need (\d+) scanlines on top of positioning's (\d+) and the score glyph pointers' (\d+)/.exec(
+        diagnostic?.message ?? '',
+      );
+    expect(counts, diagnostic?.message).not.toBeNull();
+    const [rules, positioning, glyphs] = (counts ?? []).slice(1).map(Number) as [
+      number,
+      number,
+      number,
+    ];
 
-  it('still builds a 262-line frame one rule short of that', () => {
-    expect(frameLengths(compile(withMoreRules(fourScores(), 5)).rom)).toEqual([262, 262, 262, 262]);
+    expect(positioning).toBe(positionLines(1));
+    expect(glyphs).toBeGreaterThan(0);
+    // Positioning and rules alone fit; only the glyph lines refuse the frame.
+    expect(positioning + rules).toBeLessThan(NTSC_VBLANK_LINES);
+    expect(positioning + rules + glyphs).toBeGreaterThanOrEqual(NTSC_VBLANK_LINES);
+    // One rule fewer is a whole frame, not a diagnostic and not 263 lines.
+    expect(frameLengths(compile(withMoreRules(scene, extra - 1)).rom)).toEqual([
+      262, 262, 262, 262,
+    ]);
   });
 });
