@@ -41,6 +41,8 @@ function expr(node: Expr): string {
       return node.dotted ? `${node.target}.${node.member}` : `${node.target} ${node.member}`;
     case 'binary':
       return `${expr(node.left)} ${node.op} ${expr(node.right)}`;
+    case 'negate':
+      return `-${expr(node.operand)}`;
     case 'call':
       return `${node.callee}(${node.args.map(expr).join(', ')})`;
   }

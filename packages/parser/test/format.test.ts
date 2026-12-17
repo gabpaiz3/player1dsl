@@ -40,6 +40,12 @@ describe('formatter', () => {
     expect(round(messy)).toContain('  a = $0E');
   });
 
+  it('round-trips negation and dotted targets', () => {
+    const src =
+      'game "T"\ntarget ntsc\ncartridge 4k\n\nevery frame:\n  puck.vx = -puck.vx\n  puck.vy = -1\n  puck.x = 80\n';
+    expect(round(src)).toBe(src);
+  });
+
   it('round-trips a file with no comments at all', () => {
     const src = 'game "T"\ntarget ntsc\ncartridge 4k\n';
     expect(round(src)).toBe(src);

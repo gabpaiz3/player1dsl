@@ -13,6 +13,8 @@ import type {
   BandItem,
   Decl,
   Expr,
+  MemberRef,
+  NameRef,
   PaletteEntry,
   PlayfieldDecl,
   Program,
@@ -509,11 +511,17 @@ class Parser {
       return { kind: 'move', span, leading, actor: first, control, speed, within };
     }
 
-    // `score p0 += 1` and `p0.score = 1`
-    const target =
-      this.at('name') && !this.at('punct')
-        ? ({ kind: 'member', span, target: first, member: this.name(), dotted: false } as const)
-        : ({ kind: 'name', span, name: first } as const);
+    // `score p0 += 1`, and the dotted `puck.vx = 1`. The dotted form failed with
+    // E134 until rally's phase A: the `.` met the `=` this expected.
+    let target: MemberRef | NameRef;
+    if (this.at('punct', '.')) {
+      this.next();
+      target = { kind: 'member', span, target: first, member: this.name(), dotted: true };
+    } else if (this.at('name')) {
+      target = { kind: 'member', span, target: first, member: this.name(), dotted: false };
+    } else {
+      target = { kind: 'name', span, name: first };
+    }
 
     if (this.at('punct', '+')) {
       this.next();
@@ -542,6 +550,11 @@ class Parser {
 
   private parsePrimary(): Expr {
     const token = this.peek();
+    // Binds tighter than the binary operators: `a - -b` is `a - (-b)`.
+    if (this.at('punct', '-')) {
+      this.next();
+      return { kind: 'negate', span: token.span, operand: this.parsePrimary() };
+    }
     if (token.kind === 'number' || token.kind === 'hex') {
       const { value, hex } = this.number();
       return { kind: 'number', span: token.span, value, hex };

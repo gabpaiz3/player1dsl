@@ -9,6 +9,8 @@
 import {
   type ActorDecl,
   type Diagnostic,
+  type MemberRef,
+  type NameRef,
   P1Error,
   type PaletteDecl,
   type PlayfieldDecl,
@@ -381,15 +383,20 @@ class Checker {
     }
   }
 
-  /** `score p0` and `p0.score` both name the same state. */
-  private variableName(target: {
-    kind: string;
-    name?: string;
-    target?: string;
-    member?: string;
-  }): string {
-    if (target.kind === 'member') return `${target.member}_${target.target}`;
-    return target.name ?? '';
+  /**
+   * `score p0` and `p0.score` both name `p0_score`, and `puck.vx` names
+   * `puck_vx`: the spaced form reads kind-then-owner, the dotted one
+   * owner-then-member.
+   *
+   * Until rally's phase A both forms were joined member-first, so `p0.score`
+   * named `score_p0` -- contradicting this comment -- and `puck.vx` would have
+   * named `vx_puck`. Nothing wrote the dotted form before rally.
+   */
+  private variableName(target: MemberRef | NameRef): string {
+    if (target.kind === 'name') return target.name;
+    return target.dotted
+      ? `${target.target}_${target.member}`
+      : `${target.member}_${target.target}`;
   }
 }
 

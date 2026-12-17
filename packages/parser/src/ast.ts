@@ -30,7 +30,7 @@ export interface Commented {
 
 // --- expressions -----------------------------------------------------------
 
-export type Expr = NumberLit | NameRef | MemberRef | Binary | Call;
+export type Expr = NumberLit | NameRef | MemberRef | Binary | Negate | Call;
 
 export interface NumberLit extends Node {
   readonly kind: 'number';
@@ -60,6 +60,17 @@ export interface Binary extends Node {
   readonly op: '+' | '-';
   readonly left: Expr;
   readonly right: Expr;
+}
+/**
+ * Unary minus: `-puck.vx`, and `-1`.
+ *
+ * A negative literal stays a negation of a positive one rather than folding
+ * into NumberLit here. The formatter then reproduces what was written, and the
+ * checker -- which knows the target's type -- decides whether the result fits.
+ */
+export interface Negate extends Node {
+  readonly kind: 'negate';
+  readonly operand: Expr;
 }
 /** An intrinsic: joystick(...), random(...), and friends. */
 export interface Call extends Node {

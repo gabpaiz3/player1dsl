@@ -95,6 +95,40 @@ describe('parser', () => {
     ]);
   });
 
+  it('parses unary minus as a negation of its operand', () => {
+    const src = `${header}every frame:\n  puck.vx = -puck.vx\n`;
+    const rule = parse(src, 't.p1').decls.find((d) => d.kind === 'everyFrame');
+    const stmt = rule?.kind === 'everyFrame' ? rule.body[0] : undefined;
+    expect(stmt?.kind).toBe('assign');
+    if (stmt?.kind !== 'assign') return;
+    expect(stmt.target).toMatchObject({
+      kind: 'member',
+      target: 'puck',
+      member: 'vx',
+      dotted: true,
+    });
+    expect(stmt.value).toMatchObject({
+      kind: 'negate',
+      operand: { kind: 'member', target: 'puck', member: 'vx', dotted: true },
+    });
+  });
+
+  /**
+   * `puck.vx = 1` failed with E134 until phase A: after the first name the
+   * statement parser knew only the spaced `score p0` form, so the `.` met the
+   * `=` it expected.
+   */
+  it('parses a dotted assignment target', () => {
+    const src = `${header}every frame:\n  puck.x = 80\n`;
+    const rule = parse(src, 't.p1').decls.find((d) => d.kind === 'everyFrame');
+    const stmt = rule?.kind === 'everyFrame' ? rule.body[0] : undefined;
+    expect(stmt).toMatchObject({
+      kind: 'assign',
+      target: { kind: 'member', target: 'puck', member: 'x', dotted: true },
+      value: { kind: 'number', value: 80 },
+    });
+  });
+
   it('attaches leading comments to the declaration below them', () => {
     const src = `# first line\n# second line\ngame "T"\ntarget ntsc\ncartridge 4k\n`;
     const game = parse(src, 't.p1').decls[0];

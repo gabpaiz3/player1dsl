@@ -93,6 +93,23 @@ describe('checker', () => {
     }
   });
 
+  /**
+   * The comment on `variableName` said `score p0` and `p0.score` name the same
+   * state, and they did not: the dotted form resolved to `score_p0` and failed
+   * with E208. Nothing wrote the dotted form until rally's `puck.vx`.
+   */
+  it('resolves the spaced and the dotted member forms to the same state', () => {
+    const scene =
+      'scene sc:\n  background c\n\n  band hud height 12:\n    score p0 at (60, 2) digits 1 start 0 color c\n\n' +
+      '  band b:\n    actor a uses s at (1, 2) color c\n    actor z uses s at (9, 2) color c\n\n';
+    const spaced = checkSource(`${scene}when a hits z:\n  score p0 += 1\n`);
+    const dotted = checkSource(`${scene}when a hits z:\n  p0.score += 1\n`);
+    expect(spaced.collisions[0]?.actions).toEqual([
+      { kind: 'add', variable: 'p0_score', amount: 1 },
+    ]);
+    expect(dotted.collisions[0]?.actions).toEqual(spaced.collisions[0]?.actions);
+  });
+
   it('keeps no hardware detail in the IR', () => {
     // The game IR is pure semantics. Scanlines, registers and cycle costs arrive
     // with the layout IR in plan 3; if any leak in here, the layering is broken.
