@@ -19,8 +19,8 @@ const ARENA = {
 const RULE: MoveRule = {
   kind: 'move',
   actor: 'tank0',
-  control: 'joystick1',
-  speed: 1,
+  axes: 'both',
+  source: { kind: 'control', control: 'joystick1', speed: 1 },
   within: 'field',
 };
 
@@ -72,7 +72,15 @@ describe('lowerMove', () => {
   // masks for both would move both tanks with one stick.
   it('takes the low nibble of SWCHA for joystick2', () => {
     const p2 = text(
-      lowerMove({ ...RULE, actor: 'tank1', control: 'joystick2' }, movementBounds(ARENA), '.m1'),
+      lowerMove(
+        {
+          ...RULE,
+          actor: 'tank1',
+          source: { kind: 'control', control: 'joystick2', speed: 1 },
+        },
+        movementBounds(ARENA),
+        '.m1',
+      ),
     );
     expect(p2).toContain('and #$04'); // J1_LEFT
     expect(p2).not.toContain('and #$40'); // J0_LEFT
@@ -87,13 +95,38 @@ describe('lowerMove', () => {
   // Refuse rather than guess: a step of N needs clamp logic that cannot
   // overshoot, and nothing has measured what that costs.
   it('refuses a speed it cannot lower', () => {
-    expect(() => lowerMove({ ...RULE, speed: 2 }, movementBounds(ARENA), '.m0')).toThrow(/E70\d/);
+    expect(() =>
+      lowerMove(
+        { ...RULE, source: { kind: 'control', control: 'joystick1', speed: 2 } },
+        movementBounds(ARENA),
+        '.m0',
+      ),
+    ).toThrow(/E70\d/);
+  });
+
+  /**
+   * Before E708 a vertical-only move lowered to all four directions, and a
+   * velocity source reached a joystick read it has no joystick for.
+   */
+  it.each([
+    ['a vertical-only move', { ...RULE, axes: 'vertical' }],
+    ['a horizontal-only move', { ...RULE, axes: 'horizontal' }],
+    [
+      'a move by velocity',
+      { ...RULE, source: { kind: 'velocity', vx: 'tank0_vx', vy: 'tank0_vy' } },
+    ],
+  ] as const)('refuses %s it does not lower yet, with E708', (_, rule) => {
+    expect(() => lowerMove(rule, movementBounds(ARENA), '.m0')).toThrow(/E708/);
   });
 
   it('refuses a control that is not a joystick', () => {
-    expect(() => lowerMove({ ...RULE, control: 'paddle1' }, movementBounds(ARENA), '.m0')).toThrow(
-      /E70\d/,
-    );
+    expect(() =>
+      lowerMove(
+        { ...RULE, source: { kind: 'control', control: 'paddle1', speed: 1 } },
+        movementBounds(ARENA),
+        '.m0',
+      ),
+    ).toThrow(/E70\d/);
   });
 
   /**

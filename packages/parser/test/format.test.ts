@@ -5,6 +5,9 @@ import { format, parse } from '../src/index.ts';
 
 const path = fileURLToPath(new URL('../../../examples/tank-arena/tank-arena.p1', import.meta.url));
 const source = () => readFileSync(path, 'utf8');
+const rallyPath = fileURLToPath(
+  new URL('../../../tests/fixtures/p1/rally-surface.p1', import.meta.url),
+);
 const round = (src: string) => format(parse(src, 't.p1'));
 
 describe('formatter', () => {
@@ -18,6 +21,17 @@ describe('formatter', () => {
     // Decide which before changing either -- reformatting the file to match a
     // buggy formatter hides the bug.
     expect(round(source())).toBe(source());
+  });
+
+  /**
+   * The design's whole rally example. It is a fixture rather than
+   * examples/rally until phase E, and the design asks format.test.ts to hold
+   * it byte for byte.
+   */
+  it('reproduces the rally surface fixture byte for byte', () => {
+    const rally = readFileSync(rallyPath, 'utf8');
+    expect(rally).toContain('is block 2x4'); // the fixture is the one meant (testing.md 3)
+    expect(round(rally)).toBe(rally);
   });
 
   it("preserves the author's number base", () => {
@@ -43,6 +57,36 @@ describe('formatter', () => {
   it('round-trips negation and dotted targets', () => {
     const src =
       'game "T"\ntarget ntsc\ncartridge 4k\n\nevery frame:\n  puck.vx = -puck.vx\n  puck.vy = -1\n  puck.x = 80\n';
+    expect(round(src)).toBe(src);
+  });
+
+  it('round-trips every form rally adds', () => {
+    const src = [
+      'game "T"',
+      'target ntsc',
+      'cartridge 4k',
+      '',
+      'scene s:',
+      '  background b',
+      '',
+      '  band field:',
+      '    actor puck is block 2x4 at (80, 96) color white velocity (-1, 1)',
+      '    actor paddle uses p at (16, 90) color red controls joystick1 velocity (1, 1)',
+      '',
+      'every frame:',
+      '  paddle moves vertically with joystick1 speed 1 within field',
+      '  paddle moves horizontally with joystick1 speed 1 within field',
+      '  puck moves by velocity within field',
+      '  puck moves vertically by velocity within field',
+      '',
+      'when puck touches field top or bottom:',
+      '  puck.vy = -puck.vy',
+      '',
+      'when puck touches field left:',
+      '  score p1 += 1',
+      '  puck.x = 80',
+      '',
+    ].join('\n');
     expect(round(src)).toBe(src);
   });
 

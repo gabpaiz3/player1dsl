@@ -42,11 +42,11 @@ import {
   stores,
   type TiaObject,
 } from '@player1dsl/runtime';
-import type { ActorIr, GameIr, PlayfieldIr, SceneIr, ScoreIr, SpriteIr } from './ir.ts';
+import type { ActorIr, GameIr, PlayfieldIr, RuleAction, SceneIr, ScoreIr, SpriteIr } from './ir.ts';
 import { type LayoutIr, layout, type RowGroup } from './layout.ts';
 import { buildLedger, type Ledger, type LedgerRow } from './ledger.ts';
 import { allocateRam, kernelScratch, type RamMap } from './ram.ts';
-import { lowerAdd, lowerCollision, lowerMove } from './rules.ts';
+import { lowerAdd, lowerCollision, lowerMove, unlowered } from './rules.ts';
 
 export interface BuildResult {
   /** Exactly 4096 bytes: a 4 KiB unbanked cartridge image. */
@@ -308,9 +308,11 @@ function ramEquates(map: RamMap): string[] {
  * emitted instruction reads.
  */
 function initialState(game: GameIr): Store[] {
+  // An int8's initial value is the signed one the author wrote; the byte it
+  // means is its two's complement. Unmasked, -1 reached `lda #$-1`.
   return game.variables
     .filter((variable) => variable.initial !== 0)
-    .map((variable): Store => [variable.name, variable.initial]);
+    .map((variable): Store => [variable.name, variable.initial & 0xff]);
 }
 
 /**
@@ -376,6 +378,23 @@ function glyphObjects(
   }));
 }
 
+/**
+ * The sprite an actor is drawn from.
+ *
+ * Throws for a block rather than guessing at one: `bindObjects` refuses every
+ * block with E508 until the ball is bound, so a block reaching this is a layer
+ * that stopped holding its line, not a scene to draw.
+ */
+function spriteOf(actor: ActorIr, sprites: readonly SpriteIr[]): SpriteIr {
+  if (actor.shape.kind !== 'sprite') {
+    throw new Error(`actor "${actor.name}" is a block, which nothing here can draw yet`);
+  }
+  const name = actor.shape.sprite;
+  const sprite = sprites.find((s) => s.name === name);
+  if (!sprite) throw new Error(`actor "${actor.name}" uses sprite "${name}", which is gone`);
+  return sprite;
+}
+
 /** The objects one field row group draws: one sprite per actor in the band. */
 function fieldObjects(
   actors: readonly ActorIr[],
@@ -383,8 +402,7 @@ function fieldObjects(
   bindings: readonly ObjectBinding[],
 ): ObjectDraw[] {
   return actors.map((actor, i) => {
-    const sprite = sprites.find((s) => s.name === actor.sprite);
-    if (!sprite) throw new Error(`actor ${actor.name} uses sprite ${actor.sprite}, which is gone`);
+    const sprite = spriteOf(actor, sprites);
     return {
       object: objectFor(bindings, actor.name),
       color: actor.color,
@@ -494,15 +512,32 @@ function lowerRules(
   boundsFor: (actor: string) => MovementBounds,
   bindingFor: (actor: string) => TiaObject,
 ): { readonly blank: string[]; readonly overscan: string[] } {
-  const blank = game.everyFrame.actions.flatMap((action, i) =>
-    action.kind === 'move' ? lowerMove(action, boundsFor(action.actor), `.mv${i}`) : [],
-  );
+  // Each context lowers the actions it has code for and REFUSES the rest
+  // (E708). Both lists below used to end `: []`, which dropped any other action
+  // without a word -- a `move` inside `when` was never lowered and never
+  // reported.
+  const blank = game.everyFrame.actions.flatMap((action, i) => {
+    if (action.kind === 'move') return lowerMove(action, boundsFor(action.actor), `.mv${i}`);
+    throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
+  });
+
+  const touches = game.touches[0];
+  if (touches) {
+    throw unlowered(
+      `"when ${touches.actor} touches ${touches.band} ${touches.edges.join(' or ')}"`,
+      'edge events are rally phase D',
+    );
+  }
 
   const overscan = game.collisions.flatMap((rule, i) => {
     const latch = collisionLatch(bindingFor(rule.a), bindingFor(rule.b));
-    const actions = rule.actions.flatMap((action, j) =>
-      action.kind === 'add' ? lowerAdd(action, SCORE_WRAP, `.sc${i}_${j}`) : [],
-    );
+    const actions = rule.actions.flatMap((action, j) => {
+      if (action.kind === 'add') return lowerAdd(action, SCORE_WRAP, `.sc${i}_${j}`);
+      throw unlowered(
+        `${describe(action)} in "when ${rule.a} hits ${rule.b}"`,
+        unloweredHint(action),
+      );
+    });
     const last = i === game.collisions.length - 1;
     return [
       ...lowerCollision(rule, latch, `.hit${i}`, actions),
@@ -518,6 +553,24 @@ function lowerRules(
     ];
   });
   return { blank, overscan };
+}
+
+/** A rule action as an E708 message names it. */
+function describe(action: RuleAction): string {
+  switch (action.kind) {
+    case 'move':
+      return `moving "${action.actor}"`;
+    case 'add':
+      return `adding to "${action.variable}"`;
+    case 'assign':
+      return `assigning "${action.variable}"`;
+  }
+}
+
+function unloweredHint(action: RuleAction): string {
+  return action.kind === 'assign'
+    ? 'assignment is rally phase D'
+    : 'this context has no lowering for it; nothing was ever emitted for it here';
 }
 
 /** One BCD digit wraps 9 -> 0. SPEC 7.1: multi-digit scores need their own kernel. */
@@ -585,9 +638,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const boundsFor = (actorName: string): MovementBounds => {
     const actor = scene.actors.find((a) => a.name === actorName);
     if (!actor) throw new Error(`no actor named "${actorName}" to bound`);
-    const sprite = game.sprites.find((s) => s.name === actor.sprite);
-    if (!sprite)
-      throw new Error(`actor "${actorName}" uses sprite "${actor.sprite}", which is gone`);
+    const sprite = spriteOf(actor, game.sprites);
     const row = ledger.rows.find((r) => r.band === actor.band && r.kind === 'loop');
     if (!row) {
       throw new Error(
