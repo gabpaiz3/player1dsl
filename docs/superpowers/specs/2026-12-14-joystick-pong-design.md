@@ -63,8 +63,8 @@ measured". That holds for the band boundary only. These findings change the scop
    - `Assign` parses, but the checker rejects it with `E209`.
    - `ValueType` is `byte | bool`, while SPEC §4.2 lists `int8`.
    - `lowerMove` always emits all four directions.
-   - `build.ts` drops unhandled actions silently. Its `flatMap`s lower only `move` in
-     `every frame` (L498) and only `add` in a `hits` rule (L504). Every other action kind
+   - `build.ts` drops unhandled actions silently. The `flatMap`s in its `lowerRules` lower
+     only `move` in `every frame` and only `add` in a `hits` rule. Every other action kind
      maps to `[]`, so today `puck.vx = -puck.vx` inside `hits` would vanish without an error.
 6. **The ball's colour is `COLUPF`.** The ball shares its colour register with the playfield,
    so a scene that has a playfield and a ball in different colours cannot be drawn. `rally`
@@ -354,14 +354,23 @@ should not simply gain a WSYNC between its calls. Its routine lacks the compiler
 `sta HMCLR` and its `align 16`, so it would still not be the compiler's sequence.
 `ball-and-paddles.asm` stays as the record of the old shape.
 
+**Vertical blank has the same gap.** Decision 3 makes `rally` the first scene charged
+`positionLines(3)` = 8: the two HUD glyphs plus the ball. `positionLines` has been measured so
+far only at n = 1 and n = 2. `costs.test.ts`'s assertion at n = 5 holds the formula's value,
+which is not a measurement. Two things check n = 3 first:
+- the frame length of phase B's ball-in-vertical-blank fixture (test step 2), which positions
+  three objects in vertical blank;
+- `rally`'s 262-line test (phase C).
+
 **An odd field, and y at two-line granularity.** 173 is odd, and shape (b) draws two lines per
 iteration, so a two-line loop cannot fill 173 lines exactly. Phase B measures the entry line,
-which settles the parity: 0 gives 174 and 1 gives 173. Phase C then decides where an odd line
-goes. It can go to an entry or exit row group, or to a half-iteration that the loop's cost
-states. `decompose()` emits no exit row group today, and `pick()` refuses with `E505` an entry
-that charges exit lines (`packages/compiler/src/layout.ts`). Putting the line there means
-adding that row group first, and not charging a line the ledger cannot see. Whatever the
-decision, one unit has to run through the band:
+which settles the parity: 0 gives 174 and 1 gives 173. **Phase B decides the geometry, and B2's
+reference embodies it.** Phase C follows the reference rather than deciding afresh, because B2
+is written to the band geometry the compiler will emit. B decides where an odd line goes: an
+entry or exit row group, or a half-iteration whose cost the loop states. `decompose()` emits
+no exit row group today, and `pick()` refuses with `E505` an entry that charges exit lines
+(`packages/compiler/src/layout.ts`). If B chooses an exit line, C adds that row group, and the
+ledger must never charge a line it cannot see. B also fixes one unit for the whole band:
 - y counts either scanlines or two-line rows;
 - `counterOrigin` and `movementBounds`'s `yMin`/`yMax` use that unit;
 - so do the clamp constants `lowerMove` derives and the `touches field top`/`bottom` constants.
@@ -369,6 +378,7 @@ decision, one unit has to run through the band:
 If y stays in scanlines, a ±1 step must still move the ball visibly. If y counts rows, the
 authored y is halved, and the report must say so. Shape (a) is a one-line kernel and has
 neither problem. That difference is part of what phase B's two fixtures are compared on.
+Phase B records the decision in `kernel-measurements.md` with the measurements it rests on.
 
 **The 60-colour-clock gap is measured.** This plan first called the visible transition's
 60-clock HMOVE-to-HMCLR gap UNTESTED, quoting `kernel-measurements.md`. That gap was measured
@@ -406,17 +416,24 @@ slack is too tight to assert without the fixture.
 ### Vertical blank (37 lines) and overscan (30 lines)
 
 All derived from fragment shapes. The gates are **lines**, not cycles.
-- `E705` holds vertical blank's positioning lines plus rule lines to at most 36 of 37, in
-  `checkBudget`. It holds overscan's rule lines below 30, in `build.ts`.
+- `E705`, in `checkBudget`, holds three counts together to at most 36 of vertical blank's 37:
+  positioning lines (P), rule lines (L) and the lines the glyph-pointer block is broken into
+  (K). Separately, in `build.ts`, it holds overscan's rule lines below 30.
 - `E706` holds every rule fragment, its own `sta WSYNC` included, to 76 cycles.
+- `lineGlyphPointers` puts a `sta WSYNC` into the glyph-pointer block wherever the next
+  score's code would carry a line past 76 cycles. It then re-reads every line the block
+  touches and holds each to 76 cycles.
 
 `E704`, the vertical-blank cycle gate, was retired on 2026-12-14 (SPEC §13), because no scene
-could reach it. `checkBudget` still reports vertical blank's `spent`, `available` and `free`
-cycles, but nothing gates them. That deletion rests on a premise: the only vertical-blank code
-without a WSYNC of its own is the glyph-pointer block, at 48 cycles for two scores. Every new
-fragment in this plan therefore ends on its own `sta WSYNC`, so that `E706` and `E705`'s line
-count cover it. This applies to the sign-branch move, the negation and assignment, and the edge
-compare with its debounce. `p1 check` prints the real figures once the lowering exists.
+can reach it. `checkBudget` still reports vertical blank's `spent`, `available` and `free`
+cycles, and no cycle gate remains. `checkBudget`'s doc comment gives the proof: E705 leaves
+`available` at least 76 × (L + K + 1). Each rule fragment holds at most 76 cycles, and the glyph
+block's K + 1 lines hold at most 76 each. So `spent` cannot exceed `available` for any number
+of scores. That proof rests on one premise: all vertical-blank code either ends on its own
+`sta WSYNC` or is lined the way the glyph block is. Every new fragment in this plan therefore
+ends on its own `sta WSYNC`: the sign-branch move, the negation and assignment, and the edge
+compare with its debounce. `E706` and `E705`'s line count then cover it. `p1 check` prints the
+real figures once the lowering exists.
 
 | Work | Lines (derived) |
 |---|---|
@@ -425,7 +442,7 @@ compare with its debounce. `p1 check` prints the real figures once the lowering 
 | Two vertical paddle moves, 2 fragments each | 4 |
 | Ball `moves by velocity`, one fragment per axis | 2 |
 | Three edge rules, each compare + debounce + actions ≤ 76 cycles | 3 |
-| Digit pointers | 48 cycles with no WSYNC of their own, inside the line count above. `checkBudget` reports them in `spent` and does not gate them; `budget.test.ts` pins the 48 |
+| Digit pointers, two scores | 0 extra lines (K = 0). Their 48 cycles share a line with the code either side, which `lineGlyphPointers` re-reads and holds to 76. Their cycles are not gated, but their lines are, and E705 counts K |
 | **Vertical blank total** | **≈ 17 of 37** |
 | Overscan: two `hits` rules + `CXCLR` | ≈ 2 of 30 |
 
@@ -471,13 +488,24 @@ comparison against extracted data first asserts that the extraction found someth
    from the verbatim routine in phase B.
 3. **The hand-written field kernel** (decision 2, provenance (b)), phase B2. The measurements
    pick a shape, and that shape's fixture grows into `examples/rally/reference/field.asm`, on
-   the precedent of `examples/tank-arena/reference/`. It draws `rally`'s visible region with
-   the paddles and ball at RAM-held positions, and it uses the same routine and band geometry
-   the compiler will emit. It is written and checked before phase C's emitter, the order Part 1
-   of the 2026-12-14 log used: reference kernel first, golden second, compiler third. The
-   compiler's field band is then compared against it, write for write on the trace, at fixed
-   positions that cover the ball at each paddle's height and clear of both. This is the
-   field-kernel comparison step 9 and phase F wait on.
+   the precedent of `examples/tank-arena/reference/`. It uses the band geometry phase B
+   decided (the odd line and the y unit; see
+   [Budget impact](#visible-region-192-lines)) and the same positioning routine the compiler
+   emits. It is written and checked before phase C's emitter, the order Part 1 of the
+   2026-12-14 log used: reference kernel first, golden second, compiler third.
+
+   **What it draws, and what is compared.** It is a complete ROM with a 262-line frame, because
+   it has to run. Its HUD and transition are there so that the field band falls on the same
+   scanlines as `rally`'s. They are scaffolding and are not compared, because decision 2 gives
+   the hand-written reference to the field kernel only: the rest of the ROM reuses pieces
+   already proven against `tank-arena`. The comparison covers the **field band only**, from its
+   entry row to its loop exit, plus the frame's length. The paddles and ball sit at RAM-held
+   positions, fixed per case, that cover the ball at each paddle's height and the ball clear
+   of both. The compiler's field band must match the reference write for write on the trace.
+
+   That comparison is this plan's reading of decision 2. The user's words name the reference
+   kernel, and the compiler is held to it here, before the golden. It is the field-kernel
+   comparison that step 9 and phase F wait on.
 
    The comparison must be able to fail. Its known-positive is a reference with one `ENABL`
    write moved a line, and the comparison must catch it.
@@ -534,9 +562,9 @@ One branch per plan. Each phase below becomes its own implementation plan under
 | # | Phase | Depends on | Constraint |
 |---|---|---|---|
 | A | Parser, AST, `p1 fmt`, checker and IR for the four forms, and the new diagnostics | — | — |
-| B | Measurement: the two kernel-shape fixtures, (a) `paddles-and-ball-1line.asm` and (b) `paddles-and-ball-2line.asm`, and the ball-in-vertical-blank fixture. Results, and the shape they pick, go in `kernel-measurements.md` | — (decisions 1 and 3) | every fixture copies `positioningRoutine()` verbatim, `align 16` and leading `sta HMCLR` included; the one exception is test step 2's labelled control |
-| B2 | Reference: the chosen fixture grows into the hand-written field kernel, `examples/rally/reference/field.asm` (test step 3) | B | written before C's emitter, so the emitter is built to match it |
-| C | Runtime: the new catalog entry and field `applies`, its emitter and `EMITTERS` row, the borderless decomposition, ball binding, ball bounds with `xMin` floored at 0, and the `CTRLPF`/`COLUPF` init | B, B2 | the emitter's field band is compared against B2's reference kernel (test step 3); the borderless decomposition fixes the 518-line frame below |
+| B | Measurement: the two kernel-shape fixtures, (a) `paddles-and-ball-1line.asm` and (b) `paddles-and-ball-2line.asm`, and the ball-in-vertical-blank fixture. Results go in `kernel-measurements.md`, with the shape they pick and the field geometry: where an odd line goes, and y's unit | — (decisions 1 and 3) | every fixture copies `positioningRoutine()` verbatim, `align 16` and leading `sta HMCLR` included; the one exception is test step 2's labelled control |
+| B2 | Reference: the chosen fixture grows into the hand-written field kernel, `examples/rally/reference/field.asm` (test step 3), in B's geometry | B | written before C's emitter, so the emitter is built to match it |
+| C | Runtime: the new catalog entry and field `applies`, its emitter and `EMITTERS` row, the borderless decomposition, ball binding, ball bounds with `xMin` floored at 0, and the `CTRLPF`/`COLUPF` init | B, B2 | follows B2's reference: its geometry, including `counterOrigin` and the odd line, is not re-decided here. The emitter's field band is compared against the reference (test step 3). The borderless decomposition fixes the band below |
 | D | Lowering: velocity move, negation and assignment, edge events, vertical-only move. `build.ts`'s per-action lowering made exhaustive | A, C | every new vertical-blank fragment ends on its own `sta WSYNC`, so `E705` and `E706` cover it. There is no cycle gate to extend: `E704` is retired |
 | E | `examples/rally/`, behaviour tests, comparator deadlines for GRP and ENABL, `rally` added to `positioning-gap.test.ts`, Stella review | D | no golden yet |
 | **F** | **Golden.** Rebuild on current `main`, confirm the compiler's field band matches B2's hand-written field kernel, check the HUD glyph landing and the visible transition in Stella, then record `rally.trace` | E, and the field-kernel comparison passing | the positioning gate is met (PR 14, 2026-12-17) |
@@ -544,14 +572,24 @@ One branch per plan. Each phase below becomes its own implementation plan under
 
 **Phase C must fix a borderless band, not just add one.** `decompose()` in
 `packages/compiler/src/layout.ts` classifies any band without a playfield as a glyph band, and
-that includes a band that draws actors. Its glyph row takes `lines: band.height ?? 0`. With no
-height that is 0, and `emit.ts`'s glyph loop (`ldy #0` … `cpy #${height}`) then compares
-against `cpy #0`, which wraps and runs 256 rows. Review found that a static build of such a
-scene silently produces a **518-line frame**, while the ruled build throws an internal error.
-That is the reviewers' finding, read against the code path above but not reproduced for this
-plan. `rally`'s borderless field is exactly this case. Phase C's borderless `loop`
-decomposition must route a band that draws actors to the field kernel. A test must build that
-scene, assert the frame is **262 lines**, and be watched red on today's `decompose()`.
+that includes a band that draws actors. Review ran `main`'s compiler on two such scenes:
+- **`rally`'s own shape** has no playfield and a field band with **no** height. It is refused
+  cleanly with `E503` (the frame is 174 lines short) in both the static and the ruled build.
+  The glyph row's `lines: band.height ?? 0` is a number, 0, so the ledger refuses before
+  anything is emitted.
+- **The 518-line frame needs an authored height**, as in `band field height 174:` with no
+  playfield. The static build then silently produces a **518-line frame**. The ruled build
+  throws a plain `Error` from `boundsFor` ("… has no loop row …") rather than a diagnostic.
+
+The mechanism is the glyph emitter's row loop. `emitGlyphs` in `packages/runtime/src/emit.ts`
+takes its height from the glyph **objects**: `objects[0]?.height ?? 0`, not the band's. A band
+that draws actors and no scores therefore emits `ldy #0` … `iny` / `cpy #0` / `bne`, which
+wraps and runs 256 rows.
+
+Phase C's borderless `loop` decomposition must route a band that draws actors to the field
+kernel. A test must build a borderless actor scene, assert that the frame is **262 lines**, and
+be watched red first. On today's `main` it goes red on `E503` for `rally`'s shape, or on
+`E501` if the band holds a third actor.
 
 **Historical note, 2026-12-14 to 2026-12-17: why F waited.** When this plan was written, a
 second positioning call displaced the first object by 22 pixels when its authored `x mod 15`
@@ -573,7 +611,7 @@ than from literals remains good practice.
 | # | Question | Decision |
 |---|---|---|
 | 1 | Field kernel shape | Build fixtures for (a) and (b) in phase B and let the measured numbers decide; the prior is (b) |
-| 2 | Golden provenance | (b): the chosen phase-B fixture grows into a hand-written field kernel (phase B2, test step 3), and the compiler's field band is compared against it; the game golden is recorded from the compiler after that comparison, the Stella review and the behaviour tests |
+| 2 | Golden provenance | (b): the phase-B fixture grows into a hand-written field kernel; the game golden is recorded from the compiler after the Stella review and the behaviour tests. How the plan carries this out is phase B2 and test step 3 |
 | 3 | Ball positioned in vertical blank | Yes |
 | 4 | `when ... touches` | Once per contact, like `hits` |
 | 5 | Coordinate semantics | Do not block `rally` on it; fix after F and before the language reference |
