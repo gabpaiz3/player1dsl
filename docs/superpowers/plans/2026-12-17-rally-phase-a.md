@@ -76,14 +76,14 @@ the limit is a lowering one, mirroring `E701`, and the code says why rather than
 
 ### Task 1: Make the boundary loud
 
-- [ ] Write the tests first, each against `build()` or `layout()` on a tank-arena variant,
+- [x] Write the tests first, each against `build()` or `layout()` on a tank-arena variant,
       and watch each go green *before* the guard. They then go red once the guard asserts
       the throw: `vertically` builds today, which is the evidence the guard is needed.
   - `moves vertically` on a sprite actor builds four directions today, then `E708`.
   - a `move` inside `when hits` is dropped today, then `E708`.
   - a block actor reaches `bindObjects`, then `E508` from `layout()` (the path `p1 check` takes).
   - an `int8` starting at -1 is stored as `$FF`.
-- [ ] Implement the guards. Commit.
+- [x] Implement the guards. Commit.
 
 (Task 1 lands after Task 2's IR types exist where a test needs them, since a block actor
 cannot be written before the parser knows `is block`. Order inside the branch: types and
@@ -91,40 +91,40 @@ parser first, guards in the same commit as the first form that can reach them.)
 
 ### Task 2: Unary minus, dotted targets, the dotted-name fix
 
-- [ ] Test: `x = -y` parses to `Negate`, formats back, and `-1` round-trips.
-- [ ] Test: `puck.vx = 1` parses (it fails with `E134` today).
-- [ ] Test: `p0.score += 1` and `score p0 += 1` both name `p0_score`. Dotted gives
+- [x] Test: `x = -y` parses to `Negate`, formats back, and `-1` round-trips.
+- [x] Test: `puck.vx = 1` parses (it fails with `E134` today).
+- [x] Test: `p0.score += 1` and `score p0 += 1` both name `p0_score`. Dotted gives
       `score_p0` today, which contradicts the comment above `variableName`.
-- [ ] Implement. Commit.
+- [x] Implement. Commit.
 
 ### Task 3: `is block WxH` and `velocity (vx, vy)`
 
-- [ ] Parser and format tests, including `velocity (-1, 1)`.
-- [ ] Checker tests: `E220` for width 3 and for height 0; `E707` for `velocity (2, 1)` and
+- [x] Parser and format tests, including `velocity (-1, 1)`.
+- [x] Checker tests: `E220` for width 3 and for height 0; `E707` for `velocity (2, 1)` and
       `(0, 1)`; `puck_vx` and `puck_vy` are `int8` with their initial values; the shape
       reaches `ActorIr`.
-- [ ] Assignment tests: `puck.vx = -puck.vx` gives an `AssignRule` of kind `negate`;
+- [x] Assignment tests: `puck.vx = -puck.vx` gives an `AssignRule` of kind `negate`;
       `E221` for negating a `byte`; `E707` for `puck.vx = 2` and `puck.vx += 1`;
       `E205` for `puck.vy = 200`; `E203` for `puck.x = 200`.
-- [ ] `E508` from `layout()`. Implement. Commit.
+- [x] `E508` from `layout()`. Implement. Commit.
 
 ### Task 4: `moves vertically`, `moves horizontally`, `moves by velocity`
 
-- [ ] Parser and format tests for each, and `moves vertically by velocity`.
-- [ ] Checker: `MoveRule.axes` and `.source`; `E222` with no velocity.
-- [ ] `E708` from `build()` for a non-`both` axis and for a velocity source. Commit.
+- [x] Parser and format tests for each, and `moves vertically by velocity`.
+- [x] Checker: `MoveRule.axes` and `.source`; `E222` with no velocity.
+- [x] `E708` from `build()` for a non-`both` axis and for a velocity source. Commit.
 
 ### Task 5: `when A touches band edge [or edge]`
 
-- [ ] Parser and format tests; `E136` for `touches field middle`; `E110` for `top or top`.
-- [ ] Checker: `WhenTouchesIr`, one `bool` debounce per rule named from the actor and the
+- [x] Parser and format tests; `E136` for `touches field middle`; `E110` for `top or top`.
+- [x] Checker: `WhenTouchesIr`, one `bool` debounce per rule named from the actor and the
       sorted edges; `E204`, `E206`, `E219`.
-- [ ] `E708` from `build()` when any `touches` rule exists. Commit.
+- [x] `E708` from `build()` when any `touches` rule exists. Commit.
 
 ### Task 6: The whole example, SPEC, inventory
 
-- [ ] `tests/fixtures/p1/rally-surface.p1` round-trips byte for byte and checks; its IR
+- [x] `tests/fixtures/p1/rally-surface.p1` round-trips byte for byte and checks; its IR
       carries no `ball`, `ENABL`, `CTRLPF` or `COLUPF`.
-- [ ] SPEC §13: the codes above. `docs/testing.md`: rows and the count, from
+- [x] SPEC §13: the codes above. `docs/testing.md`: rows and the count, from
       `vitest --reporter=json`.
-- [ ] `npm run check`, push, verify the push, open the PR.
+- [x] `npm run check`, push, verify the push, open the PR.
