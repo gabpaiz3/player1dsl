@@ -1,11 +1,14 @@
 # The second game: joystick pong — Design and plan
 
 **Date:** 2026-12-14
-**Status:** decided. The four surface-syntax choices below were made by the user on 2026-12-14,
-and the six open questions at the end were answered on 2026-12-17: every recommendation adopted.
-**Gate:** MET 2026-12-17 -- PR 14 merged the positioning fix to `main`. No golden was to be
-recorded until the positioning fix, branch `wsync-between-positioning`, had merged to `main`. That branch puts `sta WSYNC` between
-positioning calls and aligns `PosObjectX` to 16 bytes. See [Sequencing](#sequencing).
+**Status:** two sets of decisions are made. The user chose the four surface-syntax forms below
+on 2026-12-14. The user answered the six questions at the end on 2026-12-17, adopting every
+recommendation. The [calls made without asking](#calls-made-without-asking-for-review) are
+**not** decided. They stand for review.
+**Gate:** met on 2026-12-17, when PR 14 merged branch `wsync-between-positioning` to `main`.
+That branch puts `sta WSYNC` between positioning calls and aligns `PosObjectX` to 16 bytes. The
+positioning costs this plan budgets with are therefore `main`'s. No golden was to be recorded
+before that merge. See [Sequencing](#sequencing).
 
 ## Why this game
 
@@ -24,7 +27,8 @@ written from, once coordinate semantics are also fixed.
 **Name.** This plan calls the example **`rally`** (`examples/rally/`, `game "Rally"`). SPEC §9
 gives original names to all of its examples, and "Pong" is a commercial title. "Joystick pong"
 describes the genre here and is not a name. Once paddles exist, the paddle-controlled version
-becomes `paddle-duel`. The name is open question 6.
+becomes `paddle-duel`. The name was question 6, and the user decided it as `rally` on
+2026-12-17.
 
 ## What reading the code found
 
@@ -33,35 +37,41 @@ measured". That holds for the band boundary only. These findings change the scop
 
 1. **No per-line kernel exists that can draw a ball.**
    - What `ball-and-paddles.asm` measured is the boundary cost at n = 3, which is 7 lines, in
-     the old back-to-back positioning shape. With the fix it is 3n = 9 (see
-     [Budget impact](#budget-impact)). Its
-     header says both bands emit only WSYNCs. `GRP0`, `GRP1` and `ENABL` are written once in
+     the old back-to-back positioning shape. On `main` it would be charged 3n = 9, though
+     `rally` places the ball in vertical blank and pays n = 2 (see
+     [Budget impact](#budget-impact)). Its header says both bands emit only WSYNCs. `GRP0`, `GRP1` and `ENABL` are written once in
      vertical blank, so all three objects are full height.
    - The field loop of `two-sprite-static-field` has **5 free cycles per line**, measured on
      2026-08-17. Drawing a ball at its own height needs a range test of roughly 15–25 cycles,
      which is a derived figure.
-   - So `rally` needs a **new catalog entry**. Its cost must be measured by a new kernel-shape
-     fixture before the entry exists, which is the rule in `kernel-measurements.md`.
+   - So `rally` needs a **new catalog entry**. Its cost must be measured by new kernel-shape
+     fixtures before the entry exists, which is the rule in `kernel-measurements.md`.
 2. **`bindObjects` hands out only `p0` and `p1`.** A third holder in a band gets `E501`, and
    nothing can bind the TIA ball.
 3. **`decompose()` turns any band without a playfield into `glyphs`.** A borderless field
    would therefore select the BCD score kernel. A borderless `loop` decomposition is needed,
-   with an entry row and a loop and no wall runs.
+   with an entry row and a loop and no wall runs. This is a live defect as well as a gap; see
+   phase C in [Sequencing](#sequencing).
 4. **`movementBounds` assumes side walls.** It takes `wallPixels`, and it uses the player's
-   offset of x + 3. The ball lands at x + 2: `BALL`/`MISSILE_STROBE_DELAY` is 7, measured on
-   2026-09-27.
+   offset of x + 3. The ball lands at x + 2. The emulator has one constant for this,
+   `MISSILE_STROBE_DELAY` = 7 in `packages/emulator/src/objects.ts`, measured on 2026-09-27,
+   and the ball routes through it. There is no separate ball constant. With no walls,
+   `xMin = wallPixels - POSITIONING_OFFSET` is negative (`packages/runtime/src/bounds.ts`).
 5. **The statement language is thinner than the AST suggests.**
    - `IfStmt` exists in `ast.ts`, but `parseStmt` never produces it.
    - `Binary` has only `+` and `-`, with no unary minus and no comparisons.
    - `Assign` parses, but the checker rejects it with `E209`.
    - `ValueType` is `byte | bool`, while SPEC §4.2 lists `int8`.
    - `lowerMove` always emits all four directions.
+   - `build.ts` drops unhandled actions silently. Its `flatMap`s lower only `move` in
+     `every frame` (L498) and only `add` in a `hits` rule (L504). Every other action kind
+     maps to `[]`, so today `puck.vx = -puck.vx` inside `hits` would vanish without an error.
 6. **The ball's colour is `COLUPF`.** The ball shares its colour register with the playfield,
    so a scene that has a playfield and a ball in different colours cannot be drawn. `rally`
    has no playfield. The checker must still refuse that case, not render it wrong.
 7. **The ball's size lives in `CTRLPF` D4–D5,** which `emitInit` already writes for the
    playfield's reflect bit. The two have to be combined into one write.
-8. **The emulator refuses `VDELxx`.** `tia.ts:263` throws on an enabling write. Any kernel
+8. **The emulator refuses `VDELxx`.** `tia.ts:272` throws on an enabling write. Any kernel
    option that relies on vertical delay first needs VDEL modelled and measured against Stella.
 9. **The ball-against-paddle latches already exist.**
    - `ball|p0` is `CXP0FB` D6, and `ball|p1` is `CXP1FB` D6.
@@ -156,7 +166,7 @@ yet.
 becomes true, and fires again only after the condition has been false. That needs one debounce
 byte per edge rule, which is what `hits` already pays. A level-triggered `touches` would be the
 only `when` that fires every frame, and the next author would trip over the inconsistency.
-This is open question 4.
+This was question 4, and the user decided it on 2026-12-17: once per contact.
 
 **Considered:**
 
@@ -257,9 +267,9 @@ when puck touches field right:
 |---|---|---|---|---|
 | `is block WxH` | `ActorDecl.shape: { sprite } \| { block: {w, h} }` | width ∈ {1,2,4,8}, else new `E2xx`; `ActorIr.shape` | `bindObjects` binds a block actor to `ball`; a second block gives a new `E5xx` | — |
 | `velocity (vx, vy)` | actor attribute | `int8` in `ValueType`; variables `<actor>_vx/_vy`; ±1 only, else new `E7xx` | RAM allocator sizes `int8` as one byte | — |
-| `moves by velocity` | `MoveStmt.by: 'control' \| 'velocity'` | `MoveRule.source` | bounds per actor *shape*, including the ball's x + 2 | **branch on the sign of `vx`**: if it is negative, use the existing `dec` direction fragment with its lower clamp, otherwise the `inc` fragment with its upper clamp. This is `direction()` keyed on the sign bit instead of `SWCHA`, so its cost is already pinned and the clamp asymmetry stays in `rules.ts`. **Not** `clc / adc` followed by an unsigned clamp. Without side walls `xMin` can be 0, so x = 0 with vx = −1 wraps to 255, the upper clamp pins the ball to the right edge, and `touches field right` scores for the wrong player. That ROM would compile, run and keep a 262-line frame. ±1 components are what make the branch form sufficient. |
+| `moves by velocity` | `MoveStmt.by: 'control' \| 'velocity'` | `MoveRule.source` | bounds per actor *shape*, including the ball's x + 2. **Floor `xMin` at 0.** `movementBounds` computes `xMin = wallPixels - POSITIONING_OFFSET`, which is −3 for a player with no walls. The left clamp's constant is `xMin + 1` (`rules.ts`, `lowerMove`): at −2, `hex()` renders `$-2`, which the assembler cannot read. Floored at 0, the constant is 1, and `cpx #1 / bcc` rests the actor on exactly 0. A test holds a borderless band's `xMin` to 0 | **branch on the sign of `vx`**: if it is negative, use the existing `dec` direction fragment with its lower clamp, otherwise the `inc` fragment with its upper clamp. This is `direction()` keyed on the sign bit instead of `SWCHA`, so its cost is already pinned and the clamp asymmetry stays in `rules.ts`. **Not** `clc / adc` followed by an unsigned clamp. Without side walls `xMin` can be 0, so x = 0 with vx = −1 wraps to 255, the upper clamp pins the ball to the right edge, and `touches field right` scores for the wrong player. That ROM would compile, run and keep a 262-line frame. ±1 components are what make the branch form sufficient. |
 | `moves vertically` | `MoveStmt.axes: 'both' \| 'vertical' \| 'horizontal'` | `MoveRule.axes` | — | emit only the chosen directions |
-| `-expr`, `a = b` | unary minus in `parsePrimary`; `Assign` already parses | `Assign` lowered to `AssignRule`; negation only on `int8`, else new `E2xx`; literal range-checked against the target's type | — | `lda / eor #$FF / clc / adc #1 / sta` |
+| `-expr`, `a = b` | unary minus in `parsePrimary`; `Assign` already parses | `Assign` lowered to `AssignRule`; negation only on `int8`, else new `E2xx`; literal range-checked against the target's type | — | `lda / eor #$FF / clc / adc #1 / sta`. `build.ts`'s per-action lowering becomes exhaustive at the same time: a `switch` on the action kind with a `never` default, in `every frame` and in `hits`, so an action kind nobody lowers stops compiling rather than vanishing (finding 5) |
 | `when A touches band edge` | new `WhenTouchesDecl` | `WhenTouchesIr { actor, band, edges[], debounce }`; `E219`'s rule applies (an actor is bounded only by its own band) | edge constants from the same `movementBounds` the clamp uses, so the two cannot disagree | compare against the clamp's *resting* value (a lower bound rests at C − 1, not C), debounce, actions; runs in vertical blank **after** `every frame` |
 | `when puck hits paddle0` | unchanged | unchanged | `collisionLatch('ball','p0')` already exists | unchanged (`bvc` path) |
 | ball colour | — | block colour ≠ playfield colour in the same scene gives a new `E5xx` (`COLUPF` is shared) | `COLUPF` written from the block's colour when there is no playfield | — |
@@ -279,7 +289,9 @@ it is updated.
 
 A new entry, provisionally **`two-sprite-ball-field`**:
 
-- `kinds: ['entry', 'loop']` and `objects: 3`.
+- `kinds: ['loop']` and `objects: 3`. This matches `two-sprite-static-field` in
+  `packages/runtime/src/entries.ts`: the entry row is not a kind the entry applies to.
+  `decompose()` adds it from `cost.entryLines` under the loop's template.
 - `writes` add `ENABL` with timing `deadline` to the GRP and PF writes.
 - `EMITTERS` gains a row, so `emit.ts`'s guard test goes red until one exists. That guard was
   built for exactly this case: before it, a second `loop` kernel would have been drawn by the
@@ -299,23 +311,26 @@ as the selector cannot match a three-player request to a two-players-plus-ball k
 - `ENABL = 0` at loop exit, beside the existing GRP clears, so the ball does not bleed into
   the next band.
 - `RESBL` and `HMBL` through the existing `PosObjectX` with `x = 4`. The routine already
-  indexes `RESP0,x`, and `ball-and-paddles.asm` used it unchanged.
+  indexes `HMP0,x` and `RESP0,x`, and `ball-and-paddles.asm`'s older copy of it reached the
+  ball the same way.
 - The `CTRLPF` merge and the `COLUPF`-from-block write described above.
 
 **Where the ball is positioned is a cost decision.** The HUD does not draw the ball, so the
 ball can be positioned in **vertical blank**, where the HMOVE comb is free. The visible
 boundary then moves only P0 and P1 (n = 2). Today `layout()` repositions every object a band
-draws at that band's boundary. The rule would become "an object that no earlier band draws is
-placed in vertical blank". The visible saving is 2–3 lines. The risk is one measured fact: one
-`HMOVE` moves every object. The transition's leading `HMCLR` should protect the ball, but that
-needs a fixture before it is trusted. See open question 3.
+draws at that band's boundary. The rule becomes "an object that no earlier band draws is
+placed in vertical blank". The visible saving is 3 lines (3n at n = 3 against n = 2). The risk
+is one measured fact: one `HMOVE` moves every object. The transition's leading `HMCLR` should
+protect the ball. The user adopted this placement on 2026-12-17 (question 3). The protection is
+still unmeasured, so phase B's ball-in-vertical-blank fixture verifies it before phase C relies
+on it.
 
 ## Budget impact
 
 Measured numbers carry their source. Derived numbers are labelled as derived, and none of them
 may be treated as settled.
 
-**Positioning costs are the post-fix ones.** Branch `wsync-between-positioning` makes
+**Positioning costs are `main`'s.** PR 14 merged them on 2026-12-17:
 `positionLines(n) = 3n − 1` (vertical blank) and `repositionLines(n) = 3n` (a visible band
 boundary), both in `packages/runtime/src/catalog.ts`. This budget uses those. The 2n and 2n + 1
 figures measured by `ball-and-paddles.asm` and `tank-arena` are the **old shape**, where calls
@@ -327,21 +342,44 @@ measured 7 at n = 3 is **not** the current cost and must not be quoted as one.
 | Row | Lines | Status |
 |---|---|---|
 | HUD (`bcd-score-band`) | 12 | authored; entry 0, **measured** |
-| Transition, ball placed at the boundary (n = 3) | **9** = 3n | set by the fix branch; **not yet measured at n = 3** (the old shape measured 7) |
-| Transition, ball placed in vertical blank (n = 2) | **6** = 3n | set by the fix branch; the old shape measured 5 on `tank-arena` |
+| Transition, ball placed in vertical blank (n = 2), **the decided layout** | **6** = 3n | `main`'s `repositionLines(2)`. `tank-arena`'s HUD-to-field boundary is the same n = 2 transition: it went from 5 to 6 lines with the fix, held by its reference kernel and golden |
+| Transition, ball placed at the boundary (n = 3), **not used** | 9 = 3n | the alternative decision 3 turned down. Never measured at n = 3 in the new shape (the old shape measured 7) |
 | Field entry line | 0 or 1 | **unmeasured** for the new entry. `two-sprite-static-field` measured 1 |
-| Field loop | remainder: 192 − 12 − 6 − 1 = **173** in the recommended layout | solved by the ledger |
+| Field loop | remainder: 192 − 12 − 6 − 1 = **173** with a one-line entry, or 174 with none | solved by the ledger |
 
-Phase B re-measures the boundary at n = 3 in the new shape. Either `ball-and-paddles.asm`
-gains the WSYNC between calls, keeping the old shape as a recorded contrast the way the wrong
-extraction is kept, or a sibling fixture measures it. Until then, 9 is a value the compiler
-charges, not a measurement.
+Phase B does not re-measure the n = 3 boundary, because with ball placement in vertical blank
+nothing charges it. If a later game puts three objects at one visible boundary, a new fixture
+measures it, copying `positioningRoutine()` verbatim (see phase B). `ball-and-paddles.asm`
+should not simply gain a WSYNC between its calls. Its routine lacks the compiler's leading
+`sta HMCLR` and its `align 16`, so it would still not be the compiler's sequence.
+`ball-and-paddles.asm` stays as the record of the old shape.
 
-The 60-colour-clock case matters here. `kernel-measurements.md` marks the visible-region
-transition's 60-clock HMOVE-to-HMCLR gap as **UNTESTED** for displacement. That transition is
-exactly what `rally` exercises with three objects. With the WSYNC fix the gap disappears, since
-`HMCLR` begins a fresh line, but that has to be checked on `rally`'s own transition and not
-inferred from `tank-arena`'s.
+**An odd field, and y at two-line granularity.** 173 is odd, and shape (b) draws two lines per
+iteration, so a two-line loop cannot fill 173 lines exactly. Phase B measures the entry line,
+which settles the parity: 0 gives 174 and 1 gives 173. Phase C then decides where an odd line
+goes. It can go to an entry or exit row group, or to a half-iteration that the loop's cost
+states. `decompose()` emits no exit row group today, and `pick()` refuses with `E505` an entry
+that charges exit lines (`packages/compiler/src/layout.ts`). Putting the line there means
+adding that row group first, and not charging a line the ledger cannot see. Whatever the
+decision, one unit has to run through the band:
+- y counts either scanlines or two-line rows;
+- `counterOrigin` and `movementBounds`'s `yMin`/`yMax` use that unit;
+- so do the clamp constants `lowerMove` derives and the `touches field top`/`bottom` constants.
+
+If y stays in scanlines, a ±1 step must still move the ball visibly. If y counts rows, the
+authored y is halved, and the report must say so. Shape (a) is a one-line kernel and has
+neither problem. That difference is part of what phase B's two fixtures are compared on.
+
+**The 60-colour-clock gap is measured.** This plan first called the visible transition's
+60-clock HMOVE-to-HMCLR gap UNTESTED, quoting `kernel-measurements.md`. That gap was measured
+on 2026-12-14 at all fifteen residues. Back to back, the first object lands 22 pixels left at
+`x mod 15 == 0` and nowhere else. The remedy, one `sta WSYNC` between the calls, was measured
+at all fifteen residues at both the 57- and 60-clock gaps, and every landing was undisturbed.
+Under decision 3, `rally`'s visible transition positions two objects, P0 and P1, from RAM. That
+is the sequence `tank-arena`'s transition runs. `packages/emulator/test/positioning-gap.test.ts`
+asserts on the trace that no `HMCLR` shares a scanline with the preceding `HMOVE`, for
+`tank-arena`'s two ROMs. Phase E adds `rally`'s ROM to it, so the property is checked on
+`rally`'s own trace, not inferred.
 
 **ROM:** `PosObjectX` now begins with `align 16`, which costs up to 15 bytes, so its divide loop
 can never cross a page. A crossing rendered objects 3 pixels right per divide step. That is
@@ -358,23 +396,36 @@ them.
 - A two-line kernel has 152 cycles per iteration, but halves vertical resolution unless VDEL is
   used, and VDEL is unmodelled (finding 8).
 
-See open question 1. The `writes` deadline that matters is three hblank stores (`GRP0`, `GRP1`
-and `ENABL`) after `sta WSYNC`. By derivation that is about 21 cycles, against horizontal
-blank's 22.67, which is too tight to assert without the fixture.
+Decision 1 (2026-12-17) settles this by measurement. Phase B builds fixtures for (a) and (b),
+the measured numbers pick one, and the prior is (b). The `writes` deadline that matters is
+three hblank stores after `sta WSYNC`: `GRP0`, `GRP1` and `ENABL`. Each comes from a value
+precomputed a line ahead, as `lda zp` (3 cycles) and then `sta` (3). By derivation that is
+3 × 6 = **18 cycles**, against horizontal blank's 22.67 (68 colour clocks). Under five cycles of
+slack is too tight to assert without the fixture.
 
 ### Vertical blank (37 lines) and overscan (30 lines)
 
-All derived from fragment shapes. `E704`, `E705` and `E706` remain the gates, and `p1 check`
-prints the real figures once the lowering exists.
+All derived from fragment shapes. The gates are **lines**, not cycles.
+- `E705` holds vertical blank's positioning lines plus rule lines to at most 36 of 37, in
+  `checkBudget`. It holds overscan's rule lines below 30, in `build.ts`.
+- `E706` holds every rule fragment, its own `sta WSYNC` included, to 76 cycles.
+
+`E704`, the vertical-blank cycle gate, was retired on 2026-12-14 (SPEC §13), because no scene
+could reach it. `checkBudget` still reports vertical blank's `spent`, `available` and `free`
+cycles, but nothing gates them. That deletion rests on a premise: the only vertical-blank code
+without a WSYNC of its own is the glyph-pointer block, at 48 cycles for two scores. Every new
+fragment in this plan therefore ends on its own `sta WSYNC`, so that `E706` and `E705`'s line
+count cover it. This applies to the sign-branch move, the negation and assignment, and the edge
+compare with its debounce. `p1 check` prints the real figures once the lowering exists.
 
 | Work | Lines (derived) |
 |---|---|
-| HUD glyph positioning, n = 2 | 5 (`positionLines` = 3n − 1, after the fix; the old shape was 4) |
-| Ball positioned in vertical blank, if adopted | +3 |
+| HUD glyph positioning, n = 2 | 5 (`positionLines` = 3n − 1; the old shape was 4) |
+| Ball positioned in vertical blank (decision 3) | +3 (`positionLines(3)` = 8 against 5) |
 | Two vertical paddle moves, 2 fragments each | 4 |
 | Ball `moves by velocity`, one fragment per axis | 2 |
 | Three edge rules, each compare + debounce + actions ≤ 76 cycles | 3 |
-| Digit pointers | existing cost, charged by `checkBudget` |
+| Digit pointers | 48 cycles with no WSYNC of their own, inside the line count above. `checkBudget` reports them in `spent` and does not gate them; `budget.test.ts` pins the 48 |
 | **Vertical blank total** | **≈ 17 of 37** |
 | Overscan: two `hits` rules + `CXCLR` | ≈ 2 of 30 |
 
@@ -398,29 +449,53 @@ the build's own numbers.
 All of this follows `docs/testing.md`. Each new detector gets a known-positive, and every
 comparison against extracted data first asserts that the extraction found something.
 
-1. **Kernel-shape fixture first.** `tests/fixtures/kernels/paddles-and-ball.asm` gets a
-   QUESTION and a PREDICTION written before the run. It is one mechanism: the per-line cost and
-   the hblank write placement of two paddles plus a ball at independent heights. Its assertions
-   go in `kernel-fixtures.test.ts`, and its numbers go in `kernel-measurements.md` with any
-   contradiction recorded beside the prediction. If open question 1 compares two kernel shapes,
-   that is two fixtures, not one.
-2. **The ball-in-vertical-blank fixture,** if open question 3 adopts it. The ball is positioned
-   in vertical blank, then P0 and P1 at a visible boundary, and the verdict is a whole-screen
-   colour, the `collide-ball.asm` pattern. This proves the transition's HMOVE does not move the
-   ball. A control ROM without the leading `HMCLR` is the known-positive.
-3. **Parser and checker:** one test per form and one per new diagnostic code. `p1 fmt` must
+1. **Two kernel-shape fixtures first,** one per shape decision 1 compares:
+   - `tests/fixtures/kernels/paddles-and-ball-1line.asm` for shape (a), solid paddles in a
+     one-line kernel;
+   - `tests/fixtures/kernels/paddles-and-ball-2line.asm` for shape (b), a two-line kernel.
+
+   Each gets its own QUESTION and PREDICTION, written before the run. Each measures one
+   mechanism: the per-line cost and the hblank write placement of two paddles plus a ball at
+   independent heights. Their assertions go in `kernel-fixtures.test.ts`. Their numbers go in
+   `kernel-measurements.md`, with any contradiction recorded beside the prediction, and with the
+   comparison that picks the shape.
+
+   Both copy `positioningRoutine()` from `packages/runtime/src/emit.ts` **verbatim**, including
+   the leading `align 16` and `sta HMCLR`. A copy that is close but not exact measures a
+   different sequence: `ball-and-paddles.asm`'s routine lacks both.
+2. **The ball-in-vertical-blank fixture** (decision 3). The ball is positioned in vertical
+   blank, then P0 and P1 at a visible boundary. The verdict is a whole-screen colour, the
+   `collide-ball.asm` pattern. This proves the transition's HMOVE does not move the ball. The
+   fixture uses `positioningRoutine()` verbatim too. Its known-positive is a control ROM with the
+   routine's leading `HMCLR` removed. That control is the **one** deliberate, labelled deviation
+   from the verbatim routine in phase B.
+3. **The hand-written field kernel** (decision 2, provenance (b)), phase B2. The measurements
+   pick a shape, and that shape's fixture grows into `examples/rally/reference/field.asm`, on
+   the precedent of `examples/tank-arena/reference/`. It draws `rally`'s visible region with
+   the paddles and ball at RAM-held positions, and it uses the same routine and band geometry
+   the compiler will emit. It is written and checked before phase C's emitter, the order Part 1
+   of the 2026-12-14 log used: reference kernel first, golden second, compiler third. The
+   compiler's field band is then compared against it, write for write on the trace, at fixed
+   positions that cover the ball at each paddle's height and clear of both. This is the
+   field-kernel comparison step 9 and phase F wait on.
+
+   The comparison must be able to fail. Its known-positive is a reference with one `ENABL`
+   write moved a line, and the comparison must catch it.
+4. **Parser and checker:** one test per form and one per new diagnostic code. `p1 fmt` must
    round-trip every new form byte for byte; `format.test.ts` already covers the example and
    should gain `rally.p1`.
-4. **Lowering:** `rules.test.ts` pins the worst-case cycles of each new fragment as an
+5. **Lowering:** `rules.test.ts` pins the worst-case cycles of each new fragment as an
    assertion, not a comment, which is the 2026-09-07 lesson. Each new fragment should be
    mutation-tested by deleting the line that makes it correct, e.g. the sign branch or the
    debounce store. A `touches` compare must fire at the clamp's **resting** value on every
    side. A lower bound rests at C − 1, so a compare against C never fires there. Each side
    needs a test that starts the ball on the bound, moving outward. In particular, x = `xMin`
-   with vx = −1 must score for p1, not p0.
-5. **Catalog:** `entries.test.ts` holds the new entry to the fixture's measured numbers.
+   with vx = −1 must score for p1, not p0. A `hits` rule whose only action is
+   `puck.vx = -puck.vx` must emit that negation. Today `build.ts` would drop it without an error,
+   so this is the test the silent drop would fail.
+6. **Catalog:** `entries.test.ts` holds the new entry to the fixture's measured numbers.
    `timing-agreement.test.ts` holds `ENABL` to the emulator's table.
-6. **Behaviour from the trace** (`rally-behaviour.test.ts`, modelled on
+7. **Behaviour from the trace** (`rally-behaviour.test.ts`, modelled on
    `tank-arena-behaviour.test.ts`). It reads positions from the TIA-write trace, not from RAM,
    and covers:
    - the ball reverses at the top edge;
@@ -428,12 +503,18 @@ comparison against extracted data first asserts that the extraction found someth
    - a miss scores for the other side and resets x;
    - a paddle clamps at both bounds;
    - a *moves at all* test beside every *stops* test.
-7. **Comparator deadlines for `GRP` and `ENABL`.** `golden.ts` enforces deadlines only for
-   PF0–PF2. A `GRP0` write at pixel 150 compares equal to the same write in blank, and `ENABL`
-   has no deadline at all. Object positions have been tracked since 5c, so these deadlines are
-   computable. The ball moves every frame, which makes this the game where a late `ENABL` would
-   tear. A sabotaged-write ROM is the known-positive (the `golden-late.asm` pattern).
-8. **The golden,** recorded only after the [gate](#sequencing).
+8. **Comparator deadlines for `GRP` and `ENABL`.** By default `golden.ts` enforces deadlines
+   only for PF0–PF2 (`FIRST_READ_PIXEL` in `trace.ts`). Its opt-in `includePlayers` option adds
+   GRP0 and GRP1 against a conservative pixel-0 bound
+   (`CONSERVATIVE_PLAYER_READ_PIXEL`). That bound is not position-aware, and `ENABL` has no
+   deadline in either mode. Object positions have been tracked since 5c, so a position-aware
+   deadline for `GRP0`/`GRP1` and a new one for `ENABL` are computable. The ball moves every
+   frame, which makes this the game where a late `ENABL` would tear. A sabotaged-write ROM is
+   the known-positive (the `golden-late.asm` pattern).
+9. **The golden,** recorded only after the compiler's field band matches the hand-written
+   field kernel (step 3). Provenance (b) puts the reference there: the golden records the
+   compiler's whole ROM after the Stella review and the behaviour tests, and the field kernel,
+   the new and risky part, is held to the hand-written one first.
    - `tests/goldens/rally.trace` and `rally.input.json`, with `.gitignore` negations checked
      using `git add --dry-run`.
    - The input script must drive every rule: both paddles to both bounds; a top and a bottom
@@ -441,53 +522,66 @@ comparison against extracted data first asserts that the extraction found someth
    - At speed 1 a crossing takes about 124 frames, and `tank-arena.trace` is about 1.4 KB per
      frame. Choose the ball's starting position so all events fit in about 250 frames (about
      350 KB), rather than recording a 600-frame rally.
-9. **Stella,** for a human look and a second implementation. The paddles should land at x + 3,
-   the ball at x + 2, and there should be no comb artefact inside the field. Capture with
-   `scripts/stella-shot.ps1`.
+10. **Stella,** for a human look and a second implementation. The paddles should land at
+    x + 3, the ball at x + 2, and there should be no comb artefact inside the field. Capture
+    with `scripts/stella-shot.ps1`.
 
 ## Sequencing
 
 One branch per plan. Each phase below becomes its own implementation plan under
 `docs/superpowers/plans/`.
 
-| # | Phase | Depends on | Can start before the fix lands? |
+| # | Phase | Depends on | Constraint |
 |---|---|---|---|
-| A | Parser, AST, `p1 fmt`, checker and IR for the four forms, and the new diagnostics | — | **yes** |
-| B | Measurement: `paddles-and-ball.asm`, the n = 3 boundary in the new 3n shape, and the ball-in-vertical-blank fixture if adopted. Results go in `kernel-measurements.md` | open questions 1 and 3 | **yes**, with each fixture using the fixed sequence itself: a `WSYNC` between calls and an aligned `PosObjectX` |
-| C | Runtime: the new catalog entry and field `applies`, its emitter and `EMITTERS` row, the borderless decomposition, ball binding, ball bounds, and the `CTRLPF`/`COLUPF` init | B | **yes** |
-| D | Lowering: velocity move, negation and assignment, edge events, vertical-only move; extend `checkBudget` | A, C | **yes** |
-| E | `examples/rally/`, behaviour tests, comparator deadlines for GRP and ENABL, Stella review | D | **yes**, but no golden |
-| **F** | **Golden.** Rebase on `main`, rebuild, check the HUD glyph landing and the visible transition in Stella, then record `rally.trace` | **branch `wsync-between-positioning` merged on `main`**, and E | **no** |
+| A | Parser, AST, `p1 fmt`, checker and IR for the four forms, and the new diagnostics | — | — |
+| B | Measurement: the two kernel-shape fixtures, (a) `paddles-and-ball-1line.asm` and (b) `paddles-and-ball-2line.asm`, and the ball-in-vertical-blank fixture. Results, and the shape they pick, go in `kernel-measurements.md` | — (decisions 1 and 3) | every fixture copies `positioningRoutine()` verbatim, `align 16` and leading `sta HMCLR` included; the one exception is test step 2's labelled control |
+| B2 | Reference: the chosen fixture grows into the hand-written field kernel, `examples/rally/reference/field.asm` (test step 3) | B | written before C's emitter, so the emitter is built to match it |
+| C | Runtime: the new catalog entry and field `applies`, its emitter and `EMITTERS` row, the borderless decomposition, ball binding, ball bounds with `xMin` floored at 0, and the `CTRLPF`/`COLUPF` init | B, B2 | the emitter's field band is compared against B2's reference kernel (test step 3); the borderless decomposition fixes the 518-line frame below |
+| D | Lowering: velocity move, negation and assignment, edge events, vertical-only move. `build.ts`'s per-action lowering made exhaustive | A, C | every new vertical-blank fragment ends on its own `sta WSYNC`, so `E705` and `E706` cover it. There is no cycle gate to extend: `E704` is retired |
+| E | `examples/rally/`, behaviour tests, comparator deadlines for GRP and ENABL, `rally` added to `positioning-gap.test.ts`, Stella review | D | no golden yet |
+| **F** | **Golden.** Rebuild on current `main`, confirm the compiler's field band matches B2's hand-written field kernel, check the HUD glyph landing and the visible transition in Stella, then record `rally.trace` | E, and the field-kernel comparison passing | the positioning gate is met (PR 14, 2026-12-17) |
 | G | SPEC updates: `int8` realised (§4.2), §4.3 rule order, §9 table, §13 codes; session log; `next-session.md` | F | — |
 
-**Why F waits.** A second positioning call currently displaces the first object by 22 pixels
-when its authored `x mod 15` is 0, and by 23 when it is 1. `rally`'s HUD places `score p0` at
-60, and 60 mod 15 = 0. A golden recorded now would hold the compiler to a glyph 22 pixels out of
-place. The fix also changes `positionLines` from 2n to 3n − 1 and `repositionLines` from
-2n + 1 to 3n, so every line number below vertical blank moves. The `align 16` also moves
-`PosObjectX` in the ROM. A golden recorded before the fix is wrong in all three ways at once.
-The gate is **that branch's PR merged**, not any fix for the displacement in general.
+**Phase C must fix a borderless band, not just add one.** `decompose()` in
+`packages/compiler/src/layout.ts` classifies any band without a playfield as a glyph band, and
+that includes a band that draws actors. Its glyph row takes `lines: band.height ?? 0`. With no
+height that is 0, and `emit.ts`'s glyph loop (`ldy #0` … `cpy #${height}`) then compares
+against `cpy #0`, which wraps and runs 256 rows. Review found that a static build of such a
+scene silently produces a **518-line frame**, while the ruled build throws an internal error.
+That is the reviewers' finding, read against the code path above but not reproduced for this
+plan. `rally`'s borderless field is exactly this case. Phase C's borderless `loop`
+decomposition must route a band that draws actors to the field kernel. A test must build that
+scene, assert the frame is **262 lines**, and be watched red on today's `decompose()`.
 
-**What A–E must not assume:** which `repositionLines` and `positionLines` values are on
-whatever `main` they branched from. Tests in C and D should compute from those two functions and
-not from literals, so they hold on both sides of the merge.
+**Historical note, 2026-12-14 to 2026-12-17: why F waited.** When this plan was written, a
+second positioning call displaced the first object by 22 pixels when its authored `x mod 15`
+was 0, and by 23 when it was 1. `rally`'s HUD places `score p0` at 60, and 60 mod 15 = 0, so a
+golden recorded then would have held the compiler to a glyph 22 pixels out of place. The fix
+also changed `positionLines` from 2n to 3n − 1 and `repositionLines` from 2n + 1 to 3n, which
+moved every line number below vertical blank. Its `align 16` also moved `PosObjectX` in the
+ROM. A golden recorded before the fix would have been wrong in all three ways at once. The gate
+was therefore that branch's PR merged, not any fix for the displacement in general. In the
+meantime, phases A–E were not to assume which positioning values their `main` carried, and
+were to compute from the two functions rather than from literals. PR 14 merged on 2026-12-17,
+and both points are now history. Computing from `positionLines` and `repositionLines` rather
+than from literals remains good practice.
 
-## Open questions for the user
+## Questions put to the user, and the decisions
 
 **Decided 2026-12-17. The user adopted every recommendation:**
 
 | # | Question | Decision |
 |---|---|---|
 | 1 | Field kernel shape | Build fixtures for (a) and (b) in phase B and let the measured numbers decide; the prior is (b) |
-| 2 | Golden provenance | (b): the phase-B fixture grows into a hand-written field kernel; the game golden is recorded from the compiler after Stella review and the behaviour tests |
+| 2 | Golden provenance | (b): the chosen phase-B fixture grows into a hand-written field kernel (phase B2, test step 3), and the compiler's field band is compared against it; the game golden is recorded from the compiler after that comparison, the Stella review and the behaviour tests |
 | 3 | Ball positioned in vertical blank | Yes |
 | 4 | `when ... touches` | Once per contact, like `hits` |
 | 5 | Coordinate semantics | Do not block `rally` on it; fix after F and before the language reference |
 | 6 | Name | `rally` |
 
-The questions are kept below as asked, because the alternatives are the record of what was weighed.
-
-Each question has a recommendation, but the decision belongs to the user.
+The questions are kept below as they were asked on 2026-12-14, recommendations included,
+because the alternatives are the record of what was weighed. The table above is what was
+decided.
 
 1. **Field kernel shape.**
    - **(a)** A one-line kernel with solid paddles: no table lookup, single-line resolution, and
@@ -537,4 +631,7 @@ Each question has a recommendation, but the decision belongs to the user.
 - `horizontally` lands together with `vertically`.
 - Velocity components are limited to ±1, mirroring `E701`.
 - The diagnostic codes are not numbered here. Each takes the next free code in its SPEC §13
-  range when implemented. The ranges in use end at `E219`, `E302`, `E507`, `E613` and `E706`.
+  range when implemented. The highest codes in use are `E004`, `E135`, `E219`, `E302`, `E507`,
+  `E613` and `E706`. The new forms will need parser (`E1xx`) codes as well as checker codes.
+  `E2xx` also holds `E230`, which SPEC §13 defines for band feasibility, so the next free
+  checker codes are `E220`–`E229`. `E704` is retired and is not to be reused.
