@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-598 tests across 47 files, regenerated from the suite on 2026-12-17. It had said 116 across
+601 tests across 48 files, regenerated from the suite on 2026-12-17. It had said 116 across
 14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.
@@ -60,6 +60,7 @@ layer they need.
 | `tank-arena-behaviour.test.ts` | 3 | Movement clamping and the measured bound asymmetry |
 | `static-build.test.ts` | 9 | A compiler-emitted ROM against the hand-written reference: 4096 bytes, 262 lines 3/37/192/30, and golden frame 0's visible region record for record |
 | `rules-behaviour.test.ts` | 14 | The compiled tank-arena obeys its own rules: clamps, one joystick per tank, debounced scoring, all ninety golden frames, and 262-line frames under rules longer than a scanline |
+| `tank-arena-rows.test.ts` | 3 | tank-arena's vertical bounds held to what the tank kernel draws: both clamps read from the compiled source, a whole tank mid-field, whole at yMin and yMax and a row short one step past either |
 | `scene-shapes.test.ts` | 7 | Scenes one edit away from the example, compiled and run: actors in the first band, and one of them drawn where its rule moved it; fewer scores than objects, a named movement bound, actors drawn from different sprites |
 | `later-band-scores.test.ts` | 7 | A score band after the first: it builds, positions its scores at their declared x and draws its own digits; three and four scores hold 262 lines, static and with rules; the glyph-pointer line it costs is charged under `E705`, in a scene that binds only P0 so the flip stays constructible |
 

@@ -169,9 +169,8 @@ wants more detail than the prompt carries.
 >   or after the band. Its header lists what it does NOT cover. Read that list before trusting a
 >   green result.
 >
-> **Two things wait on the user:**
-> - **tank-arena's tank clips its top row at its own top bound.** The fix is known; it keeps the
->   90 golden frames green but changes tank-arena's clamp constant and ROM.
+> **One thing waits on the user** (tank-arena's top-row clip, the other, is fixed: yMax is 157,
+> held by `tank-arena-rows.test.ts`):
 > - **`touches field right` fires about 7 pixels short of the screen edge**, because every x is
 >   capped at 149. That is a consequence of the cap rather than a bug, but the game will show it.
 >

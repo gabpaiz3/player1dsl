@@ -841,18 +841,16 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     // x + 2 and a player at x + 3, both measured against Stella.
     const walled = scene.playfields.some((p) => p.band === actor.band);
     const ball = objectFor(ir.bindings, actorName) === 'ball';
-    // A field kernel that primes one line ahead renders the entry row's
-    // zeros on its first loop line, so the first line it can draw an object on
-    // is the one after. Read from the trace for the ball kernel: at the yMax
-    // this gives an object draws all its rows, and one line higher loses its
-    // top row (rally-field-emitted.test.ts).
+    // Both field kernels prime one line ahead, so their first loop line renders
+    // the entry row's zeros and the first line they can draw an object on is
+    // the one after. Read from the trace for each: at the yMax this gives, an
+    // object draws all its rows, and one step higher loses its top row
+    // (rally-field-emitted.test.ts for the ball kernel, tank-arena-rows.test.ts
+    // for the tank kernel).
     //
-    // The TANK kernel has the same property and is NOT corrected here: at its
-    // yMax (158 in tank-arena) a tank draws 7 rows of 8, measured 2026-12-17.
-    // Correcting it moves tank-arena's up-clamp constant and its ROM, and
-    // turns one rules-behaviour pin red, so it waits for a decision rather
-    // than riding in with rally.
-    const firstDrawn = row.template === BALL_FIELD ? row.firstLine + 1 : row.firstLine;
+    // The tank kernel was uncorrected until 2026-12-17: tank-arena's yMax was
+    // 158, where a tank drew 7 rows of 8. It is 157 now.
+    const firstDrawn = row.firstLine + 1;
     return movementBounds({
       wallPixels: walled ? PLAYFIELD_BIT_PIXELS : 0,
       positioningOffset: ball ? BALL_POSITIONING_OFFSET : POSITIONING_OFFSET,

@@ -93,10 +93,11 @@ describe('the compiled ROM obeys its own rules', () => {
   it('clamps both vertical bounds, with up increasing the counter', () => {
     const up = settled();
     hold(up, J0_UP, 90);
-    // 158 since 2026-12-14: the band transition grew a line, the open field
-    // starts one line later, and the highest counter a tank can reach falls by
-    // one with it. The bottom bound does not move.
-    expect(read(up, TANK0_Y)).toBe(158);
+    // 157 since 2026-12-17. It was 158 from 2026-12-14, when the band
+    // transition grew a line, but at 158 a tank drew 7 rows of 8: the field's
+    // first loop line renders the entry row's zeros. tank-arena-rows.test.ts
+    // holds the bound to what is drawn. The bottom bound does not move.
+    expect(read(up, TANK0_Y)).toBe(157);
 
     const down = settled();
     hold(down, J0_DOWN, 200);
