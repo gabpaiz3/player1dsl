@@ -839,10 +839,17 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     // x + 2 and a player at x + 3, both measured against Stella.
     const walled = scene.playfields.some((p) => p.band === actor.band);
     const ball = objectFor(ir.bindings, actorName) === 'ball';
-    // The ball kernel's first loop line renders the entry row's primed zeros,
-    // so the first line it can draw an object on is the one after. Read from
-    // the trace: an object at the yMax this gives draws all its rows, and one
-    // line higher loses its top row (rally-field-emitted.test.ts).
+    // A field kernel that primes one line ahead renders the entry row's
+    // zeros on its first loop line, so the first line it can draw an object on
+    // is the one after. Read from the trace for the ball kernel: at the yMax
+    // this gives an object draws all its rows, and one line higher loses its
+    // top row (rally-field-emitted.test.ts).
+    //
+    // The TANK kernel has the same property and is NOT corrected here: at its
+    // yMax (158 in tank-arena) a tank draws 7 rows of 8, measured 2026-12-17.
+    // Correcting it moves tank-arena's up-clamp constant and its ROM, and
+    // turns one rules-behaviour pin red, so it waits for a decision rather
+    // than riding in with rally.
     const firstDrawn = row.template === BALL_FIELD ? row.firstLine + 1 : row.firstLine;
     return movementBounds({
       wallPixels: walled ? PLAYFIELD_BIT_PIXELS : 0,
@@ -1009,6 +1016,18 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
 }
 
 /**
+ * Whether a loop from `start` whose branch is followed by `after` pays a
+ * page-crossing cycle on its taken branch. The 6502 charges by the page of the
+ * address AFTER the branch, so a loop whose last byte is $F0FF and whose
+ * branch target is on page $F0 still crosses: `after` is $F100. Comparing the
+ * last byte instead read that loop as safe, and it ran 75 cycles a line (PR
+ * 16's review).
+ */
+export function crossesPage(start: number, after: number): boolean {
+  return start >> 8 !== after >> 8;
+}
+
+/**
  * The placement the ball kernel's 74 cycles rest on, read back from the
  * assembled symbols.
  *
@@ -1032,7 +1051,7 @@ function checkBallKernelPlacement(
   ir.rowGroups.forEach((group, index) => {
     if (group.kind !== 'loop' || group.template !== BALL_FIELD) return;
     const { loop, end } = ballLoopLabels(`.r${index}`);
-    if (at(loop) >> 8 !== at(end) >> 8) {
+    if (crossesPage(at(loop), at(end))) {
       throw new Error(
         `the ball kernel's loop runs $${at(loop).toString(16)}-$${at(end).toString(16)}, ` +
           'across a page: its branch would cost a cycle the line does not have',

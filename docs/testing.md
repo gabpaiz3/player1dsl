@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-587 tests across 47 files, regenerated from the suite on 2026-12-17. It had said 116 across
+589 tests across 47 files, regenerated from the suite on 2026-12-17. It had said 116 across
 14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.
@@ -102,7 +102,7 @@ layer they need.
 | `layout.test.ts` | 12 | Binding objects to bands and decomposing a scene into row groups; a block bound to the ball, `E508` for a second block in one band, `E509` for a block that disagrees with the playfield or another block, and `E601` for a ball over a playfield |
 | `ledger.test.ts` | 9 | The line ledger: the derived field height, frame-line placement, the E503 gate measured against a balance point it asserts, and `formatLedger` |
 | `rules.test.ts` | 24 | Lowering moves, score additions and collision rules to assembly, `E708` for a move it does not lower, and no control found on Object.prototype |
-| `build.test.ts` | 10 | `build` refusing, with `E708`, each rule form it used to drop or mis-lower without a word; an `int8` initial value stored as its two's complement byte |
+| `build.test.ts` | 12 | `build` refusing, with `E708`, each rule form it used to drop or mis-lower without a word; an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary |
 | `budget.test.ts` | 7 | The vertical-blank cycle budget, and the 48-cycle premise that the deletion of E704 rests on |
 
 ### CLI — `packages/cli/test/`

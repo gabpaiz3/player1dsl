@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { P1Error, parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
-import { build, check } from '../src/index.ts';
+import { build, check, crossesPage } from '../src/index.ts';
 
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
 
@@ -81,5 +81,20 @@ describe('initial state', () => {
       .reverse()
       .find((line) => line.trim().startsWith('lda #'));
     expect(load?.trim()).toBe('lda #$FF');
+  });
+});
+
+/**
+ * The ball kernel's page check. `align 64` keeps the emitted loop from ever
+ * crossing, so no build reaches the refusal; these addresses do, at the exact
+ * boundary PR 16's review found the earlier check blind to.
+ */
+describe('the ball kernel loop page check', () => {
+  it('refuses a loop whose taken branch is followed by the next page', () => {
+    expect(crossesPage(0xf0c0, 0xf100)).toBe(true);
+  });
+
+  it('accepts a loop that ends, branch and all, on its own page', () => {
+    expect(crossesPage(0xf0c0, 0xf0ff)).toBe(false);
   });
 });
