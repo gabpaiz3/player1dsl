@@ -344,7 +344,7 @@ measured 7 at n = 3 is **not** the current cost and must not be quoted as one.
 | HUD (`bcd-score-band`) | 12 | authored; entry 0, **measured** |
 | Transition, ball placed in vertical blank (n = 2), **the decided layout** | **6** = 3n | `main`'s `repositionLines(2)`. `tank-arena`'s HUD-to-field boundary is the same n = 2 transition: it went from 5 to 6 lines with the fix, held by its reference kernel and golden |
 | Transition, ball placed at the boundary (n = 3), **not used** | 9 = 3n | the alternative decision 3 turned down. Never measured at n = 3 in the new shape (the old shape measured 7) |
-| Field entry line | 0 or 1 | **unmeasured** for the new entry. `two-sprite-static-field` measured 1 |
+| Field entry line | **1** | **measured** 2026-12-17 for both shape fixtures and pinned by `examples/rally/reference/field.asm`: the entry row primes zeros and draws nothing |
 | Field loop | remainder: 192 − 12 − 6 − 1 = **173** with a one-line entry, or 174 with none | solved by the ledger |
 
 Phase B does not re-measure the n = 3 boundary, because with ball placement in vertical blank
@@ -398,11 +398,15 @@ them.
 
 ### Per-line cycles in the field (76 per line)
 
-**Unmeasured, and this is the most important number in the plan.**
+**Measured 2026-12-17 (PR 16): 74 of 76 on every line in shape (a), the decided shape.** The
+bullets below are the derivation that preceded the measurement, and the second was wrong.
 
 - `two-sprite-static-field` leaves 5 cycles free, which is measured.
-- A one-line kernel with three independent heights fits only if the paddles drop the
-  `lda table,y` lookup, which means solid paddles.
+- ~~A one-line kernel with three independent heights fits only if the paddles drop the
+  `lda table,y` lookup, which means solid paddles.~~ It does not. A zero-padded, page-aligned
+  256-byte table makes the lookup the range test: 16 cycles for any art, and y top-referenced
+  as in tank-arena at no extra cost. See `docs/kernel-measurements.md`, "Rally's field kernel,
+  measured".
 - A two-line kernel has 152 cycles per iteration, but halves vertical resolution unless VDEL is
   used, and VDEL is unmodelled (finding 8).
 
@@ -467,8 +471,8 @@ All of this follows `docs/testing.md`. Each new detector gets a known-positive, 
 comparison against extracted data first asserts that the extraction found something.
 
 1. **Two kernel-shape fixtures first,** one per shape decision 1 compares:
-   - `tests/fixtures/kernels/paddles-and-ball-1line.asm` for shape (a), solid paddles in a
-     one-line kernel;
+   - `tests/fixtures/kernels/paddles-and-ball-1line.asm` for shape (a), a one-line kernel. As
+     built, its paddles are read from a page-aligned 256-byte table, so any art is allowed;
    - `tests/fixtures/kernels/paddles-and-ball-2line.asm` for shape (b), a two-line kernel.
 
    Each gets its own QUESTION and PREDICTION, written before the run. Each measures one
@@ -624,7 +628,9 @@ decided.
 1. **Field kernel shape.**
    - **(a)** A one-line kernel with solid paddles: no table lookup, single-line resolution, and
      the current y model. Its catch is an applicability condition tying the kernel to the
-     paddle art being solid.
+     paddle art being solid. *(As measured, (a) has no such catch. A page-aligned 256-byte
+     table draws any art at the same 16 cycles, and y is top-referenced. Its price is 256 bytes
+     of ROM per paddle image.)*
    - **(b)** A two-line kernel: arbitrary paddle art and plenty of cycles, at half the vertical
      resolution. The same entry would also give `tank-arena` its missiles, which need roughly
      24 cycles and are blocked on exactly this.

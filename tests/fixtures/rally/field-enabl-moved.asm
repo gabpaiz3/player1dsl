@@ -2,15 +2,16 @@
 ; KNOWN-POSITIVE for the rally field-band comparison. NOT a reference.
 ;
 ; examples/rally/reference/field.asm with ONE instruction changed: the ball's
-; `sec` is a `clc`. The subtraction then borrows one more, the ball is enabled
-; for X - ballY in 1..4 instead of 0..3, and every ENABL turn-on and turn-off
-; lands ONE LINE EARLIER. Nothing else moves: the frame is still 262 lines,
-; every write still lands in blank, the cycle count is unchanged.
+; `clc` is a `sec`. The subtraction then borrows one less, the ball is enabled
+; for X - ballY in -4..-1 instead of -3..0, and every ENABL turn-on and
+; turn-off lands ONE LINE LATER. Nothing else moves: the frame is still 262
+; lines, every write still lands in blank, the cycle count is unchanged.
 ;
 ; The field-band comparison must reject this ROM in every case that draws the
-; ball. A comparison that accepted it could not see a ball a line out of place,
-; which is the defect a moving ball makes most likely. A test asserts that this
-; one instruction is the only difference from the reference.
+; ball, and must name ENABL when it does. A comparison that accepted it could
+; not see a ball a line out of place, which is the defect a moving ball makes
+; most likely. A test asserts that this one instruction is the only difference
+; from the reference.
 ;
 ; ---- the reference's own header follows ----
 ;
@@ -28,9 +29,15 @@
 ; (a), chosen by decision 1 on the criteria phase B wrote before its runs and
 ; measured on 2026-12-17: 74 of 76 cycles on every field line, every GRP0,
 ; GRP1 and ENABL write inside horizontal blank, entry 1 line, boundary 6. See
-; docs/kernel-measurements.md, "Rally's field kernel, measured". The loop is
-; that fixture's, instruction for instruction; what changed is that every
-; position now lives in RAM, so a test sets a case by writing RAM.
+; docs/kernel-measurements.md, "Rally's field kernel, measured". Two things
+; changed from that fixture, and neither changed a cycle:
+;
+;   - every position, x and y, lives in RAM, so a test sets a case by writing
+;     RAM;
+;   - y is TOP-REFERENCED, tank-arena's model and the compiler's (decided
+;     2026-12-17, after review showed the reference row is a free constant
+;     offset). The table is re-laid top row first, and the ball's range test
+;     is `clc / sbc / cmp #256-BALL_H / lda #0 / adc #1`. Still 74 cycles.
 ;
 ; WHAT IS COMPARED, AND WHAT IS SCAFFOLDING.
 ;
@@ -56,23 +63,28 @@
 ;               the next line's blank, so it renders on counter c - 1. The line
 ;               with X = 173 renders the entry row's primed zeros, so counters
 ;               172 .. 1 are drawable.
-;   y           counts from the object's BOTTOM row. An object at y with height
-;               H renders on counters y - 1 .. y + H - 2. (Tank-arena counts from
-;               the top; matching that here would cost more than the 2 cycles
-;               this loop has free.)
-;   paddles     X - y indexes a ZERO-PADDED, PAGE-ALIGNED 256-byte table: art
-;               in the first H bytes, BOTTOM ROW FIRST, zeros after. Whatever
-;               the subtraction wraps to, the table answers, so there is no
-;               range test.
-;   ball        X - y < BALL_H by `cmp`, then `lda #0 / adc #$FF`: $FF inside
-;               (ENABL reads D1), $00 outside.
+;   y           is the counter at the object's TOP row, as in tank-arena: an
+;               object at y with height H is computed on counters y-H+1 .. y
+;               and renders on counters y - H .. y - 1.
+;   paddles     X - y indexes a ZERO-PADDED, PAGE-ALIGNED 256-byte table. The
+;               top row is at index 0 (X = y); the row k lines below it is at
+;               256 - k, so rows 1..15 sit at 255 down to 241, and 1..240 are
+;               zeros. Whatever the subtraction wraps to, the table answers,
+;               so there is no range test.
+;   ball        X - y - 1 is 256-BALL_H .. 255 inside the ball, so `cmp` sets
+;               C there; `lda #0 / adc #1` then gives $02 inside (ENABL D1)
+;               and $01 outside (D1 clear). The comparison is exact on these
+;               VALUES: an emitter writing $FF and $00 would draw the same
+;               picture and still fail it.
 ;   placement   the table is page-aligned and the field loop sits on one page.
 ;               Either crossing a page costs a cycle the loop does not have:
 ;               cycles.ts's page-blind worst case for this line is 77.
 ;
-; THE CASES the comparison drives, by writing paddle0Y, paddle1Y and ballY:
-; the ball at paddle 0's height, at paddle 1's, clear of both, and both
-; paddles at the field's edges. The defaults below are the first case.
+; THE CASES the comparison drives, by writing every x and y into RAM, are in
+; packages/emulator/test/support/field-band.ts: the ball at each paddle's
+; height, clear of both, the paddles clipped at the top and bottom of the
+; field, and the ball at the top and at the bottom. The defaults below are
+; the first case.
 ; ---------------------------------------------------------------------------
 
     processor 6502
@@ -91,9 +103,9 @@ HUD1_X       = 92           ; vertical blank as the compiler will
 P0_X         = 16
 P1_X         = 140
 BALL_X       = 80
-P0_Y         = 100
-P1_Y         = 40
-BALL_Y       = 105
+P0_Y         = 115          ; top row on counter 114, as tank-arena counts
+P1_Y         = 55
+BALL_Y       = 108
 
 ; --- RAM ---------------------------------------------------------------------
     seg.u variables
@@ -104,7 +116,7 @@ enbl        ds 1            ; $82 next line's ENABL
 paddle0X    ds 1            ; $83
 paddle1X    ds 1            ; $84
 ballX       ds 1            ; $85
-paddle0Y    ds 1            ; $86 counter at the paddle's bottom row, plus one
+paddle0Y    ds 1            ; $86 counter the paddle's top row is computed on
 paddle1Y    ds 1            ; $87
 ballY       ds 1            ; $88
 
@@ -237,12 +249,12 @@ Field
     lda PaddleGfx,y         ;  4
     sta gfx1                ;  3
 
-    txa                     ;  2  ball: C clear inside it, so 0 + $FF + 0
-    clc                     ;  2  THE ONE CHANGE: was sec
-    sbc ballY               ;  3
-    cmp #BALL_H             ;  2
+    txa                     ;  2  ball: X - y - 1 is 256-BALL_H..255 inside
+    sec                     ;  2  THE ONE CHANGE: was clc
+    sbc ballY               ;  3  (ENABL D1). Outside, C clear: $01, and
+    cmp #256-BALL_H         ;  2  D1 clear
     lda #0                  ;  2
-    adc #$FF                ;  2
+    adc #1                  ;  2
     sta enbl                ;  3
 
     dex                     ;  2
@@ -292,18 +304,21 @@ PosObjectX subroutine
     rts
 
 ; ---------------------------------------------------------------------------
-; The padded paddle table: PADDLE_H bytes of art, BOTTOM ROW FIRST, then zeros
-; to the end of the page. Page-aligned, so `lda PaddleGfx,y` costs 4 cycles
+; The padded paddle table, TOP ROW FIRST: the top row at index 0, rows 1-15
+; at 255 down to 241, zeros at 1-240.
+; Page-aligned, so `lda PaddleGfx,y` costs 4 cycles
 ; for every y, and the zeros are what make a range test unnecessary.
 ; 256 bytes per distinct paddle image is this shape's price.
 ; ---------------------------------------------------------------------------
     align 256
 PaddleGfx
-    .byte PADDLE_ART, PADDLE_ART, PADDLE_ART, PADDLE_ART
-    .byte PADDLE_ART, PADDLE_ART, PADDLE_ART, PADDLE_ART
-    .byte PADDLE_ART, PADDLE_ART, PADDLE_ART, PADDLE_ART
-    .byte PADDLE_ART, PADDLE_ART, PADDLE_ART, PADDLE_ART
-    ds 256 - PADDLE_H
+    .byte PADDLE_ART                    ; index 0: the top row
+    ds 256 - PADDLE_H                   ; 1-240: nothing drawn
+    .byte PADDLE_ART, PADDLE_ART, PADDLE_ART ; 241-243: rows 15, 14, 13
+    .byte PADDLE_ART, PADDLE_ART, PADDLE_ART ; 244-246: rows 12, 11, 10
+    .byte PADDLE_ART, PADDLE_ART, PADDLE_ART ; 247-249: rows 9, 8, 7
+    .byte PADDLE_ART, PADDLE_ART, PADDLE_ART ; 250-252: rows 6, 5, 4
+    .byte PADDLE_ART, PADDLE_ART, PADDLE_ART ; 253-255: rows 3, 2, 1
 PaddleGfxEnd
 
     org $FFFC
