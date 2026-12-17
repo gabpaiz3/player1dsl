@@ -5,11 +5,21 @@
 ; is what the compiler has emitted since 2026-12-14, does repositioning three
 ; objects at a visible band boundary cost 3n = 9 scanlines?
 ;
-; This is ball-and-paddles.asm with the fix applied and nothing else changed:
-; the same three objects, the same COLUBK band marks, the same bandGap
-; extraction. ball-and-paddles.asm is left exactly as it was, because its 7 is
-; the measured record of the OLD back-to-back shape (2n + 1). Read side by
-; side, the two fixtures are the contrast between the shapes.
+; This is ball-and-paddles.asm with the compiler's current sequence. FOUR
+; things changed, not one:
+;
+;   1. one `sta WSYNC` between consecutive calls, in both regions
+;   2. PosObjectX opens with `sta HMCLR`, as positioningRoutine() does
+;   3. PosObjectX is preceded by `align 16`, as positioningRoutine() is
+;   4. the line budget that follows from 1: the vblank loop is 29, not 31,
+;      BOUNDARY is 9, not 7, and BOTTOM_LINES is 159, not 161
+;
+; Everything else is the same: the three objects, the COLUBK band marks and
+; the bandGap extraction. Review (2026-12-17) ran ball-and-paddles.asm with
+; only 2 and 3 added and it still measured 7, re-measured here the same day,
+; so the two extra lines are
+; change 1 alone. ball-and-paddles.asm is left exactly as it was, because its
+; 7 is the measured record of the OLD back-to-back shape (2n + 1).
 ;
 ; PREDICTION, written before the run:
 ;

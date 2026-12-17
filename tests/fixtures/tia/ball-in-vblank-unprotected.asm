@@ -52,7 +52,7 @@
 ; wrapping to 153. Black at both. Without that ROM, red here would be equally
 ; what a fixture that cannot see the mechanism paints.
 ;
-; SWEEP: BL_X is patched by packages/emulator/test/tia-fixtures.test.ts.
+; SWEEP: BL_X is patched by packages/emulator/test/kernel-fixtures.test.ts.
 ; ---------------------------------------------------------------------------
 
     processor 6502

@@ -1,5 +1,5 @@
 import { assembleSource } from '@player1dsl/assembler';
-import { repositionLines } from '@player1dsl/runtime';
+import { positionLines, repositionLines } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import type { FrameResult } from '../src/index.ts';
 import { Machine } from '../src/index.ts';
@@ -364,8 +364,11 @@ describe('ball-and-paddles-separated: the n = 3 boundary in the shape the compil
   const frame = frameOf('ball-and-paddles-separated');
 
   it('runs a 262-line frame split 3/37/192/30', () => {
-    // The vblank loop is 37 - positionLines(3) = 29: three calls at two lines
-    // each and one line between each pair.
+    // The vblank loop is a literal 37 - positionLines(3) = 29: three calls at
+    // two lines each and one line between each pair. Asserted against the
+    // catalog, so a change to its cost turns this red rather than leaving the
+    // literal quietly wrong.
+    expect(positionLines(3)).toBe(8);
     expect(frame.scanlines).toBe(262);
     expect(frame.vsyncLines).toBe(3);
     expect(frame.vblankLines).toBe(37);
@@ -448,6 +451,8 @@ describe('ball-in-vblank: the boundary leaves a ball placed in vertical blank al
   it('spends repositionLines(2) = 6 lines on the paddles-only boundary', () => {
     const frame = frameOf('ball-in-vblank');
     expect(frame.scanlines).toBe(262);
+    expect(frame.vblankLines).toBe(37);
+    expect(positionLines(3)).toBe(8); // its vblank loop is the literal 37 - 8
     expect(boundaryBelowTopBand(frame, 'PF0')).toBe(6);
     expect(repositionLines(2)).toBe(6);
   });
@@ -469,15 +474,22 @@ describe('ball-in-vblank: the boundary leaves a ball placed in vertical blank al
  *
  * Stella 7.0c painted the same colour at all four sweep edges of each shape.
  */
+/**
+ * The field loop's length, from the catalog rather than a literal: 192 less the
+ * 12-line top band, the n = 2 transition and the one-line entry row. (b) draws
+ * in pairs, so it rounds down to even and spends the odd line after the exit.
+ */
+const FIELD_SPAN = 192 - 12 - repositionLines(2) - 1;
+
 const SHAPES = {
   'paddles-and-ball-1line': {
-    loopLines: 173,
+    loopLines: FIELD_SPAN,
     touches: [97, 115],
     paddleLines: [59, 74, 16],
     ballLines: [66, 69, 4],
   },
   'paddles-and-ball-2line': {
-    loopLines: 172,
+    loopLines: FIELD_SPAN - (FIELD_SPAN % 2),
     touches: [95, 113],
     paddleLines: [60, 75, 16],
     ballLines: [65, 68, 4],
@@ -494,6 +506,8 @@ for (const [name, shape] of Object.entries(SHAPES)) {
     const loopLines = [...Array(shape.loopLines).keys()].map((i) => firstLoopLine + i);
 
     it('runs a 262-line frame split 3/37/192/30', () => {
+      // Both fixtures carry FIELD_LINES and their vblank loop as literals.
+      expect([FIELD_SPAN, positionLines(3)]).toEqual([173, 8]);
       expect(frame.scanlines).toBe(262);
       expect(frame.vsyncLines).toBe(3);
       expect(frame.vblankLines).toBe(37);
@@ -523,7 +537,11 @@ for (const [name, shape] of Object.entries(SHAPES)) {
       const table = symbols.get('PaddleGfx');
       const tableEnd = symbols.get('PaddleGfxEnd');
       expect([field, fieldEnd, table, tableEnd]).not.toContain(undefined);
-      expect((field ?? 0) >> 8).toBe(((fieldEnd ?? 0) - 1) >> 8);
+      // A taken `bne` pays for a page crossing between its target and the address
+      // AFTER it, which is FieldEnd -- so FieldEnd itself must share Field's page.
+      // Comparing FieldEnd - 1, as this first did, passed with FieldEnd on $F100
+      // while every line cost 75 (found in review, 2026-12-17).
+      expect((field ?? 0) >> 8).toBe((fieldEnd ?? 0) >> 8);
       expect((table ?? 0) >> 8).toBe(((tableEnd ?? 0) - 1) >> 8);
     });
 

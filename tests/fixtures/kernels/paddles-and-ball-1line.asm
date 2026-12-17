@@ -54,7 +54,15 @@
 ; y .. y+H-1, so it renders on counters y-1 .. y+H-2: paddle 0 at 100 renders
 ; on 99..114, a ball at y on y-1..y+2. The table is indexed upward, so its
 ; first byte is the paddle's BOTTOM row (rally's paddle is uniform, so it
-; cannot show here; an emitter must store art bottom-up).
+; cannot show here).
+;
+; CORRECTED 2026-12-17: bottom-referenced y is how THIS fixture is written, not
+; something the shape forces. Re-laying the table top row first (index 0, then
+; 255 down to 241) and computing the ball as clc / sbc / cmp #256-H / lda #0 /
+; adc #1 gives top-referenced y, tank-arena's model, at the same 74 cycles.
+; Rally uses that: examples/rally/reference/field.asm. See
+; docs/kernel-measurements.md, "CORRECTED: (a) is not forced to a
+; bottom-referenced y".
 ;
 ; THE ANSWER, as a whole-screen colour for Stella: CXP0FB D6 (ball | P0) is
 ; read in overscan and the background painted red on contact. BALL_X is placed
