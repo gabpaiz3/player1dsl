@@ -35,7 +35,7 @@ export const ENTRIES: readonly TemplateEntry[] = [
   {
     id: 'two-sprite-static-field',
     summary: 'two players over a playfield that is static within the band',
-    applies: { kinds: ['loop'], objects: 2, copies: 'none' },
+    applies: { kinds: ['loop'], objects: 2, copies: 'none', ball: false, playfield: true },
     // Primes gfx0/gfx1 one line ahead, then writes GRP0/GRP1 in horizontal
     // blank at the top of each iteration. Reference ROM: priming happens on
     // frame line 65, first rendered line is 66.
@@ -49,7 +49,7 @@ export const ENTRIES: readonly TemplateEntry[] = [
   {
     id: 'solid-run',
     summary: 'a run of identical lines with the playfield set once',
-    applies: { kinds: ['run'], objects: 0, copies: 'none' },
+    applies: { kinds: ['run'], objects: 0, copies: 'none', ball: false, playfield: true },
     // PF0/PF1/PF2 are written before the loop and are valid from that same
     // line. Reference ROM: the bottom wall's writes and its first rendered
     // line are both frame line 224.
@@ -60,7 +60,7 @@ export const ENTRIES: readonly TemplateEntry[] = [
   {
     id: 'bcd-score-band',
     summary: 'one BCD digit per player, drawn from a template font',
-    applies: { kinds: ['glyphs'], objects: 2, copies: 'none' },
+    applies: { kinds: ['glyphs'], objects: 2, copies: 'none', ball: false, playfield: false },
     // Blank rows, glyph rows and trailing blank rows are all inside the band's
     // authored height; nothing is charged outside it. That is why entryLines is
     // 0 despite perLineData being true -- see the note on TemplateEntry.

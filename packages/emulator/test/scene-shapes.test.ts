@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { build, check } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
-import { Machine } from '../src/index.ts';
+import { Machine, SWCHA_IDLE } from '../src/index.ts';
 
 /**
  * Scenes ONE EDIT from `tank-arena.p1`.
@@ -59,6 +59,22 @@ describe('a scene whose first band holds the actors', () => {
    */
   it('positions each actor where the source puts it, with no HUD to borrow from', () => {
     expect(positionsOf(fieldOnly())).toEqual({ p0: 43, p1: 113 });
+  });
+
+  /**
+   * The same scene, held right. Vertical blank positioned these tanks from
+   * `#x`, the authored constant, so the byte moved and the sprite did not: a
+   * 262-line frame with a tank pinned to its starting column. Rally's phase C
+   * places an actor there from its RAM byte, because rally's ball is placed
+   * there every frame and moves every frame.
+   */
+  it('draws a first-band actor where its rule has moved it', () => {
+    const machine = new Machine(build(check(parse(fieldOnly(), SOURCE))).rom);
+    const right = SWCHA_IDLE & ~0x80; // joystick1 right, active low
+    for (let i = 0; i < 10; i += 1) machine.runFrame({ swcha: right });
+    machine.runFrame();
+    expect(machine.tia.objects.p0).toBeGreaterThan(43); // moved at all
+    expect(machine.tia.objects.p1).toBe(113); // and only the tank that was driven
   });
 });
 

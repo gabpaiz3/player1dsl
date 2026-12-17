@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { movementBounds, POSITIONING_OFFSET } from '../src/index.ts';
+import { BALL_POSITIONING_OFFSET, movementBounds, POSITIONING_OFFSET } from '../src/index.ts';
 
 // The arena as tank-arena declares it: a 4-pixel side wall from one playfield
 // block, a field rendering frame lines 66-223, and an 8x8 sprite.
 const ARENA = {
   wallPixels: 4,
+  positioningOffset: POSITIONING_OFFSET,
   spriteWidth: 8,
   spriteHeight: 8,
   fieldFirstLine: 66,
@@ -67,5 +68,33 @@ describe('movementBounds', () => {
   it('does not reproduce the reference kernel, whose margins are hand-chosen', () => {
     const b = movementBounds(ARENA);
     expect([b.xMin, b.xMax, b.yMin, b.yMax]).not.toEqual([8, 144, 12, 155]);
+  });
+
+  /**
+   * A field with no playfield, which rally's is. The unfloored xMin was
+   * 0 - 3 = -3, and the left clamp's constant, xMin + 1, reached the source as
+   * `cpx #$-2`, which the assembler cannot read.
+   */
+  it('floors xMin at 0 when there is no wall to clear', () => {
+    const open = movementBounds({ ...ARENA, wallPixels: 0 });
+    expect(open.xMin).toBe(0);
+    expect(open.xMax).toBe(160 - 8 - POSITIONING_OFFSET);
+  });
+
+  /**
+   * The ball renders at x + 2, not x + 3, so a 2-pixel ball in an open field
+   * may go to 156 (pixels 158-159), where a player's offset would stop it at
+   * 155 and leave the right edge unreachable.
+   */
+  it('bounds the ball by its own offset, x + 2, and its own width', () => {
+    expect(BALL_POSITIONING_OFFSET).toBe(2);
+    const ball = movementBounds({
+      ...ARENA,
+      wallPixels: 0,
+      spriteWidth: 2,
+      spriteHeight: 4,
+      positioningOffset: BALL_POSITIONING_OFFSET,
+    });
+    expect([ball.xMin, ball.xMax]).toEqual([0, 156]);
   });
 });

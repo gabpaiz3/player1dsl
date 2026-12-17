@@ -194,6 +194,20 @@ scene play:
 > `3n - 1` for the same reason, without the comb line. `positionLines` and
 > `repositionLines` in `packages/runtime/src/catalog.ts` are the authority, not this
 > paragraph.
+>
+> **Revised 2026-12-17 (rally, phase C): where an object is placed.** An object that no
+> earlier band draws is positioned in vertical blank, where the comb is free. A band's
+> boundary repositions only the objects an earlier band also draws. The first band is the
+> case where nothing is drawn earlier. Rally's ball is the case that made the rule general:
+> the HUD draws P0 and P1 and not the ball, so the field's boundary moves two objects, and
+> the ball is placed once, in vertical blank. Each positioning call opens with `HMCLR`, so a
+> later boundary's `HMOVE` cannot move an object placed earlier. That was measured for the
+> ball (`ball-in-vblank.asm` and its control). An actor placed in vertical blank is
+> positioned from its RAM byte, not its authored x, because a rule may move it.
+>
+> A band with actors is a field whether or not it has a playfield. Without one, it is an
+> entry row and a loop, with no wall runs. Before phase C, such a band was decomposed as a
+> glyph band.
 
 `playfield` supports `repeat`, `reflect`, and `asymmetric` modes. `reflect` is the only
 spelling: it is one hardware bit (`CTRLPF` D0), and an earlier draft used `mirror` and
@@ -595,7 +609,7 @@ with an existing one.
 | `E2xx` | checker | undefined name, type mismatch, `E219` movement bounded by (or `touches` the edges of) a band the actor does not live in, `E220` a block size the hardware cannot draw (width not 1, 2, 4 or 8; height not 1–192), `E221` negation of a state that is not `int8`, `E222` `moves by velocity` on an actor that declares none, `E230` band feasibility |
 | `E3xx` | RAM allocator | out of zero page, stack reservation exceeded |
 | `E4xx` | CLI | ambiguous project path |
-| `E5xx` | layout and ledger | `E501` too few movable objects, `E502` two remainder bands, `E503` frame does not sum to 192, `E504` no lines left for the remainder band, `E505` unaccounted exit lines, `E506` glyphs in one band disagree about their top line, `E507` more than one playfield in a scene, `E508` a block actor with no TIA object to draw it |
+| `E5xx` | layout and ledger | `E501` too few movable objects, `E502` two remainder bands, `E503` frame does not sum to 192, `E504` no lines left for the remainder band, `E505` unaccounted exit lines, `E506` glyphs in one band disagree about their top line, `E507` more than one playfield in a scene, `E508` a block with no TIA object to draw it: a second block in one band, `E509` a block that disagrees with the playfield or another block on state the ball shares and the scene writes once (`COLUPF` colour, `CTRLPF` width) |
 | `E6xx` | catalog and selector | `E601` no template applies, `E602` unmeasured copy strategy, `E610`–`E613` catalog validation |
 | `E7xx` | rule lowering and the cycle budget | `E701` unlowered movement speed, `E702` a control that is not a joystick, `E703` a collision pair the TIA has no latch for, `E705` rules exceed a region's scanlines, `E706` one rule runs longer than a scanline between WSYNCs, `E707` a velocity component that is not ±1, `E708` a rule form not lowered in its context. `E704` is **retired, not free**: see below |
 
@@ -614,8 +628,8 @@ branches on the sign and steps by one either way.
 grows. Rally's phase A added forms that parse and check before anything draws or lowers them.
 Without these codes, the layout would have bound a block to a player object, and the
 lowering would have dropped the rest without a word.
-`E508` refuses every block until the ball is bound (rally phase C), and after that a second
-block in one band, until missiles are emitted. `E708` refuses each rule form that a context
+`E508` refused every block until rally's phase C bound the first block in each band to the
+ball. It now refuses a second block in one band, until missiles are emitted. `E708` refuses each rule form that a context
 has no code for: the axis adverbs, a move by velocity, assignment and edge events until rally
 phase D, and, after phase D, a `move` inside a `when` rule or a score added in `every frame`,
 both of which were silently dropped before, and a `+=` on state that is not a one-digit

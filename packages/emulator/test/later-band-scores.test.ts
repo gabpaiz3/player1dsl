@@ -43,45 +43,53 @@ const fourScores = () =>
   ]);
 
 /**
- * ONE score in the first band and eight more in four later bands: nine in all.
+ * NINE scores, one per band, over a field with ONE tank, so the only object
+ * any band binds is P0.
  *
- * One first-band object makes vertical-blank positioning positionLines(1) = 2
- * rather than tank-arena's 5, which is what leaves room for a rule count where
- * positioning and rules fit and only the glyph lines do not.
+ * That makes vertical-blank positioning positionLines(1) = 2 rather than
+ * tank-arena's 5, which is what leaves room for a rule count where positioning
+ * and rules fit and only the glyph lines do not.
+ *
+ * CHANGED 2026-12-17, rally phase C. This was one first-band score and eight
+ * more in four later bands of two, over both tanks. Phase C places an object
+ * that no earlier band draws in vertical blank (design decision 3), so P1 --
+ * drawn first by the second band -- moved from that band's boundary into
+ * vertical blank, positioning became positionLines(2) = 5, and the flip this
+ * test pins stopped being constructible from whole rules (37 is not below 37).
+ * Binding only P0 restores the scene's point under the new rule.
  */
 function oneFirstBandScore(): string {
   const p1 = '    score p1 at (92, 2) digits 1 start 5 color hud\n';
+  const tank1 = '    actor tank1 uses tank at (110, 60) color blue controls joystick2\n';
+  const move1 = '  tank1 moves with joystick2 speed 1 within field\n';
   const text = base();
-  expect(text, 'the substitution found nothing').toContain(p1);
-  const bands = [
+  for (const line of [p1, tank1, move1]) {
+    expect(text, 'the substitution found nothing').toContain(line);
+  }
+  const later = (
     [
       ['p1', 20, 1],
       ['p2', 50, 2],
-    ],
-    [
       ['p3', 30, 3],
       ['p4', 70, 4],
-    ],
-    [
       ['p5', 40, 5],
       ['p6', 100, 6],
-    ],
-    [
       ['p7', 80, 7],
       ['p8', 110, 8],
-    ],
-  ] as const;
-  const later = bands
+    ] as const
+  )
     .map(
-      (scores, i) =>
+      ([n, x, start], i) =>
         `  band hud${i + 2} height 12:\n` +
-        scores
-          .map(([n, x, s]) => `    score ${n} at (${x}, 2) digits 1 start ${s} color hud\n`)
-          .join('') +
-        '\n',
+        `    score ${n} at (${x}, 2) digits 1 start ${start} color hud\n\n`,
     )
     .join('');
-  return text.replace(p1, '').replace('\nevery frame:', `\n${later}every frame:`);
+  return text
+    .replace(p1, '')
+    .replace(tank1, '')
+    .replace(move1, '')
+    .replace(/\nwhen tank0 hits tank1:[\s\S]*$/, '\n')
+    .replace('\nevery frame:', `\n${later}every frame:`);
 }
 
 /** `extra` more movement rules, each spending four vertical-blank lines. */

@@ -3,12 +3,14 @@ import {
   cycleCost,
   fragmentCosts,
   movementBounds,
+  POSITIONING_OFFSET,
 } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { lowerAdd, lowerCollision, lowerMove, type MoveRule } from '../src/index.ts';
 
 const ARENA = {
   wallPixels: 4,
+  positioningOffset: POSITIONING_OFFSET,
   spriteWidth: 8,
   spriteHeight: 8,
   fieldFirstLine: 66,

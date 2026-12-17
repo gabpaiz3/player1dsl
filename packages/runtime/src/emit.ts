@@ -22,8 +22,11 @@ export type Store = readonly [target: string, value: number];
 export interface ObjectDraw {
   readonly object: TiaObject;
   readonly color: number;
-  /** Label of the graphics table this object's rows are read from. */
-  readonly table: string;
+  /**
+   * Label of the graphics table this object's rows are read from. Absent for
+   * the ball, which has no graphics: it is on or off for `height` lines.
+   */
+  readonly table?: string;
   /** Rows in that table. */
   readonly height: number;
   /** Zero-page symbol holding the object's top line, in loop-counter terms. */
@@ -162,7 +165,10 @@ function emitGlyphs(ctx: EmitContext): RowGroupCode {
   // that `digitPointers` rebuilds each frame. It costs one cycle more per
   // object per line, which is why emit.test.ts asserts the GRP writes still
   // land inside horizontal blank rather than assuming the band still fits.
-  const rows = objects.flatMap((object, i) => [`    lda (${object.table}),y`, `    sta ${grp(i)}`]);
+  const rows = objects.flatMap((object, i) => {
+    if (!object.table) throw new Error(`glyph ${i} has no pointer to read its rows through`);
+    return [`    lda (${object.table}),y`, `    sta ${grp(i)}`];
+  });
 
   return {
     hoist: [],
@@ -241,8 +247,10 @@ function emitLoop(ctx: EmitContext): RowGroupCode {
 
   const perObject = content.objects.flatMap((object, i): string[] => {
     const { gfx, y, table, height } = object;
-    if (!gfx || !y) {
-      throw new Error(`object ${object.object} is drawn by a scanning loop but has no gfx or y`);
+    if (!gfx || !y || !table) {
+      throw new Error(
+        `object ${object.object} is drawn by a scanning loop but has no gfx, y or table`,
+      );
     }
     const blank = `${label}Blank${i}`;
     const store = `${label}Store${i}`;

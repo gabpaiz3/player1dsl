@@ -24,8 +24,15 @@
  */
 
 export interface BoundsInput {
-  /** Screen pixels the side wall occupies, from the playfield bits. */
+  /** Screen pixels the side wall occupies, from the playfield bits. 0 with no playfield. */
   readonly wallPixels: number;
+  /**
+   * Screen pixels between the object's authored x and where it renders:
+   * `POSITIONING_OFFSET` for a player, `BALL_POSITIONING_OFFSET` for the ball.
+   * Required rather than defaulted, because the default would be the player's
+   * and a ball clamped by it stops one pixel short of each edge.
+   */
+  readonly positioningOffset: number;
   readonly spriteWidth: number;
   readonly spriteHeight: number;
   /** Frame-absolute first and last line the field loop renders. */
@@ -68,8 +75,17 @@ export const PLAYFIELD_BIT_PIXELS = 4;
  */
 export const POSITIONING_OFFSET = 3;
 
+/**
+ * The same for the ball, which lands at x + 2. MEASURED against Stella on
+ * 2026-09-27 (`collide-ball.asm`): the ball strobes with the missile's delay,
+ * one colour clock earlier than a player's, so it renders one pixel left of
+ * where a player at the same x would. `objects.test.ts` holds this to the
+ * emulator's two strobe delays, so the two cannot drift apart.
+ */
+export const BALL_POSITIONING_OFFSET = 2;
+
 export function movementBounds(input: BoundsInput): MovementBounds {
-  const { wallPixels, spriteWidth, spriteHeight, counterOrigin } = input;
+  const { wallPixels, spriteWidth, spriteHeight, counterOrigin, positioningOffset } = input;
   const { fieldFirstLine, fieldLastLine } = input;
 
   // Horizontal: the sprite starts at x and ends at x + width - 1. Under REF the
@@ -78,8 +94,13 @@ export function movementBounds(input: BoundsInput): MovementBounds {
   // In AUTHORED coordinates, which are what a rule clamps. The sprite renders
   // POSITIONING_OFFSET pixels right of its authored x, so the authored bound is
   // the rendered bound shifted back by it.
-  const xMin = wallPixels - POSITIONING_OFFSET;
-  const xMax = 160 - wallPixels - spriteWidth - POSITIONING_OFFSET;
+  //
+  // xMin is FLOORED at 0. With no wall it would be -offset, and the clamp's
+  // constant `xMin + 1` reached the source as `cpx #$-2`, which does not
+  // assemble. The cost of the floor is the offset's pixels at the left edge,
+  // which an object cannot reach: authored x is a byte, and 0 is its least.
+  const xMin = Math.max(0, wallPixels - positioningOffset);
+  const xMax = 160 - wallPixels - spriteWidth - positioningOffset;
 
   // Vertical, in loop-counter terms, which run OPPOSITE to screen lines: a
   // larger y is higher up. The top row renders at counterOrigin - y, and the

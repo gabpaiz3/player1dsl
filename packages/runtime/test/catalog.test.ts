@@ -23,7 +23,7 @@ function wellFormed(overrides: Partial<TemplateEntry> = {}): TemplateEntry {
   return {
     id: 'test-entry',
     summary: 'a well-formed entry the malformed ones are derived from',
-    applies: { kinds: ['run'], objects: 0, copies: 'none' },
+    applies: { kinds: ['run'], objects: 0, copies: 'none', ball: false, playfield: true },
     cost: { entryLines: 0, exitLines: 0 },
     perLineData: false,
     writes: [{ register: 0x0d, timing: 'deadline' }],

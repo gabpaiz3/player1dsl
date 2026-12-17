@@ -6,7 +6,16 @@ import { ENTRIES, selectTemplate } from '../src/index.ts';
 const SPAN: Span = { file: 'select.test.ts', line: 7, column: 3 };
 
 function request(overrides: Partial<BandRequirement> = {}): BandRequirement {
-  return { band: 'field', kind: 'loop', objects: 2, copies: 'none', span: SPAN, ...overrides };
+  return {
+    band: 'field',
+    kind: 'loop',
+    objects: 2,
+    copies: 'none',
+    ball: false,
+    playfield: true,
+    span: SPAN,
+    ...overrides,
+  };
 }
 
 /** The id, or the diagnostic code, so a failure reads either way round. */
@@ -29,7 +38,9 @@ describe('selectTemplate', () => {
   });
 
   it('selects bcd-score-band for a glyph region', () => {
-    expect(selected(request({ band: 'hud', kind: 'glyphs' }))).toBe('bcd-score-band');
+    expect(selected(request({ band: 'hud', kind: 'glyphs', playfield: false }))).toBe(
+      'bcd-score-band',
+    );
   });
 
   // THE known-negative for the tie-break. bcd-score-band and
@@ -40,7 +51,9 @@ describe('selectTemplate', () => {
   it('does not let the cheaper score kernel win a region it cannot draw', () => {
     const result = selectTemplate(request());
     expect(result.ok && result.entry.applies.kinds).toContain('loop');
-    expect(selected(request({ kind: 'glyphs' }))).not.toBe('two-sprite-static-field');
+    expect(selected(request({ kind: 'glyphs', playfield: false }))).not.toBe(
+      'two-sprite-static-field',
+    );
   });
 
   // A selector whose result depends on array order changes its output when
@@ -52,7 +65,7 @@ describe('selectTemplate', () => {
     for (const req of [
       request(),
       request({ kind: 'run', objects: 0 }),
-      request({ kind: 'glyphs' }),
+      request({ kind: 'glyphs', playfield: false }),
     ]) {
       const forwards = selectTemplate(req);
       const backwards = selectTemplate(req, reversed);

@@ -16,6 +16,7 @@
 import { assembleSource } from '@player1dsl/assembler';
 import { type Diagnostic, P1Error } from '@player1dsl/parser';
 import {
+  BALL_POSITIONING_OFFSET,
   CPU_CYCLES_PER_SCANLINE,
   collisionLatch,
   cycleCost,
@@ -35,6 +36,7 @@ import {
   type ObjectBinding,
   type ObjectDraw,
   PLAYFIELD_BIT_PIXELS,
+  POSITIONING_OFFSET,
   positioningRoutine,
   positionLines,
   type RowGroupCode,
@@ -340,6 +342,24 @@ const CTRLPF_MODE: Readonly<Record<PlayfieldIr['mode'], number>> = {
   asymmetric: 0x00,
 };
 
+/**
+ * The ball's width as CTRLPF D4-D5: 1, 2, 4 or 8 pixels. The checker's E220
+ * admits only these four. A width this table lacks throws rather than reading
+ * as 0, which `|` would turn into a 1-pixel ball.
+ */
+const CTRLPF_BALL: ReadonlyMap<number, number> = new Map([
+  [1, 0x00],
+  [2, 0x10],
+  [4, 0x20],
+  [8, 0x30],
+]);
+
+function ballSizeBits(width: number): number {
+  const bits = CTRLPF_BALL.get(width);
+  if (bits === undefined) throw new Error(`the ball cannot be ${width} pixels wide`);
+  return bits;
+}
+
 /** A symbol the assembler will accept, built from an authored name. */
 function symbol(name: string): string {
   return name.replace(/[^A-Za-z0-9]/g, '');
@@ -497,35 +517,52 @@ function glyphObjects(
 }
 
 /**
- * The sprite an actor is drawn from.
- *
- * Throws for a block rather than guessing at one: `bindObjects` refuses every
- * block with E508 until the ball is bound, so a block reaching this is a layer
- * that stopped holding its line, not a scene to draw.
+ * The sprite an actor is drawn from. Only a sprite actor has one: a block is
+ * drawn by the ball, whose shape is its own `width` and `height`.
  */
-function spriteOf(actor: ActorIr, sprites: readonly SpriteIr[]): SpriteIr {
-  if (actor.shape.kind !== 'sprite') {
-    throw new Error(`actor "${actor.name}" is a block, which nothing here can draw yet`);
-  }
+function spriteOf(
+  actor: ActorIr & { readonly shape: { readonly kind: 'sprite' } },
+  sprites: readonly SpriteIr[],
+): SpriteIr {
   const name = actor.shape.sprite;
   const sprite = sprites.find((s) => s.name === name);
   if (!sprite) throw new Error(`actor "${actor.name}" uses sprite "${name}", which is gone`);
   return sprite;
 }
 
-/** The objects one field row group draws: one sprite per actor in the band. */
+/** An actor's drawn width and height, from its sprite or its block. */
+function shapeOf(
+  actor: ActorIr,
+  sprites: readonly SpriteIr[],
+): { readonly width: number; readonly height: number; readonly sprite: SpriteIr | null } {
+  if (actor.shape.kind === 'block') {
+    return { width: actor.shape.width, height: actor.shape.height, sprite: null };
+  }
+  const sprite = spriteOf({ ...actor, shape: actor.shape }, sprites);
+  return { width: sprite.width, height: sprite.height, sprite };
+}
+
+/**
+ * The objects one field row group draws: one per actor in the band.
+ *
+ * A sprite is read from a table; the ball has none, and draws `height` lines
+ * of its own width. Which table a sprite is read from is the KERNEL's choice:
+ * the tank kernel reads its rows from the sprite's own table, and the ball
+ * kernel from a padded, page-aligned copy (`paddedLabel`).
+ */
 function fieldObjects(
   actors: readonly ActorIr[],
   sprites: readonly SpriteIr[],
   bindings: readonly ObjectBinding[],
+  table: (sprite: SpriteIr) => string,
 ): ObjectDraw[] {
   return actors.map((actor, i) => {
-    const sprite = spriteOf(actor, sprites);
+    const { height, sprite } = shapeOf(actor, sprites);
     return {
       object: objectFor(bindings, actor.name),
       color: actor.color,
-      table: spriteLabel(sprite.name),
-      height: sprite.height,
+      ...(sprite ? { table: table(sprite) } : {}),
+      height,
       y: `${actor.name}_y`,
       gfx: gfxSymbol(i),
     };
@@ -599,6 +636,7 @@ function codeFor(
   const scores = scene.scores.filter((s) => s.band === group.band);
   const actors = scene.actors.filter((a) => a.band === group.band);
 
+  const walled = scene.playfields.some((p) => p.band === group.band);
   const content =
     group.kind === 'glyphs'
       ? {
@@ -609,8 +647,10 @@ function codeFor(
       : group.kind === 'run'
         ? { playfield: SOLID_ROW, objects: [] }
         : {
-            playfield: SIDE_ROW,
-            objects: fieldObjects(actors, sprites, bindings),
+            // A borderless field writes PF as 0 rather than drawing an arena's
+            // side walls in a band that has none.
+            playfield: walled ? SIDE_ROW : ([0, 0, 0] as const),
+            objects: fieldObjects(actors, sprites, bindings, (sprite) => spriteLabel(sprite.name)),
             scratch: SCRATCH,
           };
 
@@ -747,11 +787,12 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ...code.body,
   ]);
 
-  // The first band positions its objects in vertical blank, where the HMOVE
-  // comb falls on a line nothing draws. That is why `positionLines` is charged
-  // here and `repositionLines` -- one line more -- at the visible boundary.
-  const firstBand = scene.bands[0];
-  const firstBindings = ir.bindings.filter((b) => b.band === firstBand?.name);
+  // Vertical blank positions every object no earlier band draws -- the first
+  // band's, and any a later band introduces, such as rally's ball. The HMOVE
+  // comb falls there on a line nothing draws. That is why `positionLines` is
+  // charged here and `repositionLines` -- one line more -- at a visible
+  // boundary. Layout made the list; it is not re-derived here.
+  const vblankBindings = ir.vblank;
   const pointerBlocks = scene.scores.map((score) =>
     digitPointers(
       [{ variable: `${score.name}_score`, pointer: digitPointer(scene, score) }],
@@ -774,7 +815,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const boundsFor = (actorName: string): MovementBounds => {
     const actor = scene.actors.find((a) => a.name === actorName);
     if (!actor) throw new Error(`no actor named "${actorName}" to bound`);
-    const sprite = spriteOf(actor, game.sprites);
+    const shape = shapeOf(actor, game.sprites);
     const row = ledger.rows.find((r) => r.band === actor.band && r.kind === 'loop');
     if (!row) {
       throw new Error(
@@ -782,10 +823,15 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
           'knows which scanlines the actor may move between.',
       );
     }
+    // No playfield, no wall: the bound is the screen's edge. The ball lands at
+    // x + 2 and a player at x + 3, both measured against Stella.
+    const walled = scene.playfields.some((p) => p.band === actor.band);
+    const ball = objectFor(ir.bindings, actorName) === 'ball';
     return movementBounds({
-      wallPixels: PLAYFIELD_BIT_PIXELS,
-      spriteWidth: sprite.width,
-      spriteHeight: sprite.height,
+      wallPixels: walled ? PLAYFIELD_BIT_PIXELS : 0,
+      positioningOffset: ball ? BALL_POSITIONING_OFFSET : POSITIONING_OFFSET,
+      spriteWidth: shape.width,
+      spriteHeight: shape.height,
       fieldFirstLine: row.firstLine,
       fieldLastLine: row.lastLine,
       counterOrigin: row.lastLine + 2,
@@ -797,10 +843,15 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ? { blank: [], overscan: [] }
     : lowerRules(game, boundsFor, bindingFor);
 
+  // A score's x is a constant. An actor's is the RAM byte its rules move, so
+  // it is loaded from there: with `#x`, a ball placed here would be drawn at
+  // its starting x forever while its byte moved, with a 262-line frame.
   const setup = emitTransition({
-    moves: firstBindings.map((binding) => ({
+    moves: vblankBindings.map((binding) => ({
       object: binding.object,
-      x: `#${holderX(binding.holder, scene)}`,
+      x: binding.holder.startsWith('score ')
+        ? `#${holderX(binding.holder, scene)}`
+        : `${binding.holder}_x`,
     })),
     visible: false,
   });
@@ -827,10 +878,16 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ]);
   }
   const playfield = scene.playfields[0];
+  // The ball draws in the playfield's colour and its width sits beside the
+  // playfield's mode in CTRLPF, so both come from whichever the scene has.
+  // E509 has refused every scene in which a block and a playfield, or two
+  // blocks, disagree, so the first block speaks for all of them.
+  const block = scene.actors.find((a) => a.shape.kind === 'block');
+  const ballWidth = block?.shape.kind === 'block' ? block.shape.width : null;
   const init = emitInit(
     scene,
-    playfield?.color ?? 0,
-    playfield?.mode ?? 'reflect',
+    playfield?.color ?? block?.color ?? 0,
+    CTRLPF_MODE[playfield?.mode ?? 'reflect'] | (ballWidth === null ? 0 : ballSizeBits(ballWidth)),
     initialState(game),
   );
 
@@ -856,7 +913,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // ceil(cycles / 76) of them -- so `moveRules * 4` was right only while every
   // fragment happened to fit inside one line, and a collision rule with three
   // actions produced a 263-line frame the moment one did not.
-  const positioning = positionLines(firstBindings.length);
+  const positioning = positionLines(vblankBindings.length);
   const blankRuleLines = ruleLines(rules.blank, ram, 'vertical-blank');
   const overscanRuleLines = ruleLines(rules.overscan, ram, 'overscan');
 
@@ -931,17 +988,12 @@ export function buildStatic(game: GameIr): BuildResult {
 /** One-time TIA state and the scene's starting positions. */
 function emitInit(
   scene: SceneIr,
-  wallColor: number,
-  mode: PlayfieldIr['mode'],
+  colupf: number,
+  ctrlpf: number,
   positions: readonly Store[],
 ): string[] {
   return [
     '; --- one-time setup ---',
-    ...stores([
-      ['COLUBK', scene.background],
-      ['COLUPF', wallColor],
-      ['CTRLPF', CTRLPF_MODE[mode]],
-      ...positions,
-    ]),
+    ...stores([['COLUBK', scene.background], ['COLUPF', colupf], ['CTRLPF', ctrlpf], ...positions]),
   ];
 }
