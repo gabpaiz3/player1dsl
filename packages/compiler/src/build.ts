@@ -41,6 +41,8 @@ import {
   type Store,
   stores,
   type TiaObject,
+  vblankFirstLine,
+  vblankTail,
 } from '@player1dsl/runtime';
 import type { ActorIr, GameIr, PlayfieldIr, RuleAction, SceneIr, ScoreIr, SpriteIr } from './ir.ts';
 import { type LayoutIr, layout, type RowGroup } from './layout.ts';
@@ -149,46 +151,48 @@ function ruleLines(rules: readonly string[], ram: RamMap, region: string): numbe
  * without it `cycleCost` charges every unindexed symbol as absolute, and the
  * allocator is the only thing that knows which are not.
  *
- * `setupLines` here is POSITIONING'S alone. The rules' own lines are counted by
- * `ruleLines` and gated here; subtracting them from `available` too would
- * charge the same code twice -- which it did until 2026-09-08.
+ * `setupLines` here is POSITIONING'S alone. The rules' lines (`ruleLines`) and
+ * the glyph-pointer block's (`lineGlyphPointers`) are counted where that code
+ * is emitted and gated here; subtracting them from `available` too would charge
+ * the same code twice -- which it did, for rules, until 2026-09-08.
  *
  * NO CYCLE GATE, and that is proved rather than assumed. There was one, E704
  * ("rules exceed vertical blank's cycles"), and it was deleted on 2026-12-14
  * because nothing can reach it. With P positioning lines, L rule lines and
- * G cycles of glyph-pointer code (the only code here with no WSYNC of its own):
+ * K lines the glyph-pointer block was lined with:
  *
- *   - E705 below admits only P + L <= 36, so available = 76 * (37 - P)
- *     is at least 76 * (L + 1).
+ *   - E705 below admits only P + L + K <= 36, so available = 76 * (37 - P)
+ *     is at least 76 * (L + K + 1).
  *   - E706 caps every rule fragment, WSYNC included, at 76 cycles, and
  *     `ruleLines` asserts there is no trailing remainder, so the rules' cycles
  *     are at most 76 * L.
- *   - So spent > available needs G > 76. G is 24 cycles a score, and a scene
- *     that builds has at most two scores -- SPEC 7.1's "one or two", held by
- *     E501's two players a band and by a score in any later band not
- *     assembling at all -- so G <= 48.
+ *   - `lineGlyphPointers` reads back every line the glyph block touches and
+ *     holds each to 76 cycles. The block touches K + 1 lines -- its last one
+ *     shared with the code after it -- so its cycles are at most 76 * (K + 1).
+ *   - So spent <= 76 * (L + K + 1) <= available, whatever the score count.
  *
- * The day a third score builds, the hazard is NOT the region running out of
- * cycles. The glyph code shares one line with the first positioning call's
- * 13-cycle preamble and its WSYNC, and 3 * 24 + 13 + 3 = 88 is past 76: a
- * 263-line frame (derived, not measured -- no such scene builds yet) while a
- * region-wide sum would still report thousands of cycles free. That needs a
- * per-line gate on the glyph block, the way E706 gates rules.
- * docs/session-logs/2026-12-14.md has the arithmetic.
+ * The bound used to be "at most two scores a scene, so G <= 48". That rested
+ * on a score in any later band crashing the assembler, and a third score did
+ * not exhaust the region: it overran the ONE line the block shares with the
+ * first positioning call, a 263-line frame while a region-wide sum reported
+ * thousands of cycles free. The per-line reading is what closes that, and
+ * docs/session-logs/2026-12-14.md has the measurement.
  */
 function checkBudget(
   rules: readonly string[],
   setupLines: number,
   ram: RamMap,
   ruleScanlines: number,
+  glyphScanlines: number,
 ): CycleBudget {
-  if (setupLines + ruleScanlines >= NTSC_VBLANK_LINES) {
+  if (setupLines + ruleScanlines + glyphScanlines >= NTSC_VBLANK_LINES) {
+    const glyphs = glyphScanlines > 0 ? ` and the score glyph pointers' ${glyphScanlines}` : '';
     throw new P1Error([
       {
         code: 'E705',
         message:
           `the frame's rules need ${ruleScanlines} scanlines on top of positioning's ` +
-          `${setupLines}, and vertical blank is only ${NTSC_VBLANK_LINES}`,
+          `${setupLines}${glyphs}, and vertical blank is only ${NTSC_VBLANK_LINES}`,
         span: { file: '<budget>', offset: 0, length: 0, line: 1, column: 1 },
         hint:
           'each movement direction and each collision rule ends on a WSYNC and so spends ' +
@@ -200,6 +204,104 @@ function checkBudget(
   const available = VBLANK_CYCLE_BUDGET - setupLines * CPU_CYCLES_PER_SCANLINE;
   const spent = cycleCost(rules, { zeroPage: new Set(ram.slots.keys()) });
   return { available, spent, free: available - spent };
+}
+
+/** The WSYNC `lineGlyphPointers` inserts, named so a listing says why it is there. */
+const GLYPH_WSYNC =
+  '    sta WSYNC               ; glyph pointers: the next would overrun this line';
+
+/**
+ * The glyph-pointer block, with a WSYNC wherever the next piece would not fit.
+ *
+ * `digitPointers` has no WSYNC of its own, so it shares a scanline with the
+ * code before it (`before`: the VSYNC write, when no movement rule has ended
+ * a line first) and the code after it (`after`: up to and including the first
+ * WSYNC that follows). Two scores fit: 5 + 2 * 24 + 16 = 69 cycles with the
+ * positioning preamble. Three did not, and a third score became buildable the
+ * day a score in a later band stopped crashing the assembler --
+ * 5 + 3 * 24 + 16 = 93, a 263-line frame, MEASURED in the emulator for three
+ * and four scores, static and with rules. docs/session-logs/2026-12-14.md.
+ *
+ * A WSYNC goes in only where a line would overrun, so a scene that already fit
+ * emits exactly the text it did -- tank-arena's ROM and goldens do not move.
+ * Every WSYNC this adds is a line, returned so the caller can charge it.
+ *
+ * Gated by an INDEPENDENT reading. The packing decides from per-score costs;
+ * `fragmentCosts` then re-reads the whole text, `before` through `after`, and
+ * every fragment must fit a scanline. A packing that miscounted cannot pass
+ * that, and nor can a `before` or `after` that grew past what a line can hold.
+ */
+function lineGlyphPointers(
+  blocks: readonly (readonly string[])[],
+  before: readonly string[],
+  after: readonly string[],
+  zeroPage: ReadonlySet<string>,
+): { readonly code: string[]; readonly lines: number } {
+  const cost = (lines: readonly string[]) => cycleCost(lines, { zeroPage });
+  const wsync = cost([GLYPH_WSYNC]);
+  const code: string[] = [];
+  let used = cost(before);
+  let lines = 0;
+
+  const breakLine = () => {
+    code.push(GLYPH_WSYNC);
+    lines += 1;
+    used = 0;
+  };
+
+  for (const block of blocks) {
+    const cycles = cost(block);
+    // Room for the block AND a WSYNC after it, because the next block may
+    // need one and a line that only fits the block has nowhere to put it.
+    if (used > 0 && used + cycles + wsync > CPU_CYCLES_PER_SCANLINE) breakLine();
+    code.push(...block);
+    used += cycles;
+  }
+  if (code.length > 0 && used + cost(after) > CPU_CYCLES_PER_SCANLINE) breakLine();
+
+  const shared = fragmentCosts([...before, ...code, ...after], { zeroPage });
+  const over = shared.fragments.find((f) => f.cycles > CPU_CYCLES_PER_SCANLINE);
+  if (over || shared.remainder !== 0) {
+    throw new Error(
+      `the glyph-pointer block was lined into ${lines + 1} scanlines, but reading it back ` +
+        (over
+          ? `one of them runs ${over.cycles} cycles of ${CPU_CYCLES_PER_SCANLINE}`
+          : `${shared.remainder} cycles follow the last WSYNC`) +
+        '. Either a single score no longer fits a line, or the code around the block grew.',
+    );
+  }
+  return { code, lines };
+}
+
+/**
+ * What runs on the line the glyph-pointer block ends on: from the end of the
+ * block through the first WSYNC after it.
+ *
+ * READ from what the emitters produce rather than restated. With objects to
+ * position, that is the first positioning call's preamble and the routine up
+ * to its own first WSYNC -- the `jsr` does not show the routine's text, so it
+ * is spliced in. With nothing to position it is the frame's own tail, costed
+ * at its longest form (the counted loop's `ldx`); a shorter form only spends
+ * fewer cycles.
+ */
+function afterGlyphPointers(setup: readonly string[]): string[] {
+  const throughWsync = (lines: readonly string[]): string[] => {
+    const end = lines.findIndex((l) => (l.split(';')[0]?.trim() ?? '') === 'sta WSYNC');
+    return end < 0 ? [...lines] : lines.slice(0, end + 1);
+  };
+
+  const call = setup.findIndex((l) => (l.split(';')[0]?.trim() ?? '') === 'jsr PosObjectX');
+  if (call < 0) return throughWsync([...setup, ...vblankTail(NTSC_VBLANK_LINES)]);
+
+  // The routine opens with `align 16` (since 2026-12-14, to keep its divide
+  // loop off a page edge). Padding is never executed, so what runs after the
+  // `jsr` is everything after the LABEL -- found, not assumed to be line 0.
+  const routine = positioningRoutine();
+  const label = routine.findIndex((l) => /^PosObjectX\b/.test(l));
+  if (label < 0) {
+    throw new Error('the positioning routine no longer carries its PosObjectX label');
+  }
+  return throughWsync([...setup.slice(0, call + 1), ...routine.slice(label + 1)]);
 }
 
 /** No source span: the composer's own refusals are not about one token. */
@@ -365,15 +467,31 @@ function holderX(holder: string, scene: SceneIr): number {
   );
 }
 
+/**
+ * The zero-page glyph pointer one score's digit is drawn through.
+ *
+ * Numbered by the score's place in the SCENE, never in its band. `kernelScratch`
+ * allocates `digit0Ptr..digitN-1Ptr` scene-wide and `digitPointers` fills them
+ * in scene order, so a band-local index is right only for the first band: a
+ * second score band numbered its pointers from 0 again and drew the FIRST
+ * band's digits. Both sides name the pointer here so they cannot disagree.
+ */
+function digitPointer(scene: SceneIr, score: ScoreIr): string {
+  const index = scene.scores.indexOf(score);
+  if (index < 0) throw new Error(`score "${score.name}" is not one of this scene's scores`);
+  return `digit${index}Ptr`;
+}
+
 /** The objects one glyph row group draws: one digit per score in the band. */
 function glyphObjects(
+  scene: SceneIr,
   scores: readonly ScoreIr[],
   bindings: readonly ObjectBinding[],
 ): ObjectDraw[] {
-  return scores.map((score, i) => ({
+  return scores.map((score) => ({
     object: objectFor(bindings, `score ${score.name}`),
     color: score.color,
-    table: `digit${i}Ptr`,
+    table: digitPointer(scene, score),
     height: DIGIT_HEIGHT,
   }));
 }
@@ -457,9 +575,16 @@ function codeFor(
   const bindings = ir.bindings.filter((b) => b.band === group.band);
 
   if (group.kind === 'transition') {
+    // An actor's x is a RAM byte its movement rule writes; a score's is the
+    // constant its declaration gives, and no `<holder>_x` byte exists for it.
+    // Building every operand as `${holder}_x` emitted `lda score p2_x` for a
+    // score in any band after the first, which the assembler refused as an
+    // undefined symbol "score" -- an internal error where a ROM belonged.
     const moves = (group.moves ?? []).map((binding) => ({
       object: binding.object,
-      x: `${binding.holder}_x`,
+      x: binding.holder.startsWith('score ')
+        ? `#${holderX(binding.holder, scene)}`
+        : `${binding.holder}_x`,
     }));
     return { hoist: [], setup: [], body: emitTransition({ moves, visible: true }) };
   }
@@ -478,7 +603,7 @@ function codeFor(
     group.kind === 'glyphs'
       ? {
           playfield: [0, 0, 0] as const,
-          objects: glyphObjects(scores, bindings),
+          objects: glyphObjects(scene, scores, bindings),
           leading: leadingLines(scores),
         }
       : group.kind === 'run'
@@ -618,9 +743,11 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // here and `repositionLines` -- one line more -- at the visible boundary.
   const firstBand = scene.bands[0];
   const firstBindings = ir.bindings.filter((b) => b.band === firstBand?.name);
-  const glyphPointers = digitPointers(
-    scene.scores.map((score, i) => ({ variable: `${score.name}_score`, pointer: `digit${i}Ptr` })),
-    'DigitFont',
+  const pointerBlocks = scene.scores.map((score) =>
+    digitPointers(
+      [{ variable: `${score.name}_score`, pointer: digitPointer(scene, score) }],
+      'DigitFont',
+    ),
   );
 
   /**
@@ -723,12 +850,27 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const positioning = positionLines(firstBindings.length);
   const blankRuleLines = ruleLines(rules.blank, ram, 'vertical-blank');
   const overscanRuleLines = ruleLines(rules.overscan, ram, 'overscan');
-  const setupLines = positioning + blankRuleLines;
+
+  // A movement rule ends on a WSYNC, so with any of them the block starts on a
+  // fresh line; without them it shares the line the VSYNC write is on.
+  const glyphs = lineGlyphPointers(
+    pointerBlocks,
+    rules.blank.length > 0 ? [] : vblankFirstLine(),
+    afterGlyphPointers(setup),
+    new Set(ram.slots.keys()),
+  );
+  const setupLines = positioning + blankRuleLines + glyphs.lines;
 
   // Overscan's rules are NOT in this sum. They spend overscan's lines, and
   // charging their cycles against vertical blank reported a region's pressure
   // using another region's code.
-  const budget = checkBudget([...rules.blank, ...glyphPointers], positioning, ram, blankRuleLines);
+  const budget = checkBudget(
+    [...rules.blank, ...glyphs.code],
+    positioning,
+    ram,
+    blankRuleLines,
+    glyphs.lines,
+  );
 
   if (overscanRuleLines >= NTSC_OVERSCAN_LINES) {
     throw new P1Error([
@@ -748,7 +890,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const source = emitFrame({
     ram: ramEquates(ram),
     init,
-    setup: [...rules.blank, ...glyphPointers, ...setup],
+    setup: [...rules.blank, ...glyphs.code, ...setup],
     setupLines,
     overscan: rules.overscan,
     overscanLines: overscanRuleLines,

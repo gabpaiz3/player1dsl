@@ -53,8 +53,10 @@ wants more detail than the prompt carries.
 >    take one line. A cost that depends on the input can only be refused, not charged. The
 >    double-charge and the overscan-against-vertical-blank misattribution went with it.
 >    **E704 never fired, and was deleted 2026-12-14** as unreachable: E705 and E706 together
->    leave at least 76 cycles over, and only the glyph-pointer block (24 per score, two
->    scores at most) has no line of its own. SPEC §13 records the argument.
+>    leave at least 76 cycles over, and only the glyph-pointer block (24 per score) has no
+>    line of its own. Since a score can sit in a later band (2026-12-14, same day), the
+>    compiler lines that block with WSYNCs past two scores and charges the lines under E705.
+>    SPEC §13 records the argument.
 > 2. ~~**Delete the silent fallbacks in `build.ts`.**~~ DONE 2026-09-12. Three of the four
 >    broken scenes were one mistake: **pairing by array index** where a band binds scores
 >    before actors, so an index meant "the nth holder" and was used as "the nth actor".
