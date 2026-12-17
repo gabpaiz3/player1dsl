@@ -610,7 +610,7 @@ than from literals remains good practice.
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Field kernel shape | Build fixtures for (a) and (b) in phase B and let the measured numbers decide; the prior is (b) |
+| 1 | Field kernel shape | Build fixtures for (a) and (b) in phase B and let the measured numbers decide; the prior was (b). **Decided: (a), by the pre-registered criteria, measured 2026-12-17 (PR 16); (b) is the measured fallback.** The reference is `examples/rally/reference/field.asm` (phase B2) |
 | 2 | Golden provenance | (b): the phase-B fixture grows into a hand-written field kernel; the game golden is recorded from the compiler after the Stella review and the behaviour tests. How the plan carries this out is phase B2 and test step 3 |
 | 3 | Ball positioned in vertical blank | Yes |
 | 4 | `when ... touches` | Once per contact, like `hits` |

@@ -1323,6 +1323,11 @@ against `paddles-and-ball-2line.asm`, which stays committed as the measured two-
 The cost of choosing (a) is no growth room. Two cycles cannot pay for anything else per line. A
 fourth per-line object, or a per-line colour change, needs (b) or a different kernel.
 
+**Grown into the reference, 2026-12-17 (phase B2).** Decision 1 recorded (a).
+`paddles-and-ball-1line.asm`'s loop is now `examples/rally/reference/field.asm`, instruction for
+instruction, with every position in RAM. `packages/emulator/test/rally-field-reference.test.ts`
+pins it, and `support/field-band.ts` holds the compiler's field band to it.
+
 `unknown`: whether (a)'s 2 spare cycles survive the emitter's version of the loop. The fixture is
 hand-written, and a compiled loop that reads one more operand from absolute rather than zero page
 would cost 1 of them.

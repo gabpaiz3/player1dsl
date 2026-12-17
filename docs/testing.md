@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-441 tests across 43 files, regenerated from the suite on 2026-12-17. It had said 116 across
+457 tests across 44 files, regenerated from the suite on 2026-12-17. It had said 116 across
 14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.
@@ -52,8 +52,9 @@ layer they need.
 | `collision.test.ts` | 12 | The fifteen collision latches: level rather than edged, and cleared by CXCLR |
 | `golden.test.ts` | 33 | Controller injection, the golden trace format, and the comparator |
 | `kernel-fixtures.test.ts` | 35 | The kernel fixtures' measured line costs, including the reposition rule: 3n at n = 2 (tank-arena) and n = 3 (`ball-and-paddles-separated.asm`), while `ball-and-paddles.asm` still records the old back-to-back 2n + 1. Rally's phase B: a ball placed in vertical blank held through a paddles-only boundary, with its no-HMCLR known-positive, and both candidate field kernels' per-line cycles, hblank write placement, boundary and entry cost, page placement, the absolute lines each object renders on, (b)'s pairing of paddle y, and ball-against-paddle contact edges |
+| `rally-field-reference.test.ts` | 15 | `examples/rally/reference/field.asm`, the field kernel the compiler is held to: 262 lines in four RAM-set cases, the band at lines 58-231, every object on the lines the geometry names, every GRP0/GRP1/ENABL write in blank at its pinned clock, 74 cycles a line, page placement; and the field-band comparison in `support/field-band.ts`, which accepts the reference and rejects its one-instruction known-positive, a single moved ENABL record, and an ENABL out of blank |
 | `tia-fixtures.test.ts` | 19 | The TIA diagnostic ROMs against Stella's answers: one HMOVE moving every object, where RESPx, RESMx and RESBL land, the second-call displacement, and the landing-sweep instrument with its four-point known-positive |
-| `positioning-gap.test.ts` | 16 | No positioning call strobes HMCLR on the previous call's HMOVE line, in both ROMs and both regions; every tank lands at x + 3 for every x; the shipped gaps equal the Stella-verified ones; each landing-sweep fixture has the gap it was measured at; every fixture's divide loop is page-safe; rally's phase-B fixtures run at the 258 and 261 gaps the remedy was verified at |
+| `positioning-gap.test.ts` | 17 | No positioning call strobes HMCLR on the previous call's HMOVE line, in both ROMs and both regions; every tank lands at x + 3 for every x; the shipped gaps equal the Stella-verified ones; each landing-sweep fixture has the gap it was measured at; every fixture's divide loop is page-safe; rally's phase-B fixtures and field reference run at the 258 and 261 gaps the remedy was verified at |
 | `tank-arena-behaviour.test.ts` | 3 | Movement clamping and the measured bound asymmetry |
 | `static-build.test.ts` | 9 | A compiler-emitted ROM against the hand-written reference: 4096 bytes, 262 lines 3/37/192/30, and golden frame 0's visible region record for record |
 | `rules-behaviour.test.ts` | 14 | The compiled tank-arena obeys its own rules: clamps, one joystick per tank, debounced scoring, all ninety golden frames, and 262-line frames under rules longer than a scanline |

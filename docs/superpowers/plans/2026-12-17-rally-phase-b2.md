@@ -4,6 +4,10 @@
 > step 3. It stacks on [phase B](2026-12-17-rally-phase-b.md), whose measurements chose the
 > shape.
 
+**Status: built, 2026-12-17.** Every predicted line matched. Each pin was watched go red under a
+mutation, and Stella 7.0c showed the reference's default case as a 262-line frame, with
+`collide-ball` as the known-positive in the same batch.
+
 **Decision 1, recorded:** shape (a), the one-line kernel, by the criteria phase B wrote before
 its runs. It was measured on 2026-12-17 (PR 16). Shape (b) is the measured fallback, used if
 phase C's emitted loop cannot hold 74 of 76 cycles.
