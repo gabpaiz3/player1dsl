@@ -776,6 +776,8 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     );
   }
 
+  checkBallKernelHeights(game, ledger);
+
   const objects = kernelObjects(ir, scene);
   const ram = allocateGameRam(game, objects, scene.scores.length);
 
@@ -1013,6 +1015,37 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   checkBallKernelPlacement(ir, symbols, [...ballKernelSprites].map(paddedLabel));
 
   return { rom, source: `${source}\n`, ledger, budget };
+}
+
+/**
+ * E512: an object too tall for the ball kernel's padded table.
+ *
+ * The table holds an object's rows at index 0 and at 256 - H + 1 .. 255, and
+ * `X - y` reaches up to the loop's line count. Past `height + lines > 256` the
+ * subtraction lands on the object's own rows again, and it would draw a second
+ * time further down the field. The emitter's guard throws on it; this raises it
+ * as a diagnostic first, where `p1 check` sees it too.
+ */
+export function checkBallKernelHeights(game: GameIr, ledger: Ledger): void {
+  const diagnostics: Diagnostic[] = [];
+  for (const row of ledger.rows) {
+    if (row.kind !== 'loop' || row.template !== BALL_FIELD) continue;
+    for (const actor of game.scene.actors.filter((a) => a.band === row.band)) {
+      const { height } = shapeOf(actor, game.sprites);
+      if (height + row.lines <= 256) continue;
+      diagnostics.push({
+        code: 'E512',
+        message:
+          `actor "${actor.name}" is ${height} lines tall in band "${row.band}", whose ` +
+          `${row.lines}-line loop leaves room for ${256 - row.lines}`,
+        span: actor.span,
+        hint:
+          'the ball kernel reads each object through a 256-entry table indexed by the line ' +
+          'counter, so a taller one would be drawn twice. Make it shorter, or the band shorter.',
+      });
+    }
+  }
+  if (diagnostics.length > 0) throw new P1Error(diagnostics);
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   build,
   buildLedger,
   check,
+  checkBallKernelHeights,
   formatLedger,
   kernelObjects,
   layout,
@@ -162,8 +163,10 @@ export async function run(argv: readonly string[]): Promise<number> {
     // short frame, so reaching this print means the frame balances. The catch
     // below already reports P1Error diagnostics and returns 1, so nothing new
     // is needed here.
+    const ledger = buildLedger(ir_layout);
+    checkBallKernelHeights(ir, ledger);
     console.log('');
-    console.log(formatLedger(buildLedger(ir_layout)));
+    console.log(formatLedger(ledger));
 
     // Which TIA object draws each logical holder. AGENTS.md keeps the
     // logical/physical split explicit, so the compiler's choice is printed

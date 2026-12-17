@@ -39,6 +39,26 @@ export function bindObjects(scene: SceneIr): ObjectBinding[] {
     // order the kernel draws them.
     const actors = scene.actors.filter((actor) => actor.band === band.name);
 
+    // E511. Scores are drawn by the glyph kernel and actors by a field
+    // kernel, and no kernel draws both. A band holding both used to take the
+    // field path, where its scores were bound to P0/P1 and never drawn and
+    // its actors were drawn through whichever GRP their index named: a wrong
+    // picture at 262 lines, walled or not.
+    const scores = scene.scores.filter((score) => score.band === band.name);
+    const [firstActor] = actors;
+    const [firstScore] = scores;
+    if (firstActor && firstScore) {
+      diagnostics.push({
+        code: 'E511',
+        message:
+          `band "${band.name}" holds score "${firstScore.name}" and actor "${firstActor.name}", ` +
+          'and no kernel draws scores and actors in one band',
+        span: firstActor.span,
+        hint: 'put the scores in a band of their own, as a HUD above or below the field',
+      });
+      continue;
+    }
+
     // A block is drawn by the ball. One ball, so the band's second block has
     // no object left: E508, until missiles are emitted. Before phase C every
     // block got E508, because nothing bound the ball; before E508, a block was

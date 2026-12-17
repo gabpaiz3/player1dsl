@@ -332,5 +332,10 @@ describe('an x the positioning routine cannot place in two lines', () => {
     expect(at(150)).toContain('at (150, 96)');
     expect(code(at(149))).toBeUndefined();
     expect(code(at(150))).toBe('E510');
+    // A score is positioned by the same routine, from its authored x.
+    const score = (x: number) => surface().replace('score p1 at (92, 2)', `score p1 at (${x}, 2)`);
+    expect(score(150)).toContain('score p1 at (150, 2)');
+    expect(code(score(149))).toBeUndefined();
+    expect(code(score(150))).toBe('E510');
   });
 });
