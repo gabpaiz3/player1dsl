@@ -40,6 +40,11 @@ and the setup code preceding a loop shares the line that loop's first WSYNC ends
 | `sprite-formation` | extra TIA objects for three NUSIZ copies | 0 | **0** | matched |
 | `sprite-formation` | lines rendered by an 8-entry sprite table | 8 | **7** | **contradicted** |
 | `tank-arena` | entry line charged to the score band | 0 | **0, but present** | **qualified** |
+| `ball-and-paddles-separated` | band boundary cost at n = 3, calls separated | 9 | **9** | matched |
+| `ball-in-vblank` | a vblank-placed ball moved by a paddles-only boundary | no | **no**, and moved once HMCLR is deleted | matched |
+| `paddles-and-ball-1line` | cycles on the worst field line, shape (a) | 74 | **74** | matched |
+| `paddles-and-ball-2line` | cycles on the worst field lines, shape (b) | A 65, B 54 | **A 65, B 54** | matched |
+| design derivation | a one-line kernel needs solid paddles | yes | **no**: a padded table costs the same 16 cycles | **contradicted** |
 
 Trace evidence for each row lives in the test comments in
 `packages/emulator/test/kernel-fixtures.test.ts`, next to the assertion it justifies.
@@ -1105,6 +1110,205 @@ With both in place, frame 35 scores again. The golden's diff against the vertica
 stage is then exactly 14 records per frame, all in lines 54-66: the second positioning call and
 the top wall, each one line lower.
 
+## Rally's field kernel, measured
+
+MEASURED 2026-12-17. Phase B of [the joystick-pong design](superpowers/specs/2026-12-14-joystick-pong-design.md),
+planned in [`2026-12-17-rally-phase-b.md`](superpowers/plans/2026-12-17-rally-phase-b.md). Each
+fixture's prediction, and the plan's criteria for choosing between the two kernel shapes, were
+committed before the fixture first ran, so the commit order is the record that they came first.
+
+Line and cycle costs are read from our emulator's TIA-write trace. Contact and position verdicts
+were checked in Stella 7.0c as whole-screen colours, through `scripts/stella-shot.ps1`. All 20
+captures were 1220x949, and every batch included `collide-ball.asm` at x = 0 (red) and x = 2
+(black) as its known-positive and known-negative. Every fixture and patched variant DASM built
+was byte-identical to our assembler's output, so Stella ran the same bytes our emulator ran.
+
+Every fixture uses the separated positioning sequence and copies `positioningRoutine()` exactly,
+including `sta HMCLR` and `align 16`.
+
+### The n = 3 boundary in the separated shape: 9
+
+`ball-and-paddles-separated.asm` is `ball-and-paddles.asm` with one `sta WSYNC` between
+consecutive calls, and no other change.
+
+| | predicted | measured (`observed`) |
+|---|---|---|
+| `bandGap`, top band 40..63, bottom band from 73 | 9 = 3n | **9** |
+| vertical blank, `37 - positionLines(3)` | 29 loop lines, 262-line frame | **262, 3/37/192/30** |
+| HMOVE to next HMCLR, both regions | 258 | **258** at all four pairs |
+
+`ball-and-paddles.asm` still measures 7, which is the back-to-back record. Read together, the two
+fixtures show that the 2 lines between the calls are the whole difference. `repositionLines(3)`
+is now a measurement at n = 3 as well as at n = 2, and the test asserts that the catalog's
+function returns what the fixture measured.
+
+### A ball placed in vertical blank survives a paddles-only boundary
+
+`ball-in-vblank.asm` uses rally's call shape. In vertical blank it positions two HUD glyphs and
+then the ball, last, so HMBL is still set when vertical blank ends. Below a 12-line top band, the
+visible boundary repositions only the two paddles, loading their x from zero page. The probe is
+`collide-ball.asm`'s: a 1-pixel ball against a playfield block at pixels 0-3, with `CXBLPF` read
+in overscan. The ball and the block are lit only below the boundary, so the latch cannot set
+before the boundary has had its chance to move the ball.
+
+`ball-in-vblank-unprotected.asm` is the known-positive. It is the same ROM with `PosObjectX`'s
+`sta HMCLR` deleted. A test asserts that this one line is the only difference between the two.
+
+| ROM | prediction | x = 0 | 1 | 2 | our emulator |
+|---|---|---|---|---|---|
+| `ball-in-vblank` | flip at 2, as `collide-ball` | **RED** | **RED** | black | the same; the ball rests at 2, 3, 4 |
+| `ball-in-vblank-unprotected` | black: HMBL applied twice more | black | black | -- | the same; the ball rests at **150** and **153**, the predicted 2 - 12 and 3 - 10 |
+
+`observed`, in both implementations. **The opening `HMCLR` protects the ball, and without it the
+ball moves.** Open question 3 is safe to adopt. The boundary measures `bandGap` 6 =
+`repositionLines(2)`, so the 3 visible lines the design expected to save are saved.
+
+The rule this supports is `inferred` beyond this one shape. It says a vblank-placed object
+survives any later boundary whose calls all begin with `HMCLR`. What is measured is two calls at
+the 261-clock gap with the ball's fine nibble at left 6 and left 5. That is the shape `rally` will
+emit.
+
+### The two field-kernel shapes
+
+Both fixtures use rally's frame: HUD stand-ins and the ball in vertical blank (n = 3, 258-clock
+gaps), a 12-line top band, the paddles repositioned at the visible boundary (n = 2, a 261-clock
+gap), and the field to the bottom of the visible region. Both paddles sit at y = 100, so both are
+drawn on the same lines as the ball, and the worst-case path runs. The paddle is rally's
+`...XX...`, 16 rows. The ball is 2x4.
+
+**Shape (a), `paddles-and-ball-1line.asm`.** One line per pass.
+- Paddles are read from a **zero-padded, page-aligned 256-byte table** with
+  `txa / sec / sbc y / tay / lda PaddleGfx,y / sta gfx`. Whatever `X - y` wraps to, the table
+  answers: art inside the paddle, 0 outside. The range test disappears, and the lookup costs
+  16 cycles for any art.
+- The ball uses the carry trick `cmp #H / lda #0 / adc #$FF`, also 16 cycles. ENABL only reads
+  D1.
+
+**Shape (b), `paddles-and-ball-2line.asm`.** Two lines per pass.
+- Line A writes GRP0, GRP1 and ENABL and computes paddle 0.
+- Line B writes ENABL and computes paddle 1.
+- The ball is recomputed on every line, so it keeps full resolution.
+- The paddles use tank-arena's branching range test on an H-byte table.
+
+| | (a) predicted | (a) measured | (b) predicted | (b) measured |
+|---|---|---|---|---|
+| cycles, worst line | 74 | **74** | A 65, B 54 | **A 65, B 54** |
+| cycles, line with nothing drawn | 74 | **74** (branch-free) | A 59, B 48 | **A 59, B 48** |
+| free on the worst line | 2 | **2** | A 11, B 22 | **A 11, B 22** |
+| last loop line (`bne` falls through) | -- | 73 | -- | B 47 |
+| GRP0/GRP1/ENABL writes at pixel >= 0 | 0 | **0 of 519**, latest at clock 51 | 0 | **0 of 347**, latest at clock 51 |
+| boundary, n = 2 | 6 | **6** | 6 | **6** |
+| entry line | 1 | **1** | 1 | **1** |
+| field loop | 173 | **173** | 172 + 1 blank | **172 + 1 blank** |
+| frame | 262 | **262, 3/37/192/30** | 262 | **262, 3/37/192/30** |
+| ball touches paddle 0 (y = 100) for ball y in | 97..115 | **97..115** | 95..113 | **95..113** |
+| Stella, ball y at the four edges | black/red/red/black | **black/red/red/black** | black/red/red/black | **black/red/red/black** |
+
+Before it was used, the cycle instrument was calibrated on tank-arena's field. It counts the
+cycles a line spends through its `sta WSYNC`, which is the WSYNC write's colour clock / 3 + 1.
+Tank-arena reads 59 cycles on a line with no tank and 65 on a line with one. That is 6 per drawn
+tank, so 71 with both, which matches the "5 free" measured on 2026-08-17. The suite asserts the
+cheap path beside the dear one in (b), so a worst case that never varied could not pass for one
+that did.
+
+Each assertion was watched go red under a mutation of the code it covers:
+- a `nop` in (a)'s loop;
+- a `nop` on each of (b)'s lines;
+- ENABL's write moved out of blank;
+- a deleted WSYNC between calls;
+- a deleted HMCLR.
+
+### The contradiction: a one-line kernel did not need solid paddles
+
+The design said a one-line kernel fits "only if the paddles drop the `lda table,y` lookup". That
+is a `derived` claim, and it assumed the lookup needs tank-arena's range test, which costs 23
+cycles drawn and 17 not. The padded table removes the range test, so the lookup costs what the
+solid-paddle trick costs, 16 cycles, and draws any art.
+
+The solid trick was costed too, and is worse for `rally`:
+- `lda #0 / adc #$FF` can only produce `$FF`, which is an 8-pixel paddle.
+- Masking the result to `...XX...` adds 2 cycles per paddle, for 78 in all, and that does not
+  fit.
+
+The price moved from **art** to **ROM**: 256 bytes per distinct paddle image, page-aligned, which
+can waste up to 255 bytes of alignment ahead of the table.
+
+### The static worst case would have rejected (a)
+
+`cycles.ts` charges every indexed read as crossing a page and every branch as taken across one.
+On (a)'s line it gives **77**, against a measured **74**:
+- +1 on each of the two table reads;
+- +1 on the `bne`.
+
+Placement removes all three penalties: the table is page-aligned, and the test asserts that the
+loop sits on one page.
+
+This is the `PosObjectX` lesson again. Where an exact cycle count is the result, no bound protects
+it, only placement does. The entry's per-line cost must come from this measurement, and the
+emitter must guarantee both alignments. (b)'s text costs 68 on line A and 58 on line B the same
+way, both under 76.
+
+### The odd line, and (b)'s vertical model
+
+The ledger solves rally's field to 192 - 12 - 6 - 1 = **173** lines, and 173 is odd. A pair
+cannot be split. The (b) fixture takes the obvious route and measures it:
+- the loop rounds **down** to 172 lines, which is 86 pairs;
+- the 173rd line is spent blank after the exit, with GRP0, GRP1 and ENABL cleared in its blank;
+- the frame holds 262.
+
+A two-line entry therefore needs the ledger to hand it an even span, or to charge the remainder
+as an exit line of 0 or 1 depending on parity. Today the ledger does neither. This is
+`observed` for this one way of absorbing the odd line. Other ways, such as a one-line prologue
+inside the loop, are not measured.
+
+(b) keeps X counting down one per line, so every y stays in line units. The paddles are still
+quantised:
+- A paddle is computed only on line A, whose counter is even.
+- y = 99 and 100 render on the same 16 lines, counters 97..112. y = 101 and 102 render one pair
+  higher, on 99..114.
+- Only every second table row is shown, so paddle art must be authored in row pairs.
+
+The contact edges sit 2 lines below (a)'s. That is the quantisation, observed in both
+implementations. Movement bounds and `touches` edges for a (b) paddle would have to be derived
+from this model, not from the one-line one.
+
+### (a)'s vertical model, which phase C inherits
+
+A value computed on the line whose counter is c renders on counter c - 1. An object at y renders
+on counters y - 1 .. y + H - 2. Its table is indexed **upward**: the first byte is the bottom row,
+so an emitter must store art bottom-up.
+
+Tank-arena references the top row instead (`tankY - lineTmp`). Matching that in (a) means reading
+the line counter from RAM, which costs the 2 free cycles and more, so (a)'s `y` is a
+bottom-referenced counter. `movementBounds` and the edge constants must be derived from this
+model. They cannot be copied from tank-arena's.
+
+### The decision criteria, applied
+
+| criterion, written before the runs | (a) | (b) |
+|---|---|---|
+| worst line within 76, every GRP/ENABL write in blank | yes, 74 | yes, 65 / 54 |
+| (b) reuse: with the ball removed, some line has about 24 or more free, and its other line has an hblank slot | -- | **yes, `inferred`**: removing the ball's compute (16) and its ENABL write (6) leaves about 33 on line A and 44 on line B, and line B's blank loses its ENABL write. Missiles were not built |
+| headroom of at least 0 with the compiler's current single y model | **yes**, 2 free, full resolution, one y unit for every object | no: half-resolution paddles, art in row pairs, and an even field span |
+| ROM | 256 B per paddle image, page-aligned | 16 B |
+
+**Recommendation: (a) for `rally`.** This is not the plan's prior, (b). The criterion that settles
+it is the third:
+- (a) fits with 2 cycles to spare on every line, at full resolution and with one y model, and
+  173 lines need no parity rule.
+- (b)'s extra cycles buy rally nothing it draws. They buy tank-arena's missiles.
+
+That reuse is real on these numbers, but it is a tank-arena decision. It would move tank-arena's
+tanks to half resolution and change its golden. It is better made when missiles are scheduled,
+against `paddles-and-ball-2line.asm`, which stays committed as the measured two-line shape.
+
+The cost of choosing (a) is no growth room. Two cycles cannot pay for anything else per line. A
+fourth per-line object, or a per-line colour change, needs (b) or a different kernel.
+
+`unknown`: whether (a)'s 2 spare cycles survive the emitter's version of the loop. The fixture is
+hand-written, and a compiled loop that reads one more operand from absolute rather than zero page
+would cost 1 of them.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
@@ -1150,6 +1354,10 @@ Carried forward. Nothing in this list may be treated as zero.
   `PosObjectX`; no fixture has tried to make them differ. Their landing PIXELS were measured on
   2026-09-27 and do differ -- the player by one -- see
   [A missile and the ball land two pixels right](#a-missile-and-the-ball-land-two-pixels-right-of-their-authored-x).
+- **Two-line kernels with VDEL**, rally's option (c). Our emulator throws on an enabling
+  VDELxx write, so nothing here has measured one. A full-resolution two-line paddle needs it.
+- **Whether a hand kernel's spare cycles survive emission.** `paddles-and-ball-1line.asm`
+  measures 2 free; the emitted loop must be measured again, not assumed equal.
 - **Our TIA model's systematic errors.** Increment 5b's static build reproduces golden frame 0's
   visible region record for record -- but the golden was recorded from *this* emulator, so an
   error shared by the model and the golden (playfield bit order, REF mirroring, sprite column

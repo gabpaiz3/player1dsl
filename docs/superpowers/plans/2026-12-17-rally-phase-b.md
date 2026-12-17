@@ -5,6 +5,10 @@
 > `docs/kernel-measurements.md`. No catalog entry, no emitter, no compiler change. Those are
 > phase C, and they are built on what this plan measures.
 
+**Status: measured, 2026-12-17.** Every prediction below matched, in our emulator and, where a
+colour verdict exists, in Stella 7.0c. Results and the (a)/(b) recommendation are in
+[`docs/kernel-measurements.md`](../../kernel-measurements.md#rallys-field-kernel-measured).
+
 **Decisions already made by the user (2026-12-17):**
 
 - Open question 1: build fixtures for both kernel shapes, (a) the one-line kernel and (b) the
