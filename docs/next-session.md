@@ -40,8 +40,12 @@ wants more detail than the prompt carries.
 >   anywhere in this repository**. One entry on that list had been measured for three weeks
 > - `docs/testing.md` — the testing disciplines, before writing any test
 > - `docs/session-logs/2026-09-04.md` — plan 4's findings, three of them silent failures
+> - `docs/superpowers/specs/2026-12-14-joystick-pong-design.md` — the `rally` design, its
+>   decisions and its phases. Read it before working on `rally`
+> - `docs/session-logs/2026-12-17.md` — the run that took `rally` through phase C, and what it
+>   left open
 >
-> ### The three repairs are done; start with the measurement
+> ### Done since September: the three repairs, the retraction, the strobe delays, the displacement
 >
 > All three are kept rather than deleted because how they were fixed matters more than that
 > they were: one was refuted by the ROM before it was right, one turned out to be a single
@@ -70,14 +74,12 @@ wants more detail than the prompt carries.
 >    that table — so adding a catalog entry and forgetting the emitter is a red test rather
 >    than a ROM drawn by the wrong kernel.
 >
-> **First, settle the retraction.** A claim that Stella contradicted
-> `PLAYER_HBLANK_POSITION` was recorded on 2026-09-12 and retracted the same day: it was read
-> off screenshots by column-counting, which `collide-playfield.asm`'s header explicitly warns
-> against, and the one-object colour verdict disagrees with it. What survives is narrower and
-> still real — a first band holding TWO actors renders them where the model does not predict.
-> The fixture is `collide-playfield.asm` extended to position a second object before the
-> verdict, so the answer stays a whole-screen colour. See
-> [RETRACTED](kernel-measurements.md) for what is and is not established.
+> ~~**First, settle the retraction.**~~ DONE 2026-09-12. A claim read off screenshots by
+> column-counting was retracted the same day; the two-object fixture that replaced it
+> (`collide-two-objects.asm`, with a reversed control) confirmed that a first band holding TWO
+> objects renders them where the model does not predict. The distance was measured on
+> 2026-11-21 and the cause fixed in #14 (below). See [RETRACTED](kernel-measurements.md) for
+> the retracted claim itself.
 >
 > ~~Then **measure `MISSILE_STROBE_DELAY` and the ball's**~~ DONE 2026-09-27, and the model
 > was right: both land at authored x + 2, so the missile's delay is 7 and the ball shares it.
@@ -153,8 +155,10 @@ wants more detail than the prompt carries.
 > - **Field kernel: shape (a), the one-line kernel**, chosen by criteria committed before the
 >   measurements. Its loop is 74 of 76 cycles, and the emitted loop holds that. Shape (b) is
 >   the measured fallback.
-> - **y is top-referenced**, tank-arena's model. Phase B first claimed (a) forced a
->   bottom-referenced y; review measured that re-laying only the table makes it free.
+> - **y is top-referenced**, tank-arena's model: y names the object's top row and is still the
+>   loop counter, larger higher. Phase B first claimed (a) forced a bottom-referenced y; review
+>   measured that re-laying the table (top row at index 0) and re-writing the ball's compute
+>   (`clc / sbc / cmp #256-H / lda #0 / adc #1`, still 16 cycles) makes it free.
 > - **The ball is positioned in vertical blank.** It holds through the transition only because
 >   every `PosObjectX` call opens with `sta HMCLR`. Do not reorder or remove it.
 > - **Every positioned x is bounded to 149.** At x >= 150 the routine spends a third line and
@@ -171,7 +175,7 @@ wants more detail than the prompt carries.
 > - **`touches field right` fires about 7 pixels short of the screen edge**, because every x is
 >   capped at 149. That is a consequence of the cap rather than a bug, but the game will show it.
 >
-> **Phase D owns these, found in review:**
+> **Phase D owns these** (the first two found in review, the third from the design):
 > - a score add of 2 to 9 does not wrap modulo 10;
 > - E203 checks an assigned x or y against the visible field, not `movementBounds`, so an
 >   assigned x of 150 to 159 passes it and would give a 263-line frame;
@@ -239,8 +243,10 @@ wants more detail than the prompt carries.
 | `packages/cli` | `p1 check`, `p1 fmt`, `p1 build` (with and without `--static`) |
 | `tests/goldens/` | 90-frame TIA-write golden of the reference ROM, plus the input script that drives it |
 | `tests/fixtures/timing/` | Seven diagnostic ROMs, each isolating one mechanism |
-| `tests/fixtures/kernels/` | Three kernel-shape fixtures measured before the catalog vocabulary was committed |
-| `tests/fixtures/tia/` | Three fixtures for the object model: double HMOVE, HMCLR, playfield collision |
+| `tests/fixtures/kernels/` | Six kernel-shape fixtures: three measured before the catalog vocabulary was committed, and `rally`'s three from phase B (shapes (a) and (b), and the n = 3 boundary with separated calls) |
+| `tests/fixtures/tia/` | Thirteen diagnostic ROMs for the object model: double HMOVE, strobe landings, collisions, the landing-sweep instrument, the ball in vertical blank |
+| `examples/rally/reference/field.asm` | The hand-written field kernel that `rally`'s compiled field band is held to, write for write |
+| `tests/fixtures/rally/`, `tests/fixtures/p1/` | The reference's one-instruction known-positive, and the `rally` surface `.p1` |
 
 ### The split that must hold
 
@@ -281,10 +287,11 @@ that provably executed" was false until the compiler began refusing such a fragm
 
 **Coordinate semantics are kernel internals wearing game-layer clothes.** An actor's `y` is
 the field loop's counter — larger is higher, origin at `fieldLastLine + 2` — a score's `y` is
-blank lines above the glyph, and `x` renders at `x + 3`. The checker accepts `y` in 0..191 for
-all four, while the counter's renderable range is 9..159, so `at (40, 185)` passes and draws
+blank lines above the glyph, and `x` renders at `x + 3` (`x + 2` for the ball). The checker
+accepts `y` in 0..191 for all four, while the counter's renderable range is 9..158 (159 before
+#14 shortened the field by a line), so `at (40, 185)` passes and draws
 nothing. The `.p1`'s claim to state game-layer intent only is untrue for `(x, y)`. Fix before
-documenting; every test pinning 120/9/159 changes with it.
+documenting; every test pinning 120/9/158 changes with it.
 
 ~~**`p1 check` and `p1 build` disagree about RAM.**~~ FIXED 2026-09-08. `p1 check` reported 10
 bytes used and 110 free where the build allocated 14, because `allocateGameRam`'s `scores`
@@ -306,7 +313,7 @@ tracking as "the natural next increment."
   needs ~24. That needs a two-line kernel — a new catalog entry, not more compiler code.
 - Movement speed above 1 throws `E701` rather than guessing at a clamp that cannot
   overshoot. `copies: 'repositioned'` throws `E602` for the same reason.
-- The compiler emits the **derived** movement bound (1/145/9/159), not the reference's
+- The compiler emits the **derived** movement bound (1/145/9/158), not the reference's
   hand-chosen 8/144/12/155. Reproducing the latter would be transcription. This is why the
   golden's input script never drives a tank to a bound.
 - Two RESPx strobes at different clocks *inside* horizontal blank compare equal — the golden
