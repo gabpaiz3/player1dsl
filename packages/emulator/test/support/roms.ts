@@ -20,6 +20,8 @@ export const ROM_SOURCES: Readonly<Record<string, string>> = {
   'sprite-formation': 'tests/fixtures/kernels/sprite-formation.asm',
   'paddles-and-ball-1line': 'tests/fixtures/kernels/paddles-and-ball-1line.asm',
   'paddles-and-ball-2line': 'tests/fixtures/kernels/paddles-and-ball-2line.asm',
+  'rally-field': 'examples/rally/reference/field.asm',
+  'rally-field-enabl-moved': 'tests/fixtures/rally/field-enabl-moved.asm',
   'double-hmove': 'tests/fixtures/tia/double-hmove.asm',
   'double-hmove-cleared': 'tests/fixtures/tia/double-hmove-cleared.asm',
   'collide-playfield': 'tests/fixtures/tia/collide-playfield.asm',
