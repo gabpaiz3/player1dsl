@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { P1Error, parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
-import { build, check, crossesPage } from '../src/index.ts';
+import { build, check, crossesPage, type RuleAction, type WhenHitsIr } from '../src/index.ts';
 
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
 
@@ -30,10 +30,12 @@ const TANK0 = 'actor tank0 uses tank at (40, 120) color red controls joystick1';
 const HIT = 'when tank0 hits tank1:\n  score p0 += 1\n';
 
 /**
- * Rally's phase A checks rule forms that nothing lowers yet. Before E708 each
- * of these built a 4096-byte ROM that ignored the rule, or obeyed a different
- * one: `moves vertically` moved on both axes, and an assignment, an edge event
- * and a move inside `when` were dropped without a word.
+ * Rally's phase A checks rule forms that nothing lowered. Before E708 each
+ * built a 4096-byte ROM that ignored the rule, or obeyed a different one:
+ * `moves vertically` moved on both axes, and an assignment, an edge event and
+ * a move inside `when` were dropped without a word. Phase D lowers the first
+ * four; these rows are what is left, and they are E708's proof that it can
+ * still fire.
  */
 describe('build refuses a rule form it does not lower', () => {
   it('builds tank-arena itself, so the refusals below are about the edit', () => {
@@ -41,27 +43,115 @@ describe('build refuses a rule form it does not lower', () => {
   });
 
   it.each([
-    ['a vertical-only move', MOVE, MOVE.replace('moves', 'moves vertically')],
-    ['a horizontal-only move', MOVE, MOVE.replace('moves', 'moves horizontally')],
-    ['an assignment', MOVE, `${MOVE}\n  tank0.x = 40`],
     ['a score added to every frame', MOVE, `${MOVE}\n  score p0 += 1`],
     ['a move inside a when rule', HIT, `${HIT}  tank1 moves with joystick2 speed 1 within field\n`],
-    ['an edge event', HIT, `${HIT}\nwhen tank0 touches field left:\n  score p1 += 1\n`],
     // lowerAdd is a ONE-DIGIT score add: before this, the hit lowered to
     // `adc #1 / cmp #10 / bcc / lda #0` on tank0_x and the tank jumped to 0.
     ['an add to state that is not a score', HIT, `${HIT}  tank0.x += 1\n`],
   ])('refuses %s with E708', (_, from, to) => {
     expect(buildCode(variant(from, to))).toBe('E708');
   });
+});
 
-  it('refuses a move by velocity with E708', () => {
+/**
+ * The forms rally's phase D lowered, each of which raised E708 before it. The
+ * emitted text is checked too, because "builds" alone also passes for a form
+ * lowered to nothing.
+ */
+describe('build lowers the forms phase D owns', () => {
+  function built(from: string, to: string): string {
+    const ir = variant(from, to);
+    expect(buildCode(ir)).toBeUndefined();
+    return build(ir).source;
+  }
+
+  it('a vertical-only move, to its up and down directions alone', () => {
+    const source = built(MOVE, MOVE.replace('moves', 'moves vertically'));
+    expect(source).toContain('inc tank0_y');
+    expect(source).not.toContain('inc tank0_x');
+  });
+
+  it('a horizontal-only move, to its left and right directions alone', () => {
+    const source = built(MOVE, MOVE.replace('moves', 'moves horizontally'));
+    expect(source).toContain('inc tank0_x');
+    expect(source).not.toContain('inc tank0_y');
+  });
+
+  it('an assignment in every frame, on its own line', () => {
+    const lines = built(MOVE, `${MOVE}\n  tank0.x = 40`)
+      .split('\n')
+      .map((l) => l.trim());
+    // Anchored on the rule's comment: reset stores the same value first.
+    const rule = lines.indexOf('; assigning "tank0_x"');
+    expect(rule).toBeGreaterThan(0);
+    expect(lines.slice(rule + 1, rule + 4)).toEqual(['lda #$28', 'sta tank0_x', 'sta WSYNC']);
+  });
+
+  it('an edge event', () => {
+    const source = built(HIT, `${HIT}\nwhen tank0 touches field left:\n  score p1 += 1\n`);
+    expect(source).toContain('; when tank0 touches field left');
+    expect(source).toContain('sta tank0_left_touch');
+  });
+
+  /**
+   * THE test the silent drop would fail: a `hits` rule whose only action is a
+   * negation. Before the exhaustive switch, `build.ts` lowered only adds there
+   * and mapped every other action to nothing.
+   */
+  it('a negation as the only action of a hits rule', () => {
+    const source = readFileSync(SOURCE, 'utf8');
+    expect(source).toContain(TANK0);
+    expect(source).toContain(HIT);
+    const edited = source
+      .replace(TANK0, `${TANK0} velocity (1, -1)`)
+      .replace(HIT, 'when tank0 hits tank1:\n  tank0.vx = -tank0.vx\n');
+    const lines = build(check(parse(edited, SOURCE)))
+      .source.split('\n')
+      .map((l) => l.trim());
+    const load = lines.indexOf('lda tank0_vx');
+    expect(lines.slice(load, load + 5)).toEqual([
+      'lda tank0_vx',
+      'eor #$FF',
+      'clc',
+      'adc #1',
+      'sta tank0_vx',
+    ]);
+  });
+
+  it('a move by velocity', () => {
     const source = readFileSync(SOURCE, 'utf8');
     expect(source).toContain(TANK0);
     expect(source).toContain(MOVE);
     const edited = source
       .replace(TANK0, `${TANK0} velocity (1, -1)`)
       .replace(MOVE, 'tank0 moves by velocity within field');
-    expect(buildCode(check(parse(edited, SOURCE)))).toBe('E708');
+    const ir = check(parse(edited, SOURCE));
+    expect(buildCode(ir)).toBeUndefined();
+    expect(build(ir).source).toContain('lda tank0_vx');
+  });
+});
+
+/**
+ * Every lowering context is a switch whose `never` default THROWS, so an
+ * action kind the IR gains and a context forgets is an error rather than code
+ * that is not there. The type checker holds the cases; this holds the default,
+ * which only a forged action can reach.
+ */
+describe('the per-action lowering is exhaustive', () => {
+  const forged = { kind: 'teleport', actor: 'tank0' } as unknown as RuleAction;
+
+  it('throws on an action kind it has no case for in every frame', () => {
+    const ir = variant(MOVE, MOVE);
+    const edited = { ...ir, everyFrame: { actions: [...ir.everyFrame.actions, forged] } };
+    expect(() => build(edited)).toThrow(/no rule lowering has a case for the action/);
+  });
+
+  it('throws on an action kind it has no case for in a hits rule', () => {
+    const ir = variant(MOVE, MOVE);
+    const [hit] = ir.collisions;
+    expect(hit).toBeDefined();
+    const edited = { ...ir, collisions: [{ ...(hit as WhenHitsIr), actions: [forged] }] };
+    expect(() => build(edited)).toThrow(/no rule lowering has a case for the action/);
   });
 });
 

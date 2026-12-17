@@ -107,20 +107,31 @@ describe('lowerMove', () => {
   });
 
   /**
-   * Before E708 a vertical-only move lowered to all four directions, and a
-   * velocity source reached a joystick read it has no joystick for.
+   * Before E708 a vertical-only move lowered to all four directions. Rally's
+   * phase D emits only the chosen ones: asserted by the OTHER axis's steps
+   * being absent, since the chosen ones are present either way.
    */
-  it.each([
-    ['a vertical-only move', { ...RULE, axes: 'vertical' }],
-    ['a horizontal-only move', { ...RULE, axes: 'horizontal' }],
-    [
-      'a move by velocity',
-      { ...RULE, source: { kind: 'velocity', vx: 'tank0_vx', vy: 'tank0_vy' } },
-    ],
-  ] as const)('refuses %s it does not lower yet, with E708', (_, rule) => {
-    expect(() => lowerMove(rule, movementBounds(ARENA), '.m0')).toThrow(/E708/);
+  it('emits only the up and down directions for a vertical-only move', () => {
+    const code = lowerMove({ ...RULE, axes: 'vertical' }, movementBounds(ARENA), '.m0');
+    const joined = text(code);
+    expect(joined).toContain('inc tank0_y');
+    expect(joined).toContain('dec tank0_y');
+    expect(joined).not.toContain('tank0_x');
+    expect(joined).not.toContain('and #$40'); // left
+    expect(joined).not.toContain('and #$80'); // right
+    expect(code.filter((l) => l.trim() === 'sta WSYNC')).toHaveLength(2);
   });
 
+  it('emits only the left and right directions for a horizontal-only move', () => {
+    const code = lowerMove({ ...RULE, axes: 'horizontal' }, movementBounds(ARENA), '.m0');
+    const joined = text(code);
+    expect(joined).toContain('inc tank0_x');
+    expect(joined).toContain('dec tank0_x');
+    expect(joined).not.toContain('tank0_y');
+    expect(joined).not.toContain('and #$10'); // up
+    expect(joined).not.toContain('and #$20'); // down
+    expect(code.filter((l) => l.trim() === 'sta WSYNC')).toHaveLength(2);
+  });
   // JOYSTICK_MASKS was a plain object, so `toString` found a function there,
   // passed the guard, and lowered to `and #$00`: an actor that never moves.
   it('takes no control from Object.prototype', () => {
@@ -188,6 +199,101 @@ describe('lowerMove', () => {
     expect(Math.max(...costs.fragments.map((f) => f.cycles))).toBeLessThanOrEqual(
       CPU_CYCLES_PER_SCANLINE,
     );
+  });
+});
+
+describe('lowerMove by velocity', () => {
+  const VELOCITY: MoveRule = {
+    ...RULE,
+    actor: 'puck',
+    source: { kind: 'velocity', vx: 'puck_vx', vy: 'puck_vy' },
+  };
+  const zeroPage = new Set(['puck_x', 'puck_y', 'puck_vx', 'puck_vy']);
+
+  /** The instructions between a label and the next label, trimmed. */
+  function arm(code: readonly string[], label: string): string[] {
+    const at = code.indexOf(label);
+    expect(at, label).toBeGreaterThan(0);
+    const rest = code.slice(at + 1);
+    const next = rest.findIndex((l) => l.startsWith('.'));
+    return rest.slice(0, next < 0 ? undefined : next).map((l) => l.trim());
+  }
+
+  /**
+   * THE sign branch. A negative component takes the dec step with the lower
+   * clamp, and anything else the inc step with the upper -- not `adc` and an
+   * unsigned clamp, under which x = 0 with vx = -1 wraps to 255 and the right
+   * clamp pins it there. The emulator half of this is rally-rules.test.ts.
+   */
+  it('branches on the sign: dec with the lower clamp, inc with the upper', () => {
+    const bounds = movementBounds(ARENA);
+    const code = lowerMove(VELOCITY, bounds, '.v0');
+    const lines = code.map((l) => l.trim());
+    const load = lines.indexOf('lda puck_vx');
+    expect(lines[load + 1]).toBe('bmi .v0XNeg');
+    expect(lines.slice(load + 2, load + 7)).toEqual([
+      'ldx puck_x',
+      `cpx #${bounds.xMax}`,
+      'bcs .v0XDone',
+      'inc puck_x',
+      'jmp .v0XDone',
+    ]);
+    expect(arm(code, '.v0XNeg')).toEqual([
+      'ldx puck_x',
+      `cpx #${bounds.xMin + 1}`,
+      'bcc .v0XDone',
+      'dec puck_x',
+    ]);
+    expect(text(code)).not.toContain('adc');
+  });
+
+  it('moves y by vy with the same clamps, up being the larger counter', () => {
+    const bounds = movementBounds(ARENA);
+    const code = lowerMove(VELOCITY, bounds, '.v0');
+    expect(arm(code, '.v0YNeg')).toEqual([
+      'ldx puck_y',
+      `cpx #${bounds.yMin + 1}`,
+      'bcc .v0YDone',
+      'dec puck_y',
+    ]);
+    expect(text(code)).toContain(`cpx #${bounds.yMax}`);
+    expect(text(code)).toContain('lda puck_vy');
+  });
+
+  /**
+   * One WSYNC per AXIS, after both arms. Only one arm runs, and
+   * `fragmentCosts` counts WSYNCs in the text: one in each arm would charge two
+   * lines where one executes, and vertical blank would run a line short.
+   *
+   * 41 worst-case cycles an axis, both arms charged: `lda zp` 3, `bmi` 4,
+   * the inc arm 3 + 2 + 4 + 5 and its `jmp` 3, the dec arm 3 + 2 + 4 + 5, and
+   * `sta WSYNC` 3.
+   */
+  it('costs one line and 41 worst-case cycles an axis', () => {
+    const code = lowerMove(VELOCITY, movementBounds(ARENA), '.v0');
+    expect(code.filter((l) => l.trim() === 'sta WSYNC')).toHaveLength(2);
+    const costs = fragmentCosts(code, { zeroPage });
+    expect(costs.fragments.map((f) => f.cycles)).toEqual([41, 41]);
+    expect(costs.fragments.map((f) => f.lines)).toEqual([1, 1]);
+    expect(costs.remainder).toBe(0);
+  });
+
+  it('moves only the axes the rule names', () => {
+    const vertical = text(
+      lowerMove({ ...VELOCITY, axes: 'vertical' }, movementBounds(ARENA), '.v0'),
+    );
+    expect(vertical).toContain('puck_y');
+    expect(vertical).not.toContain('puck_x');
+    expect(vertical).not.toContain('puck_vx');
+    const horizontal = text(
+      lowerMove({ ...VELOCITY, axes: 'horizontal' }, movementBounds(ARENA), '.v0'),
+    );
+    expect(horizontal).toContain('puck_x');
+    expect(horizontal).not.toContain('puck_y');
+  });
+
+  it('reads no joystick', () => {
+    expect(text(lowerMove(VELOCITY, movementBounds(ARENA), '.v0'))).not.toContain('SWCHA');
   });
 });
 
