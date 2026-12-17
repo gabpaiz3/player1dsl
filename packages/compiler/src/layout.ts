@@ -10,6 +10,7 @@ import { type Diagnostic, P1Error, type Span } from '@player1dsl/parser';
 import {
   type BandRequirement,
   type ObjectBinding,
+  POSITIONABLE_X_MAX,
   type RowGroupKind,
   repositionLines,
   selectTemplate,
@@ -38,19 +39,39 @@ export function bindObjects(scene: SceneIr): ObjectBinding[] {
     // order the kernel draws them.
     const actors = scene.actors.filter((actor) => actor.band === band.name);
 
-    // E508. A block is drawn by the ball (and, later, a missile), never by a
-    // player, and nothing binds or emits the ball until rally's phase C. Before
-    // this a block was bound to P1 as if it were a sprite and `p1 check`
-    // reported a frame for a scene the compiler cannot draw. When the ball is
-    // bound, E508 narrows to the block that finds no object left: a second
-    // block in one band, until missiles are emitted.
-    for (const actor of actors) {
-      if (actor.shape.kind !== 'block') continue;
+    // E511. Scores are drawn by the glyph kernel and actors by a field
+    // kernel, and no kernel draws both. A band holding both used to take the
+    // field path, where its scores were bound to P0/P1 and never drawn and
+    // its actors were drawn through whichever GRP their index named: a wrong
+    // picture at 262 lines, walled or not.
+    const scores = scene.scores.filter((score) => score.band === band.name);
+    const [firstActor] = actors;
+    const [firstScore] = scores;
+    if (firstActor && firstScore) {
+      diagnostics.push({
+        code: 'E511',
+        message:
+          `band "${band.name}" holds score "${firstScore.name}" and actor "${firstActor.name}", ` +
+          'and no kernel draws scores and actors in one band',
+        span: firstActor.span,
+        hint: 'put the scores in a band of their own, as a HUD above or below the field',
+      });
+      continue;
+    }
+
+    // A block is drawn by the ball. One ball, so the band's second block has
+    // no object left: E508, until missiles are emitted. Before phase C every
+    // block got E508, because nothing bound the ball; before E508, a block was
+    // bound to P1 as if it were a sprite.
+    const blocks = actors.filter((actor) => actor.shape.kind === 'block');
+    for (const extra of blocks.slice(1)) {
       diagnostics.push({
         code: 'E508',
-        message: `block "${actor.name}" has no TIA object to be drawn with`,
-        span: actor.span,
-        hint: 'a block is drawn by the ball, which the compiler does not bind yet',
+        message:
+          `block "${extra.name}" has no TIA object to be drawn with: band "${band.name}" ` +
+          `already draws block "${blocks[0]?.name}" with the ball`,
+        span: extra.span,
+        hint: 'one block per band, until missiles are emitted. Move this one to another band.',
       });
     }
 
@@ -80,10 +101,106 @@ export function bindObjects(scene: SceneIr): ObjectBinding[] {
       }
       bindings.push({ holder: holder.name, object, band: band.name, span: holder.span });
     });
+
+    const ball = blocks[0];
+    if (ball)
+      bindings.push({ holder: ball.name, object: 'ball', band: band.name, span: ball.span });
   }
+
+  diagnostics.push(...ballStateConflicts(scene));
+  diagnostics.push(...unplaceableX(scene));
 
   if (diagnostics.length > 0) throw new P1Error(diagnostics);
   return bindings;
+}
+
+/**
+ * E509: state the ball shares, written once per scene, that two things disagree on.
+ *
+ * The ball has no colour register of its own. It draws in `COLUPF`, the
+ * playfield's, and its width is `CTRLPF` D4-D5, beside the playfield's mode
+ * bits. The kernel writes both once, at reset. So a block whose colour differs
+ * from a playfield's, or two blocks (necessarily in different bands) that
+ * differ in colour or width, would draw in whichever value was written, with a
+ * balanced ledger and no diagnostic. Drawing them properly needs a per-band
+ * write whose line cost nothing has measured.
+ */
+function ballStateConflicts(scene: SceneIr): Diagnostic[] {
+  const blocks = scene.actors.flatMap((actor) =>
+    actor.shape.kind === 'block' ? [{ actor, width: actor.shape.width }] : [],
+  );
+  const [first] = blocks;
+  if (!first) return [];
+  const diagnostics: Diagnostic[] = [];
+
+  for (const playfield of scene.playfields) {
+    for (const { actor } of blocks) {
+      if (actor.color === playfield.color) continue;
+      diagnostics.push({
+        code: 'E509',
+        message:
+          `block "${actor.name}" is colour $${hex2(actor.color)} and the playfield in band ` +
+          `"${playfield.band}" is $${hex2(playfield.color)}, but the ball draws in the ` +
+          "playfield's colour register, COLUPF",
+        span: actor.span,
+        hint: 'give the block the playfield colour, or remove one of them from the scene',
+      });
+    }
+  }
+
+  for (const { actor, width } of blocks.slice(1)) {
+    if (actor.color !== first.actor.color) {
+      diagnostics.push({
+        code: 'E509',
+        message:
+          `blocks "${first.actor.name}" and "${actor.name}" are both drawn by the ball, in ` +
+          `colours $${hex2(first.actor.color)} and $${hex2(actor.color)}, and COLUPF is ` +
+          'written once per scene',
+        span: actor.span,
+        hint: 'give every block in the scene the same colour',
+      });
+    }
+    if (width !== first.width) {
+      diagnostics.push({
+        code: 'E509',
+        message:
+          `blocks "${first.actor.name}" and "${actor.name}" are both drawn by the ball, ` +
+          `${first.width} and ${width} pixels wide, and the ball's width (CTRLPF) is ` +
+          'written once per scene',
+        span: actor.span,
+        hint: 'give every block in the scene the same width',
+      });
+    }
+  }
+  return diagnostics;
+}
+
+/**
+ * E510: an authored x the positioning routine cannot place in the lines it is
+ * charged for. Past `POSITIONABLE_X_MAX` it spends a third line, and the frame
+ * is 263 lines from the first frame. MEASURED in our emulator and Stella.
+ */
+function unplaceableX(scene: SceneIr): Diagnostic[] {
+  const holders = [
+    ...scene.scores.map((s) => ({ name: `score ${s.name}`, x: s.x, span: s.span })),
+    ...scene.actors.map((a) => ({ name: a.name, x: a.x, span: a.span })),
+  ];
+  return holders
+    .filter((h) => h.x > POSITIONABLE_X_MAX)
+    .map((h) => ({
+      code: 'E510',
+      message:
+        `${h.name} is at x ${h.x}, and the positioning routine places x up to ` +
+        `${POSITIONABLE_X_MAX} in the scanlines it is charged for`,
+      span: h.span,
+      hint:
+        `at x ${POSITIONABLE_X_MAX + 1} or more its divide loop runs past the end of a line and ` +
+        `the frame is 263 lines. Use an x of ${POSITIONABLE_X_MAX} or less.`,
+    }));
+}
+
+function hex2(value: number): string {
+  return value.toString(16).padStart(2, '0').toUpperCase();
 }
 
 /**
@@ -121,6 +238,15 @@ export interface LayoutIr {
   readonly bands: readonly BandIr[];
   readonly rowGroups: readonly RowGroup[];
   readonly bindings: readonly ObjectBinding[];
+  /**
+   * The bindings positioned in vertical blank, in the order they are placed:
+   * the first band's, then every object that no earlier band draws.
+   *
+   * Carried here for the reason `RowGroup.moves` is: it is exactly the list
+   * whose length `positionLines` is charged for, and a second derivation in the
+   * composer is how the cost and the code come to disagree.
+   */
+  readonly vblank: readonly ObjectBinding[];
 }
 
 /**
@@ -158,16 +284,30 @@ function pick(requirement: BandRequirement): TemplateEntry {
 }
 
 /** The row groups a band decomposes into, before the transition is prepended. */
-function decompose(band: BandIr, playfield: PlayfieldIr | undefined, objects: number): RowGroup[] {
-  // A band with an authored height and no playfield is a single glyph run.
-  // `[wall][field][wall]` is what an ARENA game decomposes into; most genres
-  // do not have it, and nothing below assumes a border exists.
-  if (!playfield) {
+function decompose(
+  band: BandIr,
+  playfield: PlayfieldIr | undefined,
+  bindings: readonly ObjectBinding[],
+  drawsActors: boolean,
+): RowGroup[] {
+  // A band with no playfield and no actors is a single glyph run, its lines
+  // authored. A band that draws ACTORS is a field whether or not it has a
+  // border: `[wall][field][wall]` is what an arena decomposes into, and a
+  // borderless field is the same thing without the walls.
+  //
+  // Until rally's phase C, "no playfield" alone meant glyphs, so a borderless
+  // band of actors was handed to the score kernel. Without a height the ledger
+  // refused it (E503, 174 short); with one, the static build drew a 518-line
+  // frame, because the glyph kernel counts rows from its glyphs' height and an
+  // actor drawn as a glyph has none.
+  if (!playfield && !drawsActors) {
     const glyphs = pick({
       band: band.name,
       kind: 'glyphs',
-      objects,
+      objects: bindings.length,
       copies: 'none',
+      ball: false,
+      playfield: false,
       span: band.span,
     });
     return [
@@ -183,28 +323,21 @@ function decompose(band: BandIr, playfield: PlayfieldIr | undefined, objects: nu
     ];
   }
 
-  // Two selections inside ONE band: the walls are runs and the interior is a
-  // loop. Selection is per row group, not per band.
-  const field = pick({ band: band.name, kind: 'loop', objects, copies: 'none', span: band.span });
-  const run = pick({
+  // Selection is per row group, not per band: in an arena the walls are runs
+  // and the interior is a loop.
+  const field = pick({
     band: band.name,
-    kind: 'run',
-    objects: 0, // a wall draws no movable object; the tanks are the field's
+    kind: 'loop',
+    objects: bindings.filter((b) => b.object !== 'ball').length,
     copies: 'none',
-    span: playfield.span,
+    ball: bindings.some((b) => b.object === 'ball'),
+    playfield: playfield !== undefined,
+    span: band.span,
   });
 
-  const wall = (): RowGroup => ({
-    kind: 'run',
-    template: run.id,
-    lines: playfield.thickness,
-    band: band.name,
-    source: 'authored',
-    note: `playfield border thickness ${playfield.thickness}`,
-    span: playfield.span,
-  });
-
-  const groups: RowGroup[] = [wall()];
+  const groups: RowGroup[] = [];
+  const wall = playfield ? wallRun(band, playfield) : undefined;
+  if (wall) groups.push(wall);
   if (field.cost.entryLines > 0) {
     groups.push({
       kind: 'entry',
@@ -225,29 +358,58 @@ function decompose(band: BandIr, playfield: PlayfieldIr | undefined, objects: nu
     note: 'the open field',
     span: band.span,
   });
-  groups.push(wall());
+  if (wall) groups.push(wall);
   return groups;
+}
+
+/** One of an arena's top and bottom walls. */
+function wallRun(band: BandIr, playfield: PlayfieldIr): RowGroup {
+  const run = pick({
+    band: band.name,
+    kind: 'run',
+    objects: 0, // a wall draws no movable object; the tanks are the field's
+    copies: 'none',
+    ball: false,
+    playfield: true,
+    span: playfield.span,
+  });
+  return {
+    kind: 'run',
+    template: run.id,
+    lines: playfield.thickness,
+    band: band.name,
+    source: 'authored',
+    note: `playfield border thickness ${playfield.thickness}`,
+    span: playfield.span,
+  };
 }
 
 export function layout(scene: SceneIr): LayoutIr {
   const bindings = bindObjects(scene);
   const rowGroups: RowGroup[] = [];
+  const vblank: ObjectBinding[] = [];
+  const drawnEarlier = new Set<TiaObject>();
 
-  for (const [index, band] of scene.bands.entries()) {
+  for (const band of scene.bands) {
     const mine = bindings.filter((b) => b.band === band.name);
 
-    // EVERY object this band draws is placed at its boundary, not only the ones
-    // the PREVIOUS band happened to place. The first band is the exception: it
-    // positions everything in vertical blank, where the HMOVE comb falls on a
-    // line nothing draws, so no transition is charged before it.
+    // An object that no earlier band draws is placed in VERTICAL BLANK, where
+    // the HMOVE comb falls on a line nothing draws. Every other object this
+    // band draws is repositioned at its boundary -- every one, not only those
+    // the previous band happened to place: an object this band draws and
+    // nothing has placed is not free, it is unplaced.
     //
-    // Filtering against `previous` was the same index-shaped assumption as the
-    // one in `build.ts`: with one score in the HUD and two actors in the field,
-    // P1 belongs to the field and to no band before it, so it was never
-    // positioned ANYWHERE -- and came to rest wherever the reset clear-loop's
-    // `sta $00,x` happened to hit RESP1. An object this band draws and nothing
-    // has placed is not free, it is unplaced.
-    const moved = index === 0 ? [] : mine;
+    // The first band is the case where nothing is drawn earlier, so all of its
+    // objects go to vertical blank and no transition is charged before it.
+    // Rally's ball is the case that made the rule general (design decision 3):
+    // the HUD draws P0 and P1 and not the ball, so the field's boundary moves
+    // two objects and the ball is placed once, above the frame. MEASURED safe:
+    // each call at the boundary opens with HMCLR, so its HMOVE cannot move the
+    // ball (tests/fixtures/tia/ball-in-vblank.asm and its control).
+    const moved = mine.filter((b) => drawnEarlier.has(b.object));
+    vblank.push(...mine.filter((b) => !drawnEarlier.has(b.object)));
+    for (const b of mine) drawnEarlier.add(b.object);
+
     const lines = repositionLines(moved.length);
     if (lines > 0) {
       rowGroups.push({
@@ -263,8 +425,9 @@ export function layout(scene: SceneIr): LayoutIr {
     }
 
     const playfield = scene.playfields.find((p) => p.band === band.name);
-    rowGroups.push(...decompose(band, playfield, mine.length));
+    const drawsActors = scene.actors.some((a) => a.band === band.name);
+    rowGroups.push(...decompose(band, playfield, mine, drawsActors));
   }
 
-  return { bands: scene.bands, rowGroups, bindings };
+  return { bands: scene.bands, rowGroups, bindings, vblank };
 }

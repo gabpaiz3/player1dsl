@@ -46,21 +46,90 @@ describe('bindObjects', () => {
   });
 
   /**
-   * A block is drawn by the ball, which nothing binds or emits until rally's
-   * phase C. Before E508, a band with one tank and one block bound the block to
-   * P1 as if it were a sprite, and `p1 check` reported a balanced frame for a
-   * scene the compiler cannot draw.
+   * A block is drawn by the ball. Before E508 (phase A) a band with one tank
+   * and one block bound the block to P1 as if it were a sprite; until phase C,
+   * E508 refused every block, because nothing bound the ball.
    */
-  it('refuses a block actor rather than binding it to a player object', () => {
-    const scene = tankArena().scene;
-    const [tank0, tank1] = scene.actors;
-    if (!tank0 || !tank1) throw new Error('the example lost its actors; this test proves nothing');
-    const block = { ...tank1, shape: { kind: 'block', width: 2, height: 4 } } as const;
-    const withBlock = { ...scene, actors: [tank0, block] };
-    expect(() => bindObjects(scene)).not.toThrow(); // the edit is what is refused
-    expect(() => layout(withBlock)).toThrow(/E508/);
+  it("binds a band's block to the ball, beside its players", () => {
+    const { withBlock } = tankAndBlock();
+    expect(bindObjects(withBlock).map((b) => [b.band, b.holder, b.object])).toEqual([
+      ['hud', 'score p0', 'p0'],
+      ['hud', 'score p1', 'p1'],
+      ['field', 'tank0', 'p0'],
+      ['field', 'puck', 'ball'],
+    ]);
+  });
+
+  /** E508, narrowed: the ball is one object, so a band's second block has none. */
+  it('refuses a second block in one band with E508, naming it', () => {
+    const { withBlock, block } = tankAndBlock();
+    const second = { ...block, name: 'puck2' };
+    const crowded = { ...withBlock, actors: [...withBlock.actors, second] };
+    expect(() => bindObjects(withBlock)).not.toThrow(); // the second block is what is refused
+    expect(() => bindObjects(crowded)).toThrow(/E508.*puck2/s);
+  });
+
+  /**
+   * E509. The ball draws in COLUPF and its width sits in CTRLPF, both written
+   * once per scene. tank-arena's walls are $0E, so a white block agrees with
+   * them and a red one does not.
+   */
+  it('refuses a block whose colour differs from the playfield, with E509', () => {
+    const { withBlock, block } = tankAndBlock();
+    const walls = withBlock.playfields[0]?.color;
+    expect(walls).toBe(0x0e);
+    const red = { ...withBlock, actors: [withBlock.actors[0], { ...block, color: 0x46 }] };
+    expect(() => bindObjects(withBlock)).not.toThrow();
+    expect(() => bindObjects(red as typeof withBlock)).toThrow(/E509.*COLUPF/s);
+  });
+
+  it('refuses two blocks in different bands that disagree on colour or width, with E509', () => {
+    // In a third band of its own: beside the HUD's scores it would be E511.
+    const { withBlock: base, block } = tankAndBlock();
+    const court = { name: 'court', height: 20, span: block.span };
+    const withBlock = { ...base, bands: [...base.bands, court] };
+    const inHud = { ...block, name: 'puck2', band: 'court' };
+    const agree = { ...withBlock, actors: [...withBlock.actors, inHud] };
+    expect(() => bindObjects(agree)).not.toThrow(); // one block per band, alike: fine
+    const recolour = {
+      ...agree,
+      playfields: [],
+      actors: [...withBlock.actors, { ...inHud, color: 0x46 }],
+    };
+    expect(() => bindObjects(recolour)).toThrow(/E509.*colours/s);
+    const widen = {
+      ...agree,
+      actors: [
+        ...withBlock.actors,
+        { ...inHud, shape: { kind: 'block', width: 4, height: 4 } } as const,
+      ],
+    };
+    expect(() => bindObjects(widen)).toThrow(/E509.*wide/s);
+  });
+
+  /**
+   * The ball kernel writes no playfield, so a walled band with a ball has no
+   * kernel. Refused by the selector, rather than drawn without its side walls.
+   */
+  it('refuses a ball in a band with a playfield, with E601', () => {
+    const { withBlock } = tankAndBlock();
+    expect(() => layout(withBlock)).toThrow(/E601.*the ball and a playfield/s);
   });
 });
+
+/** tank-arena with tank1 replaced by a white 2x4 block, in the walls' colour. */
+function tankAndBlock() {
+  const scene = tankArena().scene;
+  const [tank0, tank1] = scene.actors;
+  if (!tank0 || !tank1) throw new Error('the example lost its actors; this test proves nothing');
+  const block = {
+    ...tank1,
+    name: 'puck',
+    color: 0x0e,
+    shape: { kind: 'block', width: 2, height: 4 },
+  } as const;
+  return { withBlock: { ...scene, actors: [tank0, block] }, block };
+}
 
 describe('layout', () => {
   // The decomposition the ledger consumes. Every line count here comes from
@@ -97,5 +166,35 @@ describe('layout', () => {
     expect(byKind.get('transition')).toBe('derived'); // repositionLines(2)
     expect(byKind.get('entry')).toBe('template'); // two-sprite-static-field
     expect(byKind.get('loop')).toBe('solved'); // the remainder
+  });
+});
+
+/**
+ * E511. A band's scores and its actors are drawn by different kernels, and
+ * nothing draws both. Before this, a borderless band holding both took the
+ * field path: its scores were bound to P0/P1 and never drawn, and its actors
+ * were drawn through whichever GRP their index named -- a 262-line frame with
+ * no diagnostic. A walled band holding both was wrong the same way on main.
+ */
+describe('a band holding both scores and actors', () => {
+  it('refuses a block beside the HUD scores', () => {
+    const { withBlock, block } = tankAndBlock();
+    const inHud = { ...block, name: 'puck', band: 'hud' };
+    const tank0 = withBlock.actors[0];
+    if (!tank0) throw new Error('the example lost its actors; this test proves nothing');
+    const scene = { ...withBlock, playfields: [], actors: [tank0, inHud] };
+    expect(() => bindObjects(scene)).toThrow(/E511.*"hud"/s);
+  });
+
+  it('refuses a score in a walled field beside its tanks', () => {
+    const scene = tankArena().scene;
+    const [p0, p1] = scene.scores;
+    const [tank0] = scene.actors;
+    if (!p0 || !p1 || !tank0)
+      throw new Error('the example lost its holders; this test proves nothing');
+    // One tank, so the field binds two objects and E501 cannot be what fires.
+    const mixed = { ...scene, scores: [p0, { ...p1, band: 'field' }], actors: [tank0] };
+    expect(() => bindObjects(scene)).not.toThrow(); // the move is what is refused
+    expect(() => bindObjects(mixed)).toThrow(/E511.*"field"/s);
   });
 });

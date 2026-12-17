@@ -1,3 +1,4 @@
+import { BALL_POSITIONING_OFFSET, POSITIONING_OFFSET } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { Objects, Present } from '../src/index.ts';
 
@@ -171,5 +172,21 @@ describe('the playfield', () => {
     const o = new Objects();
     o.pf2 = 0x01; // D0 is PF2's first block: pixels 48-51
     expect(pixels(o, Present.PF).filter((x) => x < 80)).toEqual([48, 49, 50, 51]);
+  });
+});
+
+describe("the runtime's positioning offsets against the strobe delays", () => {
+  /**
+   * The runtime bounds a player by x + 3 and the ball by x + 2, and the
+   * emulator lands them with strobe delays of 8 and 7. Both pairs were measured
+   * against Stella, separately. They are one fact seen from two packages: the
+   * ball lands one pixel left of a player because it strobes one colour clock
+   * earlier. Holding the differences equal stops either side drifting alone.
+   */
+  it('puts the ball one pixel left of a player by both accounts', () => {
+    expect(POSITIONING_OFFSET - BALL_POSITIONING_OFFSET).toBe(
+      Objects.PLAYER_STROBE_DELAY - Objects.MISSILE_STROBE_DELAY,
+    );
+    expect(POSITIONING_OFFSET - BALL_POSITIONING_OFFSET).toBe(1); // and is not 0 = 0
   });
 });

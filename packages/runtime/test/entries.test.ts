@@ -34,6 +34,13 @@ describe('entry costs against the measurements', () => {
     expect(entryById('bcd-score-band')?.cost.entryLines).toBe(0);
   });
 
+  // MEASURED 2026-12-17: the entry row primes zeros on line 58 and the loop
+  // renders from 59 (paddles-and-ball-1line.asm and the reference).
+  it('charges the ball field one entry line and no exit lines, as measured', () => {
+    expect(entryById('two-sprite-ball-field')?.cost).toEqual({ entryLines: 1, exitLines: 0 });
+    expect(entryById('two-sprite-ball-field')?.perLineData).toBe(true);
+  });
+
   it('marks only the run kernel as not rewriting per-line data', () => {
     expect(entryById('solid-run')?.perLineData).toBe(false);
     expect(entryById('two-sprite-static-field')?.perLineData).toBe(true);
@@ -89,6 +96,16 @@ describe('declared writes', () => {
       'PF0',
       'PF1',
       'PF2',
+    ]);
+  });
+
+  it('gives the ball field its player colours, both sprites and the ball, and no playfield', () => {
+    expect(writeNames('two-sprite-ball-field')).toEqual([
+      'COLUP0',
+      'COLUP1',
+      'ENABL',
+      'GRP0',
+      'GRP1',
     ]);
   });
 

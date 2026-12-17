@@ -79,6 +79,22 @@ export interface TemplateEntry {
 }
 
 /**
+ * The largest x `PosObjectX` places in its two lines.
+ *
+ * MEASURED 2026-12-17, in our emulator and in Stella: 262 lines at x = 149,
+ * 263 at x = 150, for the ball in vertical blank and for a paddle at a visible
+ * boundary. At 150 the divide loop runs 11 times and the routine's closing
+ * `sta WSYNC` lands on cycle 76, which is the next line. `positionLines` and
+ * `repositionLines` hold only up to here, so every positioned x is held to it:
+ * `movementBounds` caps `xMax`, and layout refuses an authored x past it
+ * (E510). Where an object lands at 150 or more is unmeasured.
+ *
+ * tank-arena never reaches it (its bounds stop at 145). A borderless field
+ * can, which is how rally found it.
+ */
+export const POSITIONABLE_X_MAX = 149;
+
+/**
  * Visible scanlines charged to reposition `count` movable objects at a band
  * boundary.
  *
@@ -162,10 +178,27 @@ export interface Applicability {
    * picks a template to draw a priming line.
    */
   readonly kinds: readonly RowGroupKind[];
-  /** Movable TIA objects the entry can bind. A region may ask for fewer. */
+  /** PLAYER objects the entry can bind. A region may ask for fewer. */
   readonly objects: number;
   /** The formation strategy the entry draws with. */
   readonly copies: CopyMode;
+  /**
+   * Whether the entry draws the TIA ball. Matched EXACTLY, not as a capability.
+   *
+   * A kernel that draws the ball spends its per-line cycles on it and has its
+   * own vertical model, so it is not a drop-in for a request without one. And
+   * both field kernels cost one entry line, so as a capability the tie-break
+   * would go alphabetical and hand tank-arena's field to the ball kernel.
+   */
+  readonly ball: boolean;
+  /**
+   * Whether the entry draws the band's playfield on its lines. A capability: a
+   * region with a playfield needs it, and a region without one may be drawn by
+   * an entry that has it, given an empty playfield. Without this, a walled band
+   * with a ball would select the ball kernel, which writes no PF, and lose its
+   * side walls with a balanced ledger.
+   */
+  readonly playfield: boolean;
 }
 
 /**
@@ -181,9 +214,13 @@ export interface Applicability {
 export interface BandRequirement {
   readonly band: string;
   readonly kind: RowGroupKind;
-  /** Movable TIA objects the region needs drawn. */
+  /** PLAYER objects the region needs drawn. The ball is `ball`. */
   readonly objects: number;
   readonly copies: CopyMode;
+  /** The region draws the ball. */
+  readonly ball: boolean;
+  /** The region draws a playfield on its lines. */
+  readonly playfield: boolean;
   readonly span: Span;
 }
 

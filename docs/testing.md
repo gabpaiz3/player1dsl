@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-547 tests across 45 files, regenerated from the suite on 2026-12-17. It had said 116 across
+598 tests across 47 files, regenerated from the suite on 2026-12-17. It had said 116 across
 14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.
@@ -48,18 +48,20 @@ layer they need.
 | `timing-fixtures.test.ts` | 3 | WSYNC and the 6532 timer, each isolated by its own diagnostic ROM |
 | `write-timing.test.ts` | 3 | A bus access lands on the instruction's final cycle |
 | `trace.test.ts` | 5 | TIA write tracing and late-write detection |
-| `objects.test.ts` | 18 | Player position, NUSIZ copies, HMOVE motion, and the playfield's bit order |
+| `objects.test.ts` | 19 | Player position, NUSIZ copies, HMOVE motion, and the playfield's bit order; the runtime's player and ball positioning offsets held to the strobe delays |
 | `collision.test.ts` | 12 | The fifteen collision latches: level rather than edged, and cleared by CXCLR |
 | `golden.test.ts` | 33 | Controller injection, the golden trace format, and the comparator |
 | `kernel-fixtures.test.ts` | 35 | The kernel fixtures' measured line costs, including the reposition rule: 3n at n = 2 (tank-arena) and n = 3 (`ball-and-paddles-separated.asm`), while `ball-and-paddles.asm` still records the old back-to-back 2n + 1. Rally's phase B: a ball placed in vertical blank held through a paddles-only boundary, with its no-HMCLR known-positive, and both candidate field kernels' per-line cycles, hblank write placement, boundary and entry cost, page placement, the absolute lines each object renders on, (b)'s pairing of paddle y, and ball-against-paddle contact edges |
 | `rally-field-reference.test.ts` | 30 | `examples/rally/reference/field.asm`, the field kernel the compiler is held to, with top-referenced y: 262 lines in six RAM-set cases (both field edges included), the band at lines 58-231, each object's lines and position, the art top row first, every GRP0/GRP1/ENABL write in blank at its pinned clock, ENABL's exact values, 74 cycles a line, page placement. The field-band comparison in `support/field-band.ts` (records, per-line drawn values, starting register state, object positions) accepts the reference and rejects its one-instruction known-positive, a single moved ENABL record, an ENABL out of blank, an entry row computing counter 173, and the ten wrong ROMs review built (a position put back in overscan, and two that flicker, caught because two consecutive frames are compared) |
+| `rally-field-emitted.test.ts` | 21 | The compiler's field band (a static build of the rally surface fixture) against the reference in all six cases, through `compareFieldBands`; 262 lines with three objects placed in vertical blank, the first check of `positionLines(3)`; the ball at x + 2 and RESBL only in vertical blank; 74 cycles a loop line and 73 on the last, from the trace; the loop count from the ledger; page placement; CTRLPF and COLUPF; a sprite drawn top row first; ENABL off after the band; movement bounds read from a ruled build and checked on the trace, whole at each bound and a row short one step past; a 263-line frame at x = 150 and `E510` for an authored actor or score there |
+| `borderless-field.test.ts` | 8 | A band of actors with no playfield: 262 lines with and without a height, static and ruled (it was `E503`, and a 518-line frame); no playfield drawn; the left clamp at x = 0; `E511` for a band holding scores and actors (a block in the HUD, a score in the field); `E512` for an object too tall for the ball kernel's table, at 84 lines in a 173-line field and not at 83 |
 | `tia-fixtures.test.ts` | 19 | The TIA diagnostic ROMs against Stella's answers: one HMOVE moving every object, where RESPx, RESMx and RESBL land, the second-call displacement, and the landing-sweep instrument with its four-point known-positive |
 | `positioning-gap.test.ts` | 17 | No positioning call strobes HMCLR on the previous call's HMOVE line, in both ROMs and both regions; every tank lands at x + 3 for every x; the shipped gaps equal the Stella-verified ones; each landing-sweep fixture has the gap it was measured at; every fixture's divide loop is page-safe; rally's phase-B fixtures and field reference run at the 258 and 261 gaps the remedy was verified at |
 | `tank-arena-behaviour.test.ts` | 3 | Movement clamping and the measured bound asymmetry |
 | `static-build.test.ts` | 9 | A compiler-emitted ROM against the hand-written reference: 4096 bytes, 262 lines 3/37/192/30, and golden frame 0's visible region record for record |
 | `rules-behaviour.test.ts` | 14 | The compiled tank-arena obeys its own rules: clamps, one joystick per tank, debounced scoring, all ninety golden frames, and 262-line frames under rules longer than a scanline |
-| `scene-shapes.test.ts` | 6 | Scenes one edit away from the example, compiled and run: actors in the first band, fewer scores than objects, a named movement bound, actors drawn from different sprites |
-| `later-band-scores.test.ts` | 7 | A score band after the first: it builds, positions its scores at their declared x and draws its own digits; three and four scores hold 262 lines, static and with rules; the glyph-pointer line it costs is charged under `E705` |
+| `scene-shapes.test.ts` | 7 | Scenes one edit away from the example, compiled and run: actors in the first band, and one of them drawn where its rule moved it; fewer scores than objects, a named movement bound, actors drawn from different sprites |
+| `later-band-scores.test.ts` | 7 | A score band after the first: it builds, positions its scores at their declared x and draws its own digits; three and four scores hold 262 lines, static and with rules; the glyph-pointer line it costs is charged under `E705`, in a scene that binds only P0 so the flip stays constructible |
 
 ### Assembler — `packages/assembler/test/`
 
@@ -73,16 +75,16 @@ layer they need.
 | File | Tests | Covers |
 |---|---|---|
 | `catalog.test.ts` | 10 | The catalog's own invariants, fed deliberately malformed entries |
-| `entries.test.ts` | 10 | The three entries against the measurements that produced them |
+| `entries.test.ts` | 12 | The four entries against the measurements that produced them |
 | `costs.test.ts` | 8 | `positionLines` (3n - 1), `repositionLines` (3n), and template entry costs |
-| `select.test.ts` | 9 | Selection, its tie-break, and the two ways a request goes unsatisfied |
+| `select.test.ts` | 13 | Selection, its tie-break, and the ways a request goes unsatisfied; the ball matched exactly, so tank-arena's field stays on the tank kernel, and a ball over a playfield refused |
 | `timing-agreement.test.ts` | 3 | Declared write timing against the emulator's hardware table |
 | `registers.test.ts` | 7 | The emitter's equates against that same table |
 | `cycles.test.ts` | 20 | The cycle model against the CPU, worst-case costing, and `fragmentCosts`' split on WSYNC |
 | `frame.test.ts` | 9 | The NTSC frame driver, counted in WSYNCs |
-| `emit.test.ts` | 20 | Scanlines emitted against scanlines charged, including the line between positioning calls, and registers written against registers declared |
+| `emit.test.ts` | 23 | Scanlines emitted against scanlines charged, including the line between positioning calls, and registers written against registers declared, the ball field's included; its GRP0, GRP1, ENABL order; the padded sprite table's layout |
 | `positioning-routine.test.ts` | 1 | The emitted `PosObjectX` keeps its divide loop on one page behind every amount of preceding code from 0 to 255 bytes |
-| `bounds.test.ts` | 6 | Movement bounds derived from geometry |
+| `bounds.test.ts` | 9 | Movement bounds derived from geometry; `xMin` floored at 0 with no wall, the ball's x + 2, and `xMax` capped at 149 |
 | `collisions.test.ts` | 8 | Which latch bit a pair of objects reads |
 | `font.test.ts` | 6 | The digit font against the glyph bytes the golden records |
 
@@ -97,17 +99,17 @@ layer they need.
 | `tank-arena.test.ts` | 6 | The example parses and matches the reference ROM's constants |
 | `check.test.ts` | 52 | Name resolution, range checks, and that no hardware detail leaks into the game IR; rally's forms reaching the IR, and every phase A code (`E220`, `E221`, `E222`, `E707`) with the reused ones it raises; a `+=` amount range-checked, and the compiler's debounce flags out of a rule's reach |
 | `ram.test.ts` | 12 | Allocation, the stack reservation, and determinism |
-| `layout.test.ts` | 8 | Binding objects to bands and decomposing a scene into row groups, and `E508` refusing a block rather than binding it to a player |
+| `layout.test.ts` | 14 | Binding objects to bands and decomposing a scene into row groups; a block bound to the ball, `E508` for a second block in one band, `E509` for a block that disagrees with the playfield or another block, `E601` for a ball over a playfield, and `E511` for a band holding scores and actors, walled or not |
 | `ledger.test.ts` | 9 | The line ledger: the derived field height, frame-line placement, the E503 gate measured against a balance point it asserts, and `formatLedger` |
 | `rules.test.ts` | 24 | Lowering moves, score additions and collision rules to assembly, `E708` for a move it does not lower, and no control found on Object.prototype |
-| `build.test.ts` | 10 | `build` refusing, with `E708`, each rule form it used to drop or mis-lower without a word; an `int8` initial value stored as its two's complement byte |
+| `build.test.ts` | 12 | `build` refusing, with `E708`, each rule form it used to drop or mis-lower without a word; an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary |
 | `budget.test.ts` | 7 | The vertical-blank cycle budget, and the 48-cycle premise that the deletion of E704 rests on |
 
 ### CLI — `packages/cli/test/`
 
 | File | Tests | Covers |
 |---|---|---|
-| `cli.test.ts` | 10 | `p1 check` and `p1 fmt` exit codes and output, including E503 on a frame that does not balance and E508 on the rally fixture's block |
+| `cli.test.ts` | 10 | `p1 check` and `p1 fmt` exit codes and output, including E503 on a frame that does not balance, and the rally fixture's report with its puck drawn by the ball |
 | `build.test.ts` | 9 | `p1 build --static`, and its ledger agreeing with `p1 check`'s |
 
 `run()` returns an exit code and never calls `process.exit`, so the CLI is tested without

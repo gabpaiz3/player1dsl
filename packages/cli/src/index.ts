@@ -12,6 +12,7 @@ import {
   build,
   buildLedger,
   check,
+  checkBallKernelHeights,
   formatLedger,
   kernelObjects,
   layout,
@@ -162,8 +163,27 @@ export async function run(argv: readonly string[]): Promise<number> {
     // short frame, so reaching this print means the frame balances. The catch
     // below already reports P1Error diagnostics and returns 1, so nothing new
     // is needed here.
+    const ledger = buildLedger(ir_layout);
+    checkBallKernelHeights(ir, ledger);
     console.log('');
-    console.log(formatLedger(buildLedger(ir_layout)));
+    console.log(formatLedger(ledger));
+
+    // Which TIA object draws each logical holder. AGENTS.md keeps the
+    // logical/physical split explicit, so the compiler's choice is printed
+    // rather than left in the source -- a block becomes the ball here.
+    console.log('');
+    console.log('Objects');
+    const vblank = new Set(ir_layout.vblank);
+    for (const band of ir.scene.bands) {
+      const bound = ir_layout.bindings.filter((b) => b.band === band.name);
+      if (bound.length === 0) continue;
+      const list = bound
+        .map(
+          (b) => `${b.holder} -> ${b.object}${vblank.has(b) ? ' (placed in vertical blank)' : ''}`,
+        )
+        .join(', ');
+      console.log(`  ${band.name.padEnd(8)} ${list}`);
+    }
     return 0;
   } catch (error) {
     if (isP1Error(error)) {

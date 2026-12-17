@@ -16,6 +16,8 @@
 import { assembleSource } from '@player1dsl/assembler';
 import { type Diagnostic, P1Error } from '@player1dsl/parser';
 import {
+  BALL_POSITIONING_OFFSET,
+  ballLoopLabels,
   CPU_CYCLES_PER_SCANLINE,
   collisionLatch,
   cycleCost,
@@ -35,6 +37,8 @@ import {
   type ObjectBinding,
   type ObjectDraw,
   PLAYFIELD_BIT_PIXELS,
+  POSITIONING_OFFSET,
+  paddedSpriteTable,
   positioningRoutine,
   positionLines,
   type RowGroupCode,
@@ -340,6 +344,24 @@ const CTRLPF_MODE: Readonly<Record<PlayfieldIr['mode'], number>> = {
   asymmetric: 0x00,
 };
 
+/**
+ * The ball's width as CTRLPF D4-D5: 1, 2, 4 or 8 pixels. The checker's E220
+ * admits only these four. A width this table lacks throws rather than reading
+ * as 0, which `|` would turn into a 1-pixel ball.
+ */
+const CTRLPF_BALL: ReadonlyMap<number, number> = new Map([
+  [1, 0x00],
+  [2, 0x10],
+  [4, 0x20],
+  [8, 0x30],
+]);
+
+function ballSizeBits(width: number): number {
+  const bits = CTRLPF_BALL.get(width);
+  if (bits === undefined) throw new Error(`the ball cannot be ${width} pixels wide`);
+  return bits;
+}
+
 /** A symbol the assembler will accept, built from an authored name. */
 function symbol(name: string): string {
   return name.replace(/[^A-Za-z0-9]/g, '');
@@ -349,6 +371,14 @@ function spriteLabel(name: string): string {
   const clean = symbol(name);
   return `${clean.charAt(0).toUpperCase()}${clean.slice(1)}Sprite`;
 }
+
+/** The ball kernel's copy of a sprite: 256 bytes, page-aligned. See `paddedSpriteTable`. */
+function paddedLabel(name: string): string {
+  return `${spriteLabel(name)}Padded`;
+}
+
+/** The kernel that draws rally's field: two players and the ball, one line a pass. */
+const BALL_FIELD = 'two-sprite-ball-field';
 
 /** Zero-page names for one band's kernel scratch, by binding order. */
 function gfxSymbol(index: number): string {
@@ -497,35 +527,52 @@ function glyphObjects(
 }
 
 /**
- * The sprite an actor is drawn from.
- *
- * Throws for a block rather than guessing at one: `bindObjects` refuses every
- * block with E508 until the ball is bound, so a block reaching this is a layer
- * that stopped holding its line, not a scene to draw.
+ * The sprite an actor is drawn from. Only a sprite actor has one: a block is
+ * drawn by the ball, whose shape is its own `width` and `height`.
  */
-function spriteOf(actor: ActorIr, sprites: readonly SpriteIr[]): SpriteIr {
-  if (actor.shape.kind !== 'sprite') {
-    throw new Error(`actor "${actor.name}" is a block, which nothing here can draw yet`);
-  }
+function spriteOf(
+  actor: ActorIr & { readonly shape: { readonly kind: 'sprite' } },
+  sprites: readonly SpriteIr[],
+): SpriteIr {
   const name = actor.shape.sprite;
   const sprite = sprites.find((s) => s.name === name);
   if (!sprite) throw new Error(`actor "${actor.name}" uses sprite "${name}", which is gone`);
   return sprite;
 }
 
-/** The objects one field row group draws: one sprite per actor in the band. */
+/** An actor's drawn width and height, from its sprite or its block. */
+function shapeOf(
+  actor: ActorIr,
+  sprites: readonly SpriteIr[],
+): { readonly width: number; readonly height: number; readonly sprite: SpriteIr | null } {
+  if (actor.shape.kind === 'block') {
+    return { width: actor.shape.width, height: actor.shape.height, sprite: null };
+  }
+  const sprite = spriteOf({ ...actor, shape: actor.shape }, sprites);
+  return { width: sprite.width, height: sprite.height, sprite };
+}
+
+/**
+ * The objects one field row group draws: one per actor in the band.
+ *
+ * A sprite is read from a table; the ball has none, and draws `height` lines
+ * of its own width. Which table a sprite is read from is the KERNEL's choice:
+ * the tank kernel reads its rows from the sprite's own table, and the ball
+ * kernel from a padded, page-aligned copy (`paddedLabel`).
+ */
 function fieldObjects(
   actors: readonly ActorIr[],
   sprites: readonly SpriteIr[],
   bindings: readonly ObjectBinding[],
+  table: (sprite: SpriteIr) => string,
 ): ObjectDraw[] {
   return actors.map((actor, i) => {
-    const sprite = spriteOf(actor, sprites);
+    const { height, sprite } = shapeOf(actor, sprites);
     return {
       object: objectFor(bindings, actor.name),
       color: actor.color,
-      table: spriteLabel(sprite.name),
-      height: sprite.height,
+      ...(sprite ? { table: table(sprite) } : {}),
+      height,
       y: `${actor.name}_y`,
       gfx: gfxSymbol(i),
     };
@@ -599,6 +646,7 @@ function codeFor(
   const scores = scene.scores.filter((s) => s.band === group.band);
   const actors = scene.actors.filter((a) => a.band === group.band);
 
+  const walled = scene.playfields.some((p) => p.band === group.band);
   const content =
     group.kind === 'glyphs'
       ? {
@@ -609,8 +657,12 @@ function codeFor(
       : group.kind === 'run'
         ? { playfield: SOLID_ROW, objects: [] }
         : {
-            playfield: SIDE_ROW,
-            objects: fieldObjects(actors, sprites, bindings),
+            // A borderless field writes PF as 0 rather than drawing an arena's
+            // side walls in a band that has none.
+            playfield: walled ? SIDE_ROW : ([0, 0, 0] as const),
+            objects: fieldObjects(actors, sprites, bindings, (sprite) =>
+              template.id === BALL_FIELD ? paddedLabel(sprite.name) : spriteLabel(sprite.name),
+            ),
             scratch: SCRATCH,
           };
 
@@ -724,6 +776,8 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     );
   }
 
+  checkBallKernelHeights(game, ledger);
+
   const objects = kernelObjects(ir, scene);
   const ram = allocateGameRam(game, objects, scene.scores.length);
 
@@ -747,11 +801,12 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ...code.body,
   ]);
 
-  // The first band positions its objects in vertical blank, where the HMOVE
-  // comb falls on a line nothing draws. That is why `positionLines` is charged
-  // here and `repositionLines` -- one line more -- at the visible boundary.
-  const firstBand = scene.bands[0];
-  const firstBindings = ir.bindings.filter((b) => b.band === firstBand?.name);
+  // Vertical blank positions every object no earlier band draws -- the first
+  // band's, and any a later band introduces, such as rally's ball. The HMOVE
+  // comb falls there on a line nothing draws. That is why `positionLines` is
+  // charged here and `repositionLines` -- one line more -- at a visible
+  // boundary. Layout made the list; it is not re-derived here.
+  const vblankBindings = ir.vblank;
   const pointerBlocks = scene.scores.map((score) =>
     digitPointers(
       [{ variable: `${score.name}_score`, pointer: digitPointer(scene, score) }],
@@ -774,7 +829,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const boundsFor = (actorName: string): MovementBounds => {
     const actor = scene.actors.find((a) => a.name === actorName);
     if (!actor) throw new Error(`no actor named "${actorName}" to bound`);
-    const sprite = spriteOf(actor, game.sprites);
+    const shape = shapeOf(actor, game.sprites);
     const row = ledger.rows.find((r) => r.band === actor.band && r.kind === 'loop');
     if (!row) {
       throw new Error(
@@ -782,11 +837,28 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
           'knows which scanlines the actor may move between.',
       );
     }
+    // No playfield, no wall: the bound is the screen's edge. The ball lands at
+    // x + 2 and a player at x + 3, both measured against Stella.
+    const walled = scene.playfields.some((p) => p.band === actor.band);
+    const ball = objectFor(ir.bindings, actorName) === 'ball';
+    // A field kernel that primes one line ahead renders the entry row's
+    // zeros on its first loop line, so the first line it can draw an object on
+    // is the one after. Read from the trace for the ball kernel: at the yMax
+    // this gives an object draws all its rows, and one line higher loses its
+    // top row (rally-field-emitted.test.ts).
+    //
+    // The TANK kernel has the same property and is NOT corrected here: at its
+    // yMax (158 in tank-arena) a tank draws 7 rows of 8, measured 2026-12-17.
+    // Correcting it moves tank-arena's up-clamp constant and its ROM, and
+    // turns one rules-behaviour pin red, so it waits for a decision rather
+    // than riding in with rally.
+    const firstDrawn = row.template === BALL_FIELD ? row.firstLine + 1 : row.firstLine;
     return movementBounds({
-      wallPixels: PLAYFIELD_BIT_PIXELS,
-      spriteWidth: sprite.width,
-      spriteHeight: sprite.height,
-      fieldFirstLine: row.firstLine,
+      wallPixels: walled ? PLAYFIELD_BIT_PIXELS : 0,
+      positioningOffset: ball ? BALL_POSITIONING_OFFSET : POSITIONING_OFFSET,
+      spriteWidth: shape.width,
+      spriteHeight: shape.height,
+      fieldFirstLine: firstDrawn,
       fieldLastLine: row.lastLine,
       counterOrigin: row.lastLine + 2,
     });
@@ -797,10 +869,15 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ? { blank: [], overscan: [] }
     : lowerRules(game, boundsFor, bindingFor);
 
+  // A score's x is a constant. An actor's is the RAM byte its rules move, so
+  // it is loaded from there: with `#x`, a ball placed here would be drawn at
+  // its starting x forever while its byte moved, with a 262-line frame.
   const setup = emitTransition({
-    moves: firstBindings.map((binding) => ({
+    moves: vblankBindings.map((binding) => ({
       object: binding.object,
-      x: `#${holderX(binding.holder, scene)}`,
+      x: binding.holder.startsWith('score ')
+        ? `#${holderX(binding.holder, scene)}`
+        : `${binding.holder}_x`,
     })),
     visible: false,
   });
@@ -827,11 +904,27 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ]);
   }
   const playfield = scene.playfields[0];
+  // The ball draws in the playfield's colour and its width sits beside the
+  // playfield's mode in CTRLPF, so both come from whichever the scene has.
+  // E509 has refused every scene in which a block and a playfield, or two
+  // blocks, disagree, so the first block speaks for all of them.
+  const block = scene.actors.find((a) => a.shape.kind === 'block');
+  const ballWidth = block?.shape.kind === 'block' ? block.shape.width : null;
   const init = emitInit(
     scene,
-    playfield?.color ?? 0,
-    playfield?.mode ?? 'reflect',
+    playfield?.color ?? block?.color ?? 0,
+    (playfield ? CTRLPF_MODE[playfield.mode] : 0) |
+      (ballWidth === null ? 0 : ballSizeBits(ballWidth)),
     initialState(game),
+  );
+
+  const ballBands = new Set(
+    ledger.rows.filter((r) => r.kind === 'loop' && r.template === BALL_FIELD).map((r) => r.band),
+  );
+  const ballKernelSprites = new Set(
+    scene.actors.flatMap((a) =>
+      ballBands.has(a.band) && a.shape.kind === 'sprite' ? [a.shape.sprite] : [],
+    ),
   );
 
   const data = [
@@ -849,6 +942,11 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
       '',
       ...emitTable(spriteLabel(sprite.name), sprite.rows, 8),
     ]),
+    // Only the sprites a ball-kernel band draws, because each copy costs a
+    // page: tank-arena's ROM does not move.
+    ...game.sprites
+      .filter((sprite) => ballKernelSprites.has(sprite.name))
+      .flatMap((sprite) => ['', ...paddedSpriteTable(paddedLabel(sprite.name), sprite.rows)]),
   ];
 
   // Rule lines are MEASURED from the emitted text, not multiplied out from a
@@ -856,7 +954,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // ceil(cycles / 76) of them -- so `moveRules * 4` was right only while every
   // fragment happened to fit inside one line, and a collision rule with three
   // actions produced a 263-line frame the moment one did not.
-  const positioning = positionLines(firstBindings.length);
+  const positioning = positionLines(vblankBindings.length);
   const blankRuleLines = ruleLines(rules.blank, ram, 'vertical-blank');
   const overscanRuleLines = ruleLines(rules.overscan, ram, 'overscan');
 
@@ -907,15 +1005,99 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     data,
   }).join('\n');
 
-  const { rom } = assembleSource(`${source}\n`, `${game.title}.asm`);
+  const { rom, symbols } = assembleSource(`${source}\n`, `${game.title}.asm`);
   if (rom.byteLength !== CARTRIDGE_BYTES) {
     throw new Error(
       `the assembled image is ${rom.byteLength} bytes, not ${CARTRIDGE_BYTES}: ` +
         'a 4 KiB cartridge is defined by its vectors sitting at $FFFC',
     );
   }
+  checkBallKernelPlacement(ir, symbols, [...ballKernelSprites].map(paddedLabel));
 
   return { rom, source: `${source}\n`, ledger, budget };
+}
+
+/**
+ * E512: an object too tall for the ball kernel's padded table.
+ *
+ * The table holds an object's rows at index 0 and at 256 - H + 1 .. 255, and
+ * `X - y` reaches up to the loop's line count. Past `height + lines > 256` the
+ * subtraction lands on the object's own rows again, and it would draw a second
+ * time further down the field. The emitter's guard throws on it; this raises it
+ * as a diagnostic first, where `p1 check` sees it too.
+ */
+export function checkBallKernelHeights(game: GameIr, ledger: Ledger): void {
+  const diagnostics: Diagnostic[] = [];
+  for (const row of ledger.rows) {
+    if (row.kind !== 'loop' || row.template !== BALL_FIELD) continue;
+    for (const actor of game.scene.actors.filter((a) => a.band === row.band)) {
+      const { height } = shapeOf(actor, game.sprites);
+      if (height + row.lines <= 256) continue;
+      diagnostics.push({
+        code: 'E512',
+        message:
+          `actor "${actor.name}" is ${height} lines tall in band "${row.band}", whose ` +
+          `${row.lines}-line loop leaves room for ${256 - row.lines}`,
+        span: actor.span,
+        hint:
+          'the ball kernel reads each object through a 256-entry table indexed by the line ' +
+          'counter, so a taller one would be drawn twice. Make it shorter, or the band shorter.',
+      });
+    }
+  }
+  if (diagnostics.length > 0) throw new P1Error(diagnostics);
+}
+
+/**
+ * Whether a loop from `start` whose branch is followed by `after` pays a
+ * page-crossing cycle on its taken branch. The 6502 charges by the page of the
+ * address AFTER the branch, so a loop whose last byte is $F0FF and whose
+ * branch target is on page $F0 still crosses: `after` is $F100. Comparing the
+ * last byte instead read that loop as safe, and it ran 75 cycles a line (PR
+ * 16's review).
+ */
+export function crossesPage(start: number, after: number): boolean {
+  return start >> 8 !== after >> 8;
+}
+
+/**
+ * The placement the ball kernel's 74 cycles rest on, read back from the
+ * assembled symbols.
+ *
+ * The emitter aligns both halves -- the padded tables to a page, the loop to a
+ * block it fits in -- and this confirms the assembler put them there. It is
+ * the only check that can: `cycleCost` charges every indexed read and branch
+ * as crossing a page, 77 on this line, so no static bound distinguishes a loop
+ * that crosses from one that does not. A taken `bne` pays by the address
+ * AFTER it, so the loop's end label is that address, not its last byte.
+ */
+function checkBallKernelPlacement(
+  ir: LayoutIr,
+  symbols: ReadonlyMap<string, number>,
+  tables: readonly string[],
+): void {
+  const at = (name: string) => {
+    const address = symbols.get(name);
+    if (address === undefined) throw new Error(`the assembled ROM has no label ${name}`);
+    return address;
+  };
+  ir.rowGroups.forEach((group, index) => {
+    if (group.kind !== 'loop' || group.template !== BALL_FIELD) return;
+    const { loop, end } = ballLoopLabels(`.r${index}`);
+    if (crossesPage(at(loop), at(end))) {
+      throw new Error(
+        `the ball kernel's loop runs $${at(loop).toString(16)}-$${at(end).toString(16)}, ` +
+          'across a page: its branch would cost a cycle the line does not have',
+      );
+    }
+  });
+  for (const table of tables) {
+    if ((at(table) & 0xff) !== 0) {
+      throw new Error(
+        `the padded table ${table} is at $${at(table).toString(16)}, not a page start`,
+      );
+    }
+  }
 }
 
 /**
@@ -931,17 +1113,12 @@ export function buildStatic(game: GameIr): BuildResult {
 /** One-time TIA state and the scene's starting positions. */
 function emitInit(
   scene: SceneIr,
-  wallColor: number,
-  mode: PlayfieldIr['mode'],
+  colupf: number,
+  ctrlpf: number,
   positions: readonly Store[],
 ): string[] {
   return [
     '; --- one-time setup ---',
-    ...stores([
-      ['COLUBK', scene.background],
-      ['COLUPF', wallColor],
-      ['CTRLPF', CTRLPF_MODE[mode]],
-      ...positions,
-    ]),
+    ...stores([['COLUBK', scene.background], ['COLUPF', colupf], ['CTRLPF', ctrlpf], ...positions]),
   ];
 }

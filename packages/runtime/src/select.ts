@@ -54,7 +54,10 @@ export function selectTemplate(
   const drawsThisKind = entries.filter((entry) => entry.applies.kinds.includes(requirement.kind));
   const candidates = drawsThisKind.filter(
     (entry) =>
-      entry.applies.objects >= requirement.objects && entry.applies.copies === requirement.copies,
+      entry.applies.objects >= requirement.objects &&
+      entry.applies.copies === requirement.copies &&
+      entry.applies.ball === requirement.ball &&
+      (entry.applies.playfield || !requirement.playfield),
   );
 
   // The tie-break, stated so it stays true: lowest total line cost, then id
@@ -98,6 +101,35 @@ function unsatisfied(
         `any template provides is ${most}`,
       span: requirement.span,
       hint: 'split the band, or render some of these with the playfield',
+    };
+  }
+
+  const shaped = drawsThisKind.filter(
+    (entry) =>
+      entry.applies.ball === requirement.ball &&
+      (entry.applies.playfield || !requirement.playfield),
+  );
+  if (shaped.length === 0) {
+    const asks = [
+      requirement.ball ? 'the ball' : 'no ball',
+      requirement.playfield ? 'a playfield' : 'no playfield',
+    ].join(' and ');
+    const offered = drawsThisKind
+      .map(
+        (entry) =>
+          `${entry.id} (${entry.applies.ball ? 'ball' : 'no ball'}, ` +
+          `${entry.applies.playfield ? 'playfield' : 'no playfield'})`,
+      )
+      .join(', ');
+    return {
+      code: 'E601',
+      message:
+        `band "${requirement.band}" draws ${asks}, which no template drawing a ` +
+        `"${requirement.kind}" region provides: ${offered}`,
+      span: requirement.span,
+      hint:
+        'the ball kernel spends its spare cycles on the ball and writes no playfield. ' +
+        'Move the block to a band without a playfield, or the playfield to a band without a block.',
     };
   }
 

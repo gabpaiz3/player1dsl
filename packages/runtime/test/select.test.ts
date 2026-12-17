@@ -6,7 +6,16 @@ import { ENTRIES, selectTemplate } from '../src/index.ts';
 const SPAN: Span = { file: 'select.test.ts', line: 7, column: 3 };
 
 function request(overrides: Partial<BandRequirement> = {}): BandRequirement {
-  return { band: 'field', kind: 'loop', objects: 2, copies: 'none', span: SPAN, ...overrides };
+  return {
+    band: 'field',
+    kind: 'loop',
+    objects: 2,
+    copies: 'none',
+    ball: false,
+    playfield: true,
+    span: SPAN,
+    ...overrides,
+  };
 }
 
 /** The id, or the diagnostic code, so a failure reads either way round. */
@@ -29,7 +38,9 @@ describe('selectTemplate', () => {
   });
 
   it('selects bcd-score-band for a glyph region', () => {
-    expect(selected(request({ band: 'hud', kind: 'glyphs' }))).toBe('bcd-score-band');
+    expect(selected(request({ band: 'hud', kind: 'glyphs', playfield: false }))).toBe(
+      'bcd-score-band',
+    );
   });
 
   // THE known-negative for the tie-break. bcd-score-band and
@@ -40,7 +51,9 @@ describe('selectTemplate', () => {
   it('does not let the cheaper score kernel win a region it cannot draw', () => {
     const result = selectTemplate(request());
     expect(result.ok && result.entry.applies.kinds).toContain('loop');
-    expect(selected(request({ kind: 'glyphs' }))).not.toBe('two-sprite-static-field');
+    expect(selected(request({ kind: 'glyphs', playfield: false }))).not.toBe(
+      'two-sprite-static-field',
+    );
   });
 
   // A selector whose result depends on array order changes its output when
@@ -52,7 +65,7 @@ describe('selectTemplate', () => {
     for (const req of [
       request(),
       request({ kind: 'run', objects: 0 }),
-      request({ kind: 'glyphs' }),
+      request({ kind: 'glyphs', playfield: false }),
     ]) {
       const forwards = selectTemplate(req);
       const backwards = selectTemplate(req, reversed);
@@ -111,5 +124,35 @@ describe('when nothing applies', () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('unreachable; narrowed above');
     expect(result.diagnostic.code).toBe('E601');
+  });
+});
+
+/**
+ * Rally's ball kernel is a second `loop` entry, and the two field kernels both
+ * cost one entry line. Matched as a capability, `ball` would let the
+ * alphabetical tie-break hand tank-arena's field to `two-sprite-ball-field`;
+ * the first test below is the one that would go red.
+ */
+describe('the ball', () => {
+  it('keeps a field without a ball on the tank kernel, walled or not', () => {
+    expect(selected(request())).toBe('two-sprite-static-field');
+    expect(selected(request({ playfield: false }))).toBe('two-sprite-static-field');
+  });
+
+  it('selects the ball kernel for a borderless field with a ball', () => {
+    expect(selected(request({ ball: true, playfield: false }))).toBe('two-sprite-ball-field');
+  });
+
+  it('refuses a ball over a playfield, saying what was asked and offered', () => {
+    const result = selectTemplate(request({ ball: true, playfield: true }));
+    if (result.ok) throw new Error(`selected ${result.entry.id}`);
+    expect(result.diagnostic.code).toBe('E601');
+    expect(result.diagnostic.message).toContain('the ball and a playfield');
+    expect(result.diagnostic.message).toContain('two-sprite-ball-field (ball, no playfield)');
+  });
+
+  it('cannot match three players to two players and the ball', () => {
+    expect(selected(request({ objects: 3, playfield: false }))).toBe('E601');
+    expect(selected(request({ objects: 3, ball: true, playfield: false }))).toBe('E601');
   });
 });

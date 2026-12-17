@@ -23,19 +23,21 @@ function capture() {
 
 describe('p1 check', () => {
   /**
-   * Rally's surface checks, and its puck is a block nothing binds until phase
-   * C. `p1 check` reaches the layout, so it must refuse there rather than
-   * print a frame for a scene the compiler cannot draw.
+   * Rally's surface checks, and its puck binds to the ball. Until phase C it
+   * was refused at the layout (E508 at the block); with the ball kernel it
+   * lays out, and the report says which object draws the block and that the
+   * ball is placed in vertical blank, not at the field's boundary.
    */
-  it('refuses the rally surface fixture at the block, with E508', async () => {
+  it('reports the rally surface fixture, with its puck drawn by the ball', async () => {
     const io = capture();
     const code = await run(['check', 'tests/fixtures/p1/rally-surface.p1']);
-    const errors = io.errors();
+    const output = io.out();
     io.restore();
 
-    expect(code).toBe(1);
-    expect(errors).toContain('E508');
-    expect(errors).toContain('puck');
+    expect(code).toBe(0);
+    expect(output).toContain('192 of 192 visible scanlines');
+    expect(output).toContain('puck -> ball (placed in vertical blank)');
+    expect(output).toContain('paddle0 -> p0, paddle1 -> p1');
   });
 
   it('exits 0 and reports the RAM map for a valid project', async () => {

@@ -22,8 +22,11 @@ export type Store = readonly [target: string, value: number];
 export interface ObjectDraw {
   readonly object: TiaObject;
   readonly color: number;
-  /** Label of the graphics table this object's rows are read from. */
-  readonly table: string;
+  /**
+   * Label of the graphics table this object's rows are read from. Absent for
+   * the ball, which has no graphics: it is on or off for `height` lines.
+   */
+  readonly table?: string;
   /** Rows in that table. */
   readonly height: number;
   /** Zero-page symbol holding the object's top line, in loop-counter terms. */
@@ -162,7 +165,10 @@ function emitGlyphs(ctx: EmitContext): RowGroupCode {
   // that `digitPointers` rebuilds each frame. It costs one cycle more per
   // object per line, which is why emit.test.ts asserts the GRP writes still
   // land inside horizontal blank rather than assuming the band still fits.
-  const rows = objects.flatMap((object, i) => [`    lda (${object.table}),y`, `    sta ${grp(i)}`]);
+  const rows = objects.flatMap((object, i) => {
+    if (!object.table) throw new Error(`glyph ${i} has no pointer to read its rows through`);
+    return [`    lda (${object.table}),y`, `    sta ${grp(i)}`];
+  });
 
   return {
     hoist: [],
@@ -241,8 +247,10 @@ function emitLoop(ctx: EmitContext): RowGroupCode {
 
   const perObject = content.objects.flatMap((object, i): string[] => {
     const { gfx, y, table, height } = object;
-    if (!gfx || !y) {
-      throw new Error(`object ${object.object} is drawn by a scanning loop but has no gfx or y`);
+    if (!gfx || !y || !table) {
+      throw new Error(
+        `object ${object.object} is drawn by a scanning loop but has no gfx, y or table`,
+      );
     }
     const blank = `${label}Blank${i}`;
     const store = `${label}Store${i}`;
@@ -282,6 +290,201 @@ function emitLoop(ctx: EmitContext): RowGroupCode {
   };
 }
 
+/** The register an object is drawn through on the ball kernel's lines. */
+const DRAW_REGISTER: Readonly<Partial<Record<TiaObject, string>>> = {
+  p0: 'GRP0',
+  p1: 'GRP1',
+  ball: 'ENABL',
+};
+
+const DRAW_COLOUR: Readonly<Partial<Record<TiaObject, string>>> = {
+  p0: 'COLUP0',
+  p1: 'COLUP1',
+};
+
+/**
+ * The ball kernel's objects in drawing order -- P0, P1, the ball -- whatever
+ * order the band declares them in. That is the reference's order, and it puts
+ * ENABL, the latest of the three hblank writes, last.
+ */
+function ballKernelObjects(content: RowGroupContent): ObjectDraw[] {
+  const objects = [...content.objects].sort(
+    (a, b) => OBJECT_INDEX[a.object] - OBJECT_INDEX[b.object],
+  );
+  for (const object of objects) {
+    if (!DRAW_REGISTER[object.object]) {
+      throw new Error(`the ball kernel draws P0, P1 and the ball, not ${object.object}`);
+    }
+    if (!object.gfx || !object.y) {
+      throw new Error(`object ${object.object} is drawn by the ball kernel but has no gfx or y`);
+    }
+  }
+  return objects;
+}
+
+function drawRegister(object: ObjectDraw): string {
+  const register = DRAW_REGISTER[object.object];
+  if (!register) throw new Error(`no register draws ${object.object} on a kernel line`);
+  return register;
+}
+
+function gfxOf(object: ObjectDraw): string {
+  if (!object.gfx) throw new Error(`object ${object.object} has no byte computed a line ahead`);
+  return object.gfx;
+}
+
+/**
+ * The ball kernel's entry row: the bytes the loop's first pass writes, primed
+ * as 0, and the three drawing registers cleared.
+ *
+ * The reference's entry row, examples/rally/reference/field.asm, write for
+ * write. Nothing on this line renders: the loop's first pass writes these
+ * zeros on the line after it, which is the measured entry line.
+ */
+function emitBallEntry(ctx: EmitContext): RowGroupCode {
+  const objects = ballKernelObjects(ctx.content);
+  return {
+    hoist: stores(
+      objects.flatMap((object): Store[] => {
+        const colour = DRAW_COLOUR[object.object];
+        return colour ? [[colour, object.color]] : [];
+      }),
+    ),
+    setup: [],
+    body: stores([
+      ...objects.map((object): Store => [gfxOf(object), 0]),
+      ...objects.map((object): Store => [drawRegister(object), 0]),
+    ]),
+  };
+}
+
+/**
+ * The block the ball kernel's loop is aligned to. The loop is 49 bytes with
+ * two players and the ball, so a block this size always holds it whole.
+ */
+export const BALL_LOOP_ALIGN = 64;
+
+/**
+ * A ball-kernel loop's labels: its first instruction, and the address after
+ * its branch. GLOBAL, so `build.ts` can read both back from the assembler's
+ * symbols and check the page; a taken branch pays by the address after it.
+ */
+export function ballLoopLabels(label: string): { readonly loop: string; readonly end: string } {
+  const name = `Field${label.replace(/[^A-Za-z0-9]/g, '')}`;
+  return { loop: name, end: `${name}End` };
+}
+
+/**
+ * Rally's field loop: two players and the ball, one line per pass.
+ *
+ * The reference's loop, instruction for instruction: shape (a), measured on
+ * 2026-12-17, with y top-referenced. The row group's y is the counter at the
+ * object's top row, as in the tank kernel.
+ *
+ *   - Three hblank writes first, from bytes computed on the previous line.
+ *   - Each player: `X - y` indexes a 256-byte, page-aligned, zero-padded table,
+ *     whose index 0 is the top row and whose rows 1.. sit at 255 downward
+ *     (`paddedSpriteTable`). Whatever the subtraction wraps to, the table
+ *     answers, so there is no range test: 16 cycles for any art.
+ *   - The ball: `X - y - 1 >= 256 - H` sets carry inside the ball, and
+ *     `lda #0 / adc #1` turns it into $02 (ENABL reads D1) or $01.
+ *
+ * Its cycle count holds ONLY by placement, and the emitter guarantees both
+ * halves. Every table is page-aligned (`paddedSpriteTable`). The loop is
+ * reached by a `jmp` over an `align`, so it never spans a page. The `jmp` runs
+ * on the entry line, which has the cycles. The padding is $00, which is BRK,
+ * so no code may run into it. `build.ts` reads the assembled labels back and
+ * refuses a loop whose taken branch crosses a page, because no static bound
+ * sees it: `cycleCost` charges this line 77.
+ *
+ * Every operand is zero page. One absolute operand costs a cycle of the two
+ * this line has free.
+ */
+function emitBallLoop(ctx: EmitContext): RowGroupCode {
+  const { lines } = ctx;
+  const objects = ballKernelObjects(ctx.content);
+  const { loop, end } = ballLoopLabels(ctx.label);
+
+  // Rows 1..H-1 sit at 256 - H + 1 .. 255. A counter minus y can reach
+  // `lines`, and must land on the zeros between, or the object reappears
+  // `256 - lines` rows away from itself.
+  for (const object of objects) {
+    if (object.height + lines > 256) {
+      throw new Error(
+        `a ${object.height}-line ${object.object} in a ${lines}-line ball-kernel loop wraps ` +
+          'the 256-entry table back onto its own rows',
+      );
+    }
+  }
+
+  const compute = objects.flatMap((object): string[] => {
+    if (object.object === 'ball') {
+      return [
+        '    txa',
+        '    clc                     ; X - y - 1: carry set only inside the ball',
+        `    sbc ${object.y}`,
+        `    cmp #${256 - object.height}`,
+        '    lda #0',
+        '    adc #1                  ; $02 inside (ENABL reads D1), $01 outside',
+        `    sta ${gfxOf(object)}`,
+      ];
+    }
+    if (!object.table) throw new Error(`player ${object.object} has no table to read rows from`);
+    return [
+      '    txa',
+      '    sec',
+      `    sbc ${object.y}`,
+      '    tay',
+      `    lda ${object.table},y       ; page-aligned and zero-padded: no range test`,
+      `    sta ${gfxOf(object)}`,
+    ];
+  });
+
+  return {
+    hoist: [],
+    setup: [],
+    body: [
+      `    ldx #${lines}`,
+      `    jmp ${loop}               ; over the alignment, which is $00 (BRK)`,
+      `    align ${BALL_LOOP_ALIGN}`,
+      loop,
+      '    sta WSYNC',
+      ...objects.flatMap((object) => [
+        `    lda ${gfxOf(object)}`,
+        `    sta ${drawRegister(object)}`,
+      ]),
+      ...compute,
+      '    dex',
+      `    bne ${loop}`,
+      end,
+      '    sta WSYNC               ; ends the last rendered line; the exit costs none',
+      ...stores(objects.map((object): Store => [drawRegister(object), 0])),
+    ],
+  };
+}
+
+/**
+ * A sprite's rows as the ball kernel reads them: 256 bytes, the top row at
+ * index 0, rows 1..H-1 at 255 down to 256 - H + 1, and zeros between.
+ *
+ * `X - y` is 0 on the top row's counter and wraps to 255, 254, ... below it,
+ * so the table answers every index with a row or with 0. Page-aligned, so
+ * `lda table,y` is four cycles for every y. 256 bytes per distinct sprite is
+ * the shape's price (docs/kernel-measurements.md).
+ */
+export function paddedSpriteTable(label: string, rows: readonly number[]): string[] {
+  const [top, ...rest] = rows;
+  if (top === undefined) throw new Error(`sprite table ${label} has no rows`);
+  const byte = (b: number) => `    .byte $${b.toString(16).padStart(2, '0').toUpperCase()}`;
+  return [
+    '    align 256',
+    label,
+    byte(top),
+    `    ds ${256 - rows.length}`,
+    ...[...rest].reverse().map(byte),
+  ];
+}
+
 /**
  * Which code draws each catalog entry, BY ID.
  *
@@ -306,6 +509,7 @@ const EMITTERS: Readonly<
   Record<string, Partial<Record<RowGroupKind, (ctx: EmitContext) => RowGroupCode>>>
 > = {
   'two-sprite-static-field': { entry: emitEntry, loop: emitLoop },
+  'two-sprite-ball-field': { entry: emitBallEntry, loop: emitBallLoop },
   'solid-run': { run: emitRun },
   'bcd-score-band': { glyphs: emitGlyphs },
 };
