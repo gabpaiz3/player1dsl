@@ -16,6 +16,7 @@ export const ROM_SOURCES: Readonly<Record<string, string>> = {
   'resp-shift': 'tests/fixtures/timing/resp-shift.asm',
   'scroll-field': 'tests/fixtures/kernels/scroll-field.asm',
   'ball-and-paddles': 'tests/fixtures/kernels/ball-and-paddles.asm',
+  'ball-and-paddles-separated': 'tests/fixtures/kernels/ball-and-paddles-separated.asm',
   'sprite-formation': 'tests/fixtures/kernels/sprite-formation.asm',
   'double-hmove': 'tests/fixtures/tia/double-hmove.asm',
   'double-hmove-cleared': 'tests/fixtures/tia/double-hmove-cleared.asm',
