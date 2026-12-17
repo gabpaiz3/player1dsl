@@ -178,10 +178,18 @@ export function lowerMove(rule: MoveRule, bounds: MovementBounds, label: string)
 }
 
 /**
- * `score += n`, with a single-digit wrap.
+ * `score += n`, wrapping modulo `wrapAt`.
  *
  * `clc` is not decoration: the carry survives whatever ran before this, and a
  * stale one adds an extra point on the frame after any compare that set it.
+ *
+ * THE WRAP SUBTRACTS. It stored 0 until rally's phase D, which is right for
+ * 9 + 1 and wrong for every other sum past 9: 9 + 3 showed 0, not 2. The
+ * checker admits amounts 0 to 9 (E205) onto a digit 0 to 9, so the sum is at
+ * most 18 and one subtraction always lands in 0 to 9. No `sec`: the `bcc` fell
+ * through, so `cmp` left the carry set, which `sbc` reads as "no borrow". The
+ * same 2 cycles as the `lda #0` it replaced, so no pinned cost moved.
+ * `rules-behaviour.test.ts` runs every k in 9 + k.
  *
  * The wrap branches FORWARD to a label. `bcc *+4` is what a human writes and is
  * two bytes shorter, but neither our assembler nor `cycleCost` parses a
@@ -195,7 +203,7 @@ export function lowerAdd(rule: AddRule, wrapAt: number, label: string): string[]
     `    adc #${rule.amount}`,
     `    cmp #${wrapAt}`,
     `    bcc ${label}Ok`,
-    '    lda #0                  ; a single digit wraps 9 -> 0',
+    `    sbc #${wrapAt}                ; carry is set here: wraps 9 + k to k - 1`,
     `${label}Ok`,
     `    sta ${rule.variable}`,
   ];

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { assembleSource } from '@player1dsl/assembler';
 import { build, check, DEFAULT_STACK_RESERVED } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
@@ -274,5 +275,45 @@ describe('the compiled ROM stays inside its stack reservation', () => {
     // One `jsr PosObjectX` and no nesting: two bytes of return address.
     expect(top - lowest).toBe(2);
     expect(top - lowest).toBeLessThanOrEqual(DEFAULT_STACK_RESERVED);
+  });
+});
+
+/**
+ * A one-digit score wraps modulo 10, whatever the amount.
+ *
+ * `lowerAdd` stored 0 on any sum of 10 or more, so 9 + 1 was right and every
+ * other wrap was wrong: 9 + 3 showed 0, not 2. k = 1 passes either way, which
+ * is why the table runs to 9. Driven through the committed script's single
+ * contact, from a score that starts at 9, and read back by the score's own
+ * symbol rather than a slot number.
+ */
+describe('a score add wraps modulo ten', () => {
+  function scoreAfterContact(start: number, amount: number): number {
+    const original = readFileSync(SOURCE, 'utf8');
+    const from = 'score p0 at (60, 2) digits 1 start 3 color hud';
+    expect(original).toContain(from);
+    expect(original).toContain('  score p0 += 1');
+    const source = original
+      .replace(from, `score p0 at (60, 2) digits 1 start ${start} color hud`)
+      .replace('  score p0 += 1', `  score p0 += ${amount}`);
+    const result = build(check(parse(source, SOURCE)));
+    const address = assembleSource(result.source, 'wrap.asm').symbols.get('p0_score');
+    expect(address).toBeDefined();
+    const machine = new Machine(result.rom);
+    const script = JSON.parse(
+      readFileSync('tests/goldens/tank-arena.input.json', 'utf8'),
+    ) as InputScript;
+    for (let i = 0; i < script.settleFrames; i += 1) machine.runFrame();
+    expect(machine.riot.ram[(address ?? 0) - 0x80]).toBe(start); // nothing scored yet
+    for (const swcha of expandScript(script)) machine.runFrame({ swcha });
+    return machine.riot.ram[(address ?? 0) - 0x80] ?? -1;
+  }
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9])('shows (9 + %i) mod 10 after one contact', (k) => {
+    expect(scoreAfterContact(9, k)).toBe((9 + k) % 10);
+  });
+
+  it('adds without wrapping below ten', () => {
+    expect(scoreAfterContact(3, 4)).toBe(7);
   });
 });

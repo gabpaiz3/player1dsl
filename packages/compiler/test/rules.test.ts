@@ -199,12 +199,15 @@ describe('lowerAdd', () => {
     expect(code).toContain('sta p0_score');
   });
 
-  // A single digit wraps 9 -> 0. Without the wrap the glyph pointer walks off
-  // the end of the font table and the HUD draws whatever follows it in ROM.
+  // A single digit wraps modulo ten. Without the wrap the glyph pointer walks
+  // off the end of the font table and the HUD draws whatever follows it in ROM.
+  // It subtracts rather than storing 0, or 9 + 3 shows 0: rules-behaviour.test.ts
+  // runs every 9 + k.
   it('wraps a single digit at ten rather than running off the font', () => {
-    const code = text(lowerAdd({ kind: 'add', variable: 'p0_score', amount: 1 }, 10, '.s0'));
+    const code = text(lowerAdd({ kind: 'add', variable: 'p0_score', amount: 3 }, 10, '.s0'));
     expect(code).toContain('cmp #10');
-    expect(code).toContain('lda #0');
+    expect(code).toContain('sbc #10');
+    expect(code).not.toContain('lda #0');
   });
 
   it('clears carry before adding, so a stale carry cannot add two', () => {
