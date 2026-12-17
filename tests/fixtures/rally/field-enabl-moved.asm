@@ -51,8 +51,23 @@
 ;   lines  59-231  FIELD LOOP, 173 lines        COMPARED
 ;   lines 232-261  overscan                     scaffolding
 ;
-; plus the frame's length and region split, which are compared. The scaffolding
-; exists so the field band falls on exactly the scanlines rally's will.
+; The scaffolding exists so the field band falls on exactly the scanlines
+; rally's will. Its WRITES are not compared, but what it LEAVES is. On each of
+; two consecutive frames, packages/emulator/test/support/field-band.ts compares:
+;
+;   - the frame's length and region split;
+;   - every write in the band, record for record, VALUES exact;
+;   - the value GRP0, GRP1 and ENABL hold on every band line;
+;   - every GRP0, GRP1 and ENABL write in the band inside horizontal blank;
+;   - the register state the band starts from (colours, CTRLPF, NUSIZ, REFP,
+;     the playfield, ENAM, VDEL, RESMP), set by the scaffolding or at reset;
+;   - where P0, P1 and the ball sit, as the scaffolding positioned them, with
+;     no RESxx or HMOVE strobe allowed in or after the band.
+;
+; NOT compared: the scaffolding's writes themselves, sound, overscan writes,
+; clocks inside horizontal blank beyond "inside it", and WHEN an HMOVE is
+; strobed (the emulator applies the full move at any clock; tank-arena's
+; golden checks the shared routine's HMOVE timing).
 ;
 ; THE GEOMETRY, which phase C's emitter must match rather than re-decide:
 ;

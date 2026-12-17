@@ -13,7 +13,9 @@ import { registerName, TIA_WRITE_NAMES, type TiaWrite } from '../../src/trace.ts
  *
  * Design decision 2, provenance (b): the compiler's field band must match the
  * hand-written reference, `examples/rally/reference/field.asm`, before rally's
- * golden is recorded. What is compared, in full:
+ * golden is recorded. What is compared, in full, on each of TWO consecutive
+ * frames, so that something alternating frame to frame -- flicker, which AGENTS.md
+ * forbids silently -- cannot match on the one frame that happened to be traced:
  *
  *   1. the frame's length and region split;
  *   2. every TIA write from the field's entry row to its loop exit, record for
@@ -32,10 +34,20 @@ import { registerName, TIA_WRITE_NAMES, type TiaWrite } from '../../src/trace.ts
  *      after the band, since that would make an end-of-frame position stand
  *      for something the band never drew.
  *
- * NOT compared: anything above the band (the HUD and the transition are
- * scaffolding, judged against tank-arena), sound, the overscan, and timing
- * inside horizontal blank beyond "inside it" -- a write at clock 15 and one at
- * clock 30 compare equal.
+ * NOT compared:
+ *   - the WRITES above the band. The HUD and the transition are scaffolding,
+ *     judged against tank-arena; what they leave behind is compared, through
+ *     5 and 6.
+ *   - sound, and the overscan's writes.
+ *   - timing inside horizontal blank beyond "inside it": a write at clock 15
+ *     and one at clock 30 compare equal.
+ *   - WHEN an HMOVE is strobed. Positions are our emulator's model, and its
+ *     `applyHmove` applies the full move whenever HMOVE is strobed, whatever
+ *     the clock. A transition HMOVE strobed in the visible part of a line
+ *     would pass here. tank-arena's golden checks the shared routine's HMOVE
+ *     timing (`blank` class), and Stella is the check on the picture.
+ *   - more than two frames: a pattern with a longer period than two is not
+ *     excluded.
  */
 
 /** The HUD band's height in rally's scene. */
@@ -167,8 +179,8 @@ const ADDRESS: ReadonlyMap<string, number> = new Map(
 
 const MOVES = new Set(['RESP0', 'RESP1', 'RESM0', 'RESM1', 'RESBL', 'HMOVE']);
 
-/** One case, run: the traced frame plus what the band starts from. */
-export interface CaseRun {
+/** One traced frame of a case, plus what its band starts from. */
+export interface CaseFrame {
   readonly frame: FrameResult;
   /** Each state register's value at the start of the entry row. */
   readonly bandStart: Readonly<Record<string, number>>;
@@ -177,7 +189,19 @@ export interface CaseRun {
 }
 
 /**
- * Run a ROM with one case's positions in RAM, and trace a frame.
+ * One case, run: two CONSECUTIVE traced frames. The first frame's fields sit at
+ * the top level, for readers that need only one; `next` is the frame after it.
+ *
+ * Two, because AGENTS.md forbids silent flicker, and a ROM that alternates
+ * something every frame -- a colour, a position -- matches the reference on
+ * every other frame. A single traced frame passes it half the time.
+ */
+export interface CaseRun extends CaseFrame {
+  readonly next: CaseFrame;
+}
+
+/**
+ * Run a ROM with one case's positions in RAM, and trace two consecutive frames.
  *
  * RAM is written after reset has run and again before the traced frame, so a
  * ROM with no game logic and one whose rules leave these bytes alone both draw
@@ -196,17 +220,22 @@ export function traceCase(rom: Uint8Array, ram: FieldRam, fieldCase: FieldCase):
       machine.riot.ram[ram[key] - 0x80] = fieldCase[key];
     }
   };
+  const traced = (): CaseFrame => {
+    set();
+    const latched = Uint8Array.from(machine.tia.registers);
+    const frame = machine.runFrame({ trace: true });
+    for (const w of frame.writes ?? [])
+      if (w.line < FIELD_ENTRY_LINE) latched[w.register] = w.value;
+    const bandStart: Record<string, number> = {};
+    for (const name of STATE_REGISTERS) bandStart[name] = latched[ADDRESS.get(name) ?? -1] ?? -1;
+    const { p0, p1, bl, m0, m1 } = machine.tia.objects;
+    return { frame, bandStart, positions: { p0, p1, bl, m0, m1 } };
+  };
   machine.runFrame(); // reset runs here and writes the ROM's own defaults
   set();
   machine.runFrame();
-  set();
-  const latched = Uint8Array.from(machine.tia.registers);
-  const frame = machine.runFrame({ trace: true });
-  for (const w of frame.writes ?? []) if (w.line < FIELD_ENTRY_LINE) latched[w.register] = w.value;
-  const bandStart: Record<string, number> = {};
-  for (const name of STATE_REGISTERS) bandStart[name] = latched[ADDRESS.get(name) ?? -1] ?? -1;
-  const { p0, p1, bl, m0, m1 } = machine.tia.objects;
-  return { frame, bandStart, positions: { p0, p1, bl, m0, m1 } };
+  const first = traced();
+  return { ...first, next: traced() };
 }
 
 /** The writes from the field's entry row to its loop exit, inclusive. */
@@ -261,8 +290,21 @@ export interface FieldMismatch {
   readonly detail: string;
 }
 
-/** Compare a candidate's field band against the reference's. Empty means equal. */
+/**
+ * Compare a candidate's field band against the reference's, on both traced
+ * frames. Empty means equal. A mismatch on the second frame says so.
+ */
 export function compareFieldBands(reference: CaseRun, candidate: CaseRun): FieldMismatch[] {
+  return [
+    ...compareFrames(reference, candidate),
+    ...compareFrames(reference.next, candidate.next).map((m) => ({
+      ...m,
+      detail: `second frame: ${m.detail}`,
+    })),
+  ];
+}
+
+function compareFrames(reference: CaseFrame, candidate: CaseFrame): FieldMismatch[] {
   const mismatches: FieldMismatch[] = compareGolden(
     [fieldBandFrame(reference.frame)],
     [fieldBandFrame(candidate.frame)],
