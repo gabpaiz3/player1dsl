@@ -16,7 +16,8 @@ wants more detail than the prompt carries.
 > trace matches the hand-written reference kernel's, with zero mismatches and nothing
 > filtered out** — a game that reads two joysticks, clamps four bounds, latches a collision
 > and debounces it, compiled from a `.p1` that names no scanline, register or cycle.
-> 378 tests, `npm run check` green, DASM byte parity, and Stella confirms the picture.
+> `npm run check` green (the count is in `docs/testing.md`), DASM byte parity, and Stella
+> confirms the picture.
 >
 > **Read the Known gaps below before believing that paragraph.** An independent review on
 > 2026-09-07 compiled four scenes each one edit from the example and got a wrong picture
@@ -26,8 +27,8 @@ wants more detail than the prompt carries.
 > compiled, assembled, ran, balanced the ledger and produced a 262-line frame. The next
 > one will not announce itself either, and the example still cannot tell you about it.
 >
-> Everything from here is **widening the language**, not proving the architecture. There is
-> no plan for it yet, and choosing what to widen first is the job.
+> Everything from here is **widening the language**, not proving the architecture. The plan is
+> the `rally` design: phases A to C are done and D is next. See its section below.
 >
 > Read these first, in order:
 > - `docs/roadmap.md` — the three foundation steps and what closed each
@@ -39,8 +40,12 @@ wants more detail than the prompt carries.
 >   anywhere in this repository**. One entry on that list had been measured for three weeks
 > - `docs/testing.md` — the testing disciplines, before writing any test
 > - `docs/session-logs/2026-09-04.md` — plan 4's findings, three of them silent failures
+> - `docs/superpowers/specs/2026-12-14-joystick-pong-design.md` — the `rally` design, its
+>   decisions and its phases. Read it before working on `rally`
+> - `docs/session-logs/2026-12-17.md` — the run that took `rally` through phase C, and what it
+>   left open
 >
-> ### The three repairs are done; start with the measurement
+> ### Done since September: the three repairs, the retraction, the strobe delays, the displacement
 >
 > All three are kept rather than deleted because how they were fixed matters more than that
 > they were: one was refuted by the ROM before it was right, one turned out to be a single
@@ -69,14 +74,12 @@ wants more detail than the prompt carries.
 >    that table — so adding a catalog entry and forgetting the emitter is a red test rather
 >    than a ROM drawn by the wrong kernel.
 >
-> **First, settle the retraction.** A claim that Stella contradicted
-> `PLAYER_HBLANK_POSITION` was recorded on 2026-09-12 and retracted the same day: it was read
-> off screenshots by column-counting, which `collide-playfield.asm`'s header explicitly warns
-> against, and the one-object colour verdict disagrees with it. What survives is narrower and
-> still real — a first band holding TWO actors renders them where the model does not predict.
-> The fixture is `collide-playfield.asm` extended to position a second object before the
-> verdict, so the answer stays a whole-screen colour. See
-> [RETRACTED](kernel-measurements.md) for what is and is not established.
+> ~~**First, settle the retraction.**~~ DONE 2026-09-12. A claim read off screenshots by
+> column-counting was retracted the same day; the two-object fixture that replaced it
+> (`collide-two-objects.asm`, with a reversed control) confirmed that a first band holding TWO
+> objects renders them where the model does not predict. The distance was measured on
+> 2026-11-21 and the cause fixed in #14 (below). See [RETRACTED](kernel-measurements.md) for
+> the retracted claim itself.
 >
 > ~~Then **measure `MISSILE_STROBE_DELAY` and the ball's**~~ DONE 2026-09-27, and the model
 > was right: both land at authored x + 2, so the missile's delay is 7 and the ball shares it.
@@ -131,30 +134,61 @@ wants more detail than the prompt carries.
 > displacement**. Nothing the compiler emits contains the sequence any more, so modelling it
 > would serve ROM recovery rather than compilation.
 >
-> ### Then a second game — and not either of the two the spec names
+> ### The second game, `rally` (joystick pong): phases A to C done, D next
 >
-> SPEC §12 phase 2 is *scenes/bands, collision model, 8 KiB F8, feasibility and cycle
-> reports, `paddle-duel` and `brick-breaker`*. That is a phase, not a plan.
+> The design is `docs/superpowers/specs/2026-12-14-joystick-pong-design.md`. The user made its
+> four syntax choices on 2026-12-14 and answered its six questions on 2026-12-17, adopting every
+> recommendation. Read its decision table and sequencing before anything else.
 >
-> `paddle-duel` needs INPT capacitor timing the emulator does not model (`tia.ts:293`
-> returns 0) and which SPEC §3 already defers. `brick-breaker` needs per-line playfield
-> rewrites *and* ball-vs-playfield collision resting on the unmeasured ball delay.
+> | Phase | State |
+> |---|---|
+> | A: parser, checker and IR for the block actor, velocity, edge events and assignment | **merged** (#15) |
+> | B: kernel shapes (a) and (b) measured; the ball in vertical blank; 3n at n = 3 | **merged** (#16) |
+> | B2: the hand-written field-kernel reference, and its comparator | **merged** (#17) |
+> | C: the runtime: catalog entry, emitter, borderless decomposition, ball binding and bounds | **merged** (#18) |
+> | D: lowering velocity, negation, edge events and assignment | **next** |
+> | E: `examples/rally/`, behaviour tests, Stella review | after D |
+> | F: the golden, recorded from the compiler after the field band matches the reference | after E |
+> | G: the SPEC updates | after F |
 >
-> **Joystick-controlled pong** is the cheapest game that is not `tank-arena` in disguise:
-> two players plus a ball, no runs, no border — the exact shape `ball-and-paddles.asm`
-> already measured. It forces `ENABL`/`RESBL` emission, a vertical-only `moves`, ball
-> velocity and a bounce rule — which means signed state and a conditional, i.e. the
-> statement language beyond `move` and `+=`. That is the material a language reference
-> actually needs. Call it `paddle-duel` later, when paddles exist.
+> **Decisions that are easy to get wrong:**
+> - **Field kernel: shape (a), the one-line kernel**, chosen by criteria committed before the
+>   measurements. Its loop is 74 of 76 cycles, and the emitted loop holds that. Shape (b) is
+>   the measured fallback.
+> - **y is top-referenced**, tank-arena's model: y names the object's top row and is still the
+>   loop counter, larger higher. Phase B first claimed (a) forced a bottom-referenced y; review
+>   measured that re-laying the table (top row at index 0) and re-writing the ball's compute
+>   (`clc / sbc / cmp #256-H / lda #0 / adc #1`, still 16 cycles) makes it free.
+> - **The ball is positioned in vertical blank.** It holds through the transition only because
+>   every `PosObjectX` call opens with `sta HMCLR`. Do not reorder or remove it.
+> - **Every positioned x is bounded to 149.** At x >= 150 the routine spends a third line and
+>   the frame is 263.
+> - **The comparator in `packages/emulator/test/support/field-band.ts`** holds the compiled field
+>   band to `examples/rally/reference/field.asm`. It compares the band's records, the register
+>   state and positions it starts from, and two consecutive frames, and it refuses any strobe in
+>   or after the band. Its header lists what it does NOT cover. Read that list before trusting a
+>   green result.
 >
-> **`docs/language-reference.md` comes after that, and after coordinate semantics are
-> fixed** — see the gap below. Writing it today would mean documenting `x + 3` and a `y`
-> that counts upward from below the bottom wall.
+> **Two things wait on the user:**
+> - **tank-arena's tank clips its top row at its own top bound.** The fix is known; it keeps the
+>   90 golden frames green but changes tank-arena's clamp constant and ROM.
+> - **`touches field right` fires about 7 pixels short of the screen edge**, because every x is
+>   capped at 149. That is a consequence of the cap rather than a bug, but the game will show it.
 >
-> **8 KiB F8**: nothing needs it. **Feasibility and cycle reports**: `p1 build` already
-> prints the ledger and the budget. What they should print, and what `TemplateEntry` should
-> carry, is the selected kernel's per-line free cycles and each fragment's worst case — the
-> two numbers that decide whether a missile or a third action fits.
+> **Phase D owns these** (the first two found in review, the third from the design):
+> - a score add of 2 to 9 does not wrap modulo 10;
+> - E203 checks an assigned x or y against the visible field, not `movementBounds`, so an
+>   assigned x of 150 to 159 passes it and would give a 263-line frame;
+> - the `touches` edge constants must be derived from `movementBounds`, comparing at the clamp's
+>   resting value.
+>
+> **`docs/language-reference.md` comes after `rally`, and after coordinate semantics are
+> fixed.** The user decided that coordinate semantics come after F and before the reference.
+>
+> **8 KiB F8**: nothing needs it. **Feasibility and cycle reports**: `p1 build` already prints
+> the ledger and the budget. What they should print, and what `TemplateEntry` should carry, is
+> the selected kernel's per-line free cycles and each fragment's worst case: the two numbers
+> that decide whether a missile or a third action fits.
 >
 > ### Standing cautions, all of them earned
 >
@@ -172,7 +206,7 @@ wants more detail than the prompt carries.
 >   `trace.ts:159` calls object tracking a future increment; `testing.md:35` claims 116
 >   tests across 14 files above a 24-row table, against 40 files and 378 tests on disk. A
 >   number in a comment should name the test that pins it, or not be a number. (`rules.ts`
->   is fixed; the rest are not.)
+>   and `testing.md` are fixed; the rest are not.)
 > - **The emulator cannot see a picture.** It models timing and object presence, not pixels,
 >   and the golden was recorded from this same emulator — so a shared error (playfield bit
 >   order, REF mirroring, sprite column placement) is inherited by both sides and compares
@@ -209,8 +243,10 @@ wants more detail than the prompt carries.
 | `packages/cli` | `p1 check`, `p1 fmt`, `p1 build` (with and without `--static`) |
 | `tests/goldens/` | 90-frame TIA-write golden of the reference ROM, plus the input script that drives it |
 | `tests/fixtures/timing/` | Seven diagnostic ROMs, each isolating one mechanism |
-| `tests/fixtures/kernels/` | Three kernel-shape fixtures measured before the catalog vocabulary was committed |
-| `tests/fixtures/tia/` | Three fixtures for the object model: double HMOVE, HMCLR, playfield collision |
+| `tests/fixtures/kernels/` | Six kernel-shape fixtures: three measured before the catalog vocabulary was committed, and `rally`'s three from phase B (shapes (a) and (b), and the n = 3 boundary with separated calls) |
+| `tests/fixtures/tia/` | Thirteen diagnostic ROMs for the object model: double HMOVE, strobe landings, collisions, the landing-sweep instrument, the ball in vertical blank |
+| `examples/rally/reference/field.asm` | The hand-written field kernel that `rally`'s compiled field band is held to, write for write |
+| `tests/fixtures/rally/`, `tests/fixtures/p1/` | The reference's one-instruction known-positive, and the `rally` surface `.p1` |
 
 ### The split that must hold
 
@@ -251,10 +287,11 @@ that provably executed" was false until the compiler began refusing such a fragm
 
 **Coordinate semantics are kernel internals wearing game-layer clothes.** An actor's `y` is
 the field loop's counter — larger is higher, origin at `fieldLastLine + 2` — a score's `y` is
-blank lines above the glyph, and `x` renders at `x + 3`. The checker accepts `y` in 0..191 for
-all four, while the counter's renderable range is 9..159, so `at (40, 185)` passes and draws
+blank lines above the glyph, and `x` renders at `x + 3` (`x + 2` for the ball). The checker
+accepts `y` in 0..191 for all four, while the counter's renderable range is 9..158 (159 before
+#14 shortened the field by a line), so `at (40, 185)` passes and draws
 nothing. The `.p1`'s claim to state game-layer intent only is untrue for `(x, y)`. Fix before
-documenting; every test pinning 120/9/159 changes with it.
+documenting; every test pinning 120/9/158 changes with it.
 
 ~~**`p1 check` and `p1 build` disagree about RAM.**~~ FIXED 2026-09-08. `p1 check` reported 10
 bytes used and 110 free where the build allocated 14, because `allocateGameRam`'s `scores`
@@ -276,7 +313,7 @@ tracking as "the natural next increment."
   needs ~24. That needs a two-line kernel — a new catalog entry, not more compiler code.
 - Movement speed above 1 throws `E701` rather than guessing at a clamp that cannot
   overshoot. `copies: 'repositioned'` throws `E602` for the same reason.
-- The compiler emits the **derived** movement bound (1/145/9/159), not the reference's
+- The compiler emits the **derived** movement bound (1/145/9/158), not the reference's
   hand-chosen 8/144/12/155. Reproducing the latter would be transcription. This is why the
   golden's input script never drives a tank to a bound.
 - Two RESPx strobes at different clocks *inside* horizontal blank compare equal — the golden
