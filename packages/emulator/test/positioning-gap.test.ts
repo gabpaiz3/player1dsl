@@ -222,7 +222,7 @@ describe('the shipped ROMs use the gaps the remedy was verified at', () => {
 /**
  * Every fixture's copy of `PosObjectX` keeps its divide loop on one page.
  *
- * The fixtures carry the compiler's routine less its `align 16`, because adding
+ * The older fixtures carry the compiler's routine less its `align 16`, because adding
  * it now would change bytes Stella has already measured. What the alignment
  * guarantees is therefore checked here instead: a fixture whose `bcs .divide`
  * crossed a page would run a cycle slow per iteration, and every measurement
@@ -248,5 +248,52 @@ describe('every fixture keeps its positioning loop on one page', () => {
     // symbol renamed out from under this lookup cannot pass it by finding none.
     expect(checked.length).toBeGreaterThanOrEqual(14);
     expect(crossing).toEqual([]);
+  });
+});
+
+/**
+ * Rally's phase-B fixtures position in the separated shape, at the gaps the
+ * remedy was verified at.
+ *
+ * Their measurements are only about rally if their positioning sequence is the
+ * one the compiler will emit: HUD glyphs then the ball in vertical blank from
+ * immediates (258 colour clocks, `landing-sweep-separated.asm`'s gap), and the
+ * paddles at the visible boundary from zero page (261, the zero-page variant's
+ * gap plus its line). The design asked for rally's own transition to be
+ * checked, not inferred from tank-arena's, and this is that check.
+ */
+describe("rally's phase-B fixtures separate their positioning calls", () => {
+  function gapsByRegion(name: string) {
+    const machine = new Machine(romFor(name));
+    machine.runFrame();
+    machine.runFrame();
+    const writes = machine.runFrame({ trace: true }).writes ?? [];
+    const blank: number[] = [];
+    const visible: number[] = [];
+    for (const [i, w] of writes.entries()) {
+      if (w.register !== HMOVE) continue;
+      const next = writes.slice(i + 1).find((n) => n.register === HMCLR || n.register === HMOVE);
+      if (next?.register !== HMCLR) continue;
+      const clocks = (next.line - w.line) * 228 + (next.clock - w.clock);
+      const inBlank = (line: number) => line < NTSC_FIRST_VISIBLE_LINE;
+      if (inBlank(w.line) && inBlank(next.line)) blank.push(clocks);
+      else if (!inBlank(w.line) && !inBlank(next.line)) visible.push(clocks);
+    }
+    return { blank, visible };
+  }
+
+  for (const name of ['ball-in-vblank', 'paddles-and-ball-1line', 'paddles-and-ball-2line']) {
+    it(`${name}: 258 twice in vertical blank, 261 at the boundary`, () => {
+      expect(gapsByRegion(name)).toEqual({ blank: [258, 258], visible: [261] });
+    });
+  }
+
+  // Its boundary loads x from immediates, so both regions run at 258: a full
+  // line and more after each HMOVE, never the same line.
+  it('ball-and-paddles-separated: 258 between every pair, in both regions', () => {
+    expect(gapsByRegion('ball-and-paddles-separated')).toEqual({
+      blank: [258, 258],
+      visible: [258, 258],
+    });
   });
 });
