@@ -20,13 +20,42 @@ import type { AddRule, MoveRule, WhenHitsIr } from './ir.ts';
  * The HIGH nibble is the left controller and the low nibble the right, which is
  * why joystick2's masks are joystick1's shifted down by four.
  */
-const JOYSTICK_MASKS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  joystick1: { up: 0x10, down: 0x20, left: 0x40, right: 0x80 },
-  joystick2: { up: 0x01, down: 0x02, left: 0x04, right: 0x08 },
-};
+/**
+ * A Map, because the key is the control the author wrote. As an object literal
+ * `toString` found Object.prototype's function, passed the E702 guard, and
+ * lowered to `and #$00`: an actor that builds and never moves.
+ */
+const JOYSTICK_MASKS: ReadonlyMap<string, Readonly<Record<string, number>>> = new Map([
+  ['joystick1', { up: 0x10, down: 0x20, left: 0x40, right: 0x80 }],
+  ['joystick2', { up: 0x01, down: 0x02, left: 0x04, right: 0x08 }],
+]);
 
 /** No rule carries a span: the IR resolved them away. */
 const NOWHERE = { file: '<rules>', offset: 0, length: 0, line: 1, column: 1 };
+
+/**
+ * E708: a rule form the checker accepts and nothing here lowers.
+ *
+ * Every lowering site that meets an action it has no code for raises this
+ * rather than emitting nothing. Dropping a rule builds a ROM that runs, keeps a
+ * 262-line frame and ignores what the author wrote, which no test downstream
+ * would notice.
+ *
+ * Rally's phase A added the forms this first refused -- the axis adverbs, a
+ * move by velocity, assignment and edge events -- and its phase D lowers them.
+ * The code outlives that: it is what any form unlowered in some context gets,
+ * such as a move inside a `when` rule, which was silently dropped before it.
+ */
+export function unlowered(what: string, hint: string): P1Error {
+  return new P1Error([
+    {
+      code: 'E708',
+      message: `${what} is not lowered yet`,
+      span: NOWHERE,
+      hint,
+    } satisfies Diagnostic,
+  ]);
+}
 
 function hex(value: number): string {
   return `$${value.toString(16).padStart(2, '0').toUpperCase()}`;
@@ -99,11 +128,24 @@ function direction(
  * and a computation that can disagree.
  */
 export function lowerMove(rule: MoveRule, bounds: MovementBounds, label: string): string[] {
-  if (rule.speed !== 1) {
+  const source = rule.source;
+  if (source.kind !== 'control') {
+    throw unlowered(
+      `"${rule.actor}" moving by velocity`,
+      'the sign-branch lowering of a velocity move is rally phase D',
+    );
+  }
+  if (rule.axes !== 'both') {
+    throw unlowered(
+      `"${rule.actor}" moving ${rule.axes === 'vertical' ? 'vertically' : 'horizontally'} only`,
+      'emitting only the chosen directions is rally phase D',
+    );
+  }
+  if (source.speed !== 1) {
     throw new P1Error([
       {
         code: 'E701',
-        message: `"${rule.actor}" moves at speed ${rule.speed}, which is not lowered yet`,
+        message: `"${rule.actor}" moves at speed ${source.speed}, which is not lowered yet`,
         span: NOWHERE,
         hint:
           'a step of more than one needs a clamp that cannot overshoot the bound, and ' +
@@ -112,14 +154,14 @@ export function lowerMove(rule: MoveRule, bounds: MovementBounds, label: string)
     ]);
   }
 
-  const masks = JOYSTICK_MASKS[rule.control];
+  const masks = JOYSTICK_MASKS.get(source.control);
   if (!masks) {
     throw new P1Error([
       {
         code: 'E702',
-        message: `"${rule.actor}" is controlled by "${rule.control}", which is not a joystick`,
+        message: `"${rule.actor}" is controlled by "${source.control}", which is not a joystick`,
         span: NOWHERE,
-        hint: `known controls: ${Object.keys(JOYSTICK_MASKS).join(', ')}`,
+        hint: `known controls: ${[...JOYSTICK_MASKS.keys()].join(', ')}`,
       } satisfies Diagnostic,
     ]);
   }
@@ -127,7 +169,7 @@ export function lowerMove(rule: MoveRule, bounds: MovementBounds, label: string)
   const x = `${rule.actor}_x`;
   const y = `${rule.actor}_y`;
   return [
-    `; ${rule.actor} moves with ${rule.control} within ${rule.within}`,
+    `; ${rule.actor} moves with ${source.control} within ${rule.within}`,
     ...direction(masks.left ?? 0, x, bounds.xMin + 1, 'bcc', 'dec', `${label}Left`),
     ...direction(masks.right ?? 0, x, bounds.xMax, 'bcs', 'inc', `${label}Right`),
     ...direction(masks.up ?? 0, y, bounds.yMax, 'bcs', 'inc', `${label}Up`),

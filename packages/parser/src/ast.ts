@@ -30,7 +30,7 @@ export interface Commented {
 
 // --- expressions -----------------------------------------------------------
 
-export type Expr = NumberLit | NameRef | MemberRef | Binary | Call;
+export type Expr = NumberLit | NameRef | MemberRef | Binary | Negate | Call;
 
 export interface NumberLit extends Node {
   readonly kind: 'number';
@@ -61,6 +61,17 @@ export interface Binary extends Node {
   readonly left: Expr;
   readonly right: Expr;
 }
+/**
+ * Unary minus: `-puck.vx`, and `-1`.
+ *
+ * A negative literal stays a negation of a positive one rather than folding
+ * into NumberLit here. The formatter then reproduces what was written, and the
+ * checker -- which knows the target's type -- decides whether the result fits.
+ */
+export interface Negate extends Node {
+  readonly kind: 'negate';
+  readonly operand: Expr;
+}
 /** An intrinsic: joystick(...), random(...), and friends. */
 export interface Call extends Node {
   readonly kind: 'call';
@@ -82,12 +93,27 @@ export interface AddAssign extends Node, Commented {
   readonly target: MemberRef | NameRef;
   readonly value: Expr;
 }
-/** `tank0 moves with joystick1 speed 1 within field` */
+/**
+ * Which axes a move may change. `vertically` and `horizontally` are adverbs on
+ * the rule, next to `speed` and `within`; with neither, a move is free on both.
+ */
+export type MoveAxes = 'both' | 'vertical' | 'horizontal';
+
+/** What drives a move: a controller at a speed, or the actor's own velocity. */
+export type MoveBy =
+  | { readonly kind: 'control'; readonly control: string; readonly speed: Expr }
+  | { readonly kind: 'velocity' };
+
+/**
+ * `tank0 moves with joystick1 speed 1 within field`
+ * `paddle0 moves vertically with joystick1 speed 1 within field`
+ * `puck moves by velocity within field`
+ */
 export interface MoveStmt extends Node, Commented {
   readonly kind: 'move';
   readonly actor: string;
-  readonly control: string;
-  readonly speed: Expr;
+  readonly axes: MoveAxes;
+  readonly by: MoveBy;
   readonly within: string;
 }
 export interface IfStmt extends Node, Commented {
@@ -107,7 +133,8 @@ export type Decl =
   | SpriteDecl
   | SceneDecl
   | EveryFrameDecl
-  | WhenHitsDecl;
+  | WhenHitsDecl
+  | WhenTouchesDecl;
 
 export interface GameDecl extends Node, Commented {
   readonly kind: 'game';
@@ -159,14 +186,37 @@ export interface PlayfieldDecl extends Node, Commented {
   readonly mode: 'reflect' | 'repeat' | 'asymmetric';
   readonly color: string;
 }
+/**
+ * What an actor looks like: sprite art, or a solid block.
+ *
+ * `is block WxH` says what the author wants drawn and nothing about which TIA
+ * object draws it. The compiler chooses the object and the build report says
+ * which, so the logical/physical split AGENTS.md requires stays visible without
+ * a register name entering the source.
+ */
+export type ActorShape =
+  | { readonly kind: 'sprite'; readonly sprite: string }
+  | { readonly kind: 'block'; readonly width: number; readonly height: number };
+
+/** `velocity (vx, vy)`: signed, per axis, as authored. */
+export interface Velocity {
+  readonly vx: number;
+  readonly vy: number;
+}
+
+/**
+ * `actor tank0 uses tank at (40, 120) color red controls joystick1`
+ * `actor puck is block 2x4 at (80, 96) color white velocity (1, 1)`
+ */
 export interface ActorDecl extends Node, Commented {
   readonly kind: 'actor';
   readonly name: string;
-  readonly sprite: string;
+  readonly shape: ActorShape;
   readonly x: number;
   readonly y: number;
   readonly color: string;
   readonly controls: string | null;
+  readonly velocity: Velocity | null;
 }
 export type BandItem = ScoreDecl | PlayfieldDecl | ActorDecl;
 
@@ -191,6 +241,25 @@ export interface WhenHitsDecl extends Node, Commented {
   readonly kind: 'whenHits';
   readonly a: string;
   readonly b: string;
+  readonly body: readonly Stmt[];
+}
+
+/** The four sides of a band, as `when ... touches` names them. */
+export type Edge = 'top' | 'bottom' | 'left' | 'right';
+
+/**
+ * `when puck touches field top or bottom:`
+ *
+ * An edge event: it fires once when the actor comes to rest on one of the
+ * named edges of the band's movement bounds, and again only after it has left
+ * them -- once per contact, like `hits`. Edges stay in the order written, so
+ * the formatter can reproduce them.
+ */
+export interface WhenTouchesDecl extends Node, Commented {
+  readonly kind: 'whenTouches';
+  readonly actor: string;
+  readonly band: string;
+  readonly edges: readonly Edge[];
   readonly body: readonly Stmt[];
 }
 

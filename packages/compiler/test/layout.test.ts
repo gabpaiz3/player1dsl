@@ -44,6 +44,22 @@ describe('bindObjects', () => {
     const crowded = { ...scene, actors: [...scene.actors, { ...tank0, name: 'tank2' }] };
     expect(() => bindObjects(crowded)).toThrow(/E501/);
   });
+
+  /**
+   * A block is drawn by the ball, which nothing binds or emits until rally's
+   * phase C. Before E508, a band with one tank and one block bound the block to
+   * P1 as if it were a sprite, and `p1 check` reported a balanced frame for a
+   * scene the compiler cannot draw.
+   */
+  it('refuses a block actor rather than binding it to a player object', () => {
+    const scene = tankArena().scene;
+    const [tank0, tank1] = scene.actors;
+    if (!tank0 || !tank1) throw new Error('the example lost its actors; this test proves nothing');
+    const block = { ...tank1, shape: { kind: 'block', width: 2, height: 4 } } as const;
+    const withBlock = { ...scene, actors: [tank0, block] };
+    expect(() => bindObjects(scene)).not.toThrow(); // the edit is what is refused
+    expect(() => layout(withBlock)).toThrow(/E508/);
+  });
 });
 
 describe('layout', () => {

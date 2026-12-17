@@ -7,9 +7,16 @@
  * leaked in" is the kind of property that erodes one convenient field at a time.
  */
 
-import type { Span } from '@player1dsl/parser';
+import type { Edge, MoveAxes, Span } from '@player1dsl/parser';
 
-export type ValueType = 'byte' | 'bool';
+export type { Edge, MoveAxes } from '@player1dsl/parser';
+
+/**
+ * `int8` is two's complement in one byte, and its `initial` is the SIGNED value
+ * the author wrote: -1, not 255. Turning it into a byte is code generation's
+ * job, not the IR's.
+ */
+export type ValueType = 'byte' | 'bool' | 'int8';
 
 /** A named piece of state. Addresses are assigned later, by the RAM allocator. */
 export interface Variable {
@@ -25,14 +32,27 @@ export interface SpriteIr {
   readonly rows: readonly number[];
 }
 
+/**
+ * Sprite art, or a solid block. Which TIA object draws a block is a layout
+ * decision, so nothing here names one.
+ */
+export type ActorShape =
+  | { readonly kind: 'sprite'; readonly sprite: string }
+  | { readonly kind: 'block'; readonly width: number; readonly height: number };
+
 export interface ActorIr {
   readonly name: string;
-  readonly sprite: string;
+  readonly shape: ActorShape;
   /** Colour resolved from the palette to its literal value. */
   readonly color: number;
   readonly x: number;
   readonly y: number;
   readonly controls: string | null;
+  /**
+   * `velocity (vx, vy)`, each component ±1 (E707). The state that holds it is
+   * the `int8` pair `<actor>_vx` and `<actor>_vy`.
+   */
+  readonly velocity: { readonly vx: number; readonly vy: number } | null;
   /** The band this actor is declared in. */
   readonly band: string;
   /**
@@ -82,12 +102,23 @@ export interface SceneIr {
   readonly playfields: readonly PlayfieldIr[];
 }
 
+/**
+ * What drives a move.
+ *
+ * A velocity source names the state it reads rather than leaving the lowering
+ * to rebuild `<actor>_vx` from a convention, so the two cannot drift apart.
+ */
+export type MoveSource =
+  | { readonly kind: 'control'; readonly control: string; readonly speed: number }
+  | { readonly kind: 'velocity'; readonly vx: string; readonly vy: string };
+
 /** A movement rule, resolved to the actor and bounds it names. */
 export interface MoveRule {
   readonly kind: 'move';
   readonly actor: string;
-  readonly control: string;
-  readonly speed: number;
+  /** Which coordinates the rule may change. */
+  readonly axes: MoveAxes;
+  readonly source: MoveSource;
   /** The band whose extent bounds this actor. */
   readonly within: string;
 }
@@ -98,7 +129,22 @@ export interface AddRule {
   readonly amount: number;
 }
 
-export type RuleAction = MoveRule | AddRule;
+/**
+ * `target = value`. Two values exist: a literal, range-checked against the
+ * target when checked, and the negation of an `int8`. A negated literal is
+ * folded into a signed literal.
+ */
+export type AssignValue =
+  | { readonly kind: 'literal'; readonly value: number }
+  | { readonly kind: 'negate'; readonly variable: string };
+
+export interface AssignRule {
+  readonly kind: 'assign';
+  readonly variable: string;
+  readonly value: AssignValue;
+}
+
+export type RuleAction = MoveRule | AddRule | AssignRule;
 
 export interface EveryFrameIr {
   readonly actions: readonly RuleAction[];
@@ -118,6 +164,24 @@ export interface WhenHitsIr {
   readonly actions: readonly RuleAction[];
 }
 
+/**
+ * `when A touches band edge [or edge]`.
+ *
+ * Fires once per contact, like `hits`: once when the actor comes to rest on a
+ * named edge of its band's movement bounds, and again only after it has left.
+ * That needs the same compiler-generated flag `hits` uses. The edge constants
+ * are not here -- they come from the same bounds the clamp uses, which are a
+ * layout fact -- so the two cannot disagree.
+ */
+export interface WhenTouchesIr {
+  readonly actor: string;
+  readonly band: string;
+  /** In the order written. */
+  readonly edges: readonly Edge[];
+  readonly debounce: string;
+  readonly actions: readonly RuleAction[];
+}
+
 export interface GameIr {
   readonly title: string;
   readonly target: 'ntsc';
@@ -126,5 +190,7 @@ export interface GameIr {
   readonly scene: SceneIr;
   readonly everyFrame: EveryFrameIr;
   readonly collisions: readonly WhenHitsIr[];
+  /** Edge events. They run in vertical blank after `everyFrame`'s moves. */
+  readonly touches: readonly WhenTouchesIr[];
   readonly variables: readonly Variable[];
 }

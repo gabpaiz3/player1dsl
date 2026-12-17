@@ -36,12 +36,30 @@ export function bindObjects(scene: SceneIr): ObjectBinding[] {
   for (const band of scene.bands) {
     // Scores before actors, so a band containing both claims objects in the
     // order the kernel draws them.
+    const actors = scene.actors.filter((actor) => actor.band === band.name);
+
+    // E508. A block is drawn by the ball (and, later, a missile), never by a
+    // player, and nothing binds or emits the ball until rally's phase C. Before
+    // this a block was bound to P1 as if it were a sprite and `p1 check`
+    // reported a frame for a scene the compiler cannot draw. When the ball is
+    // bound, E508 narrows to the block that finds no object left: a second
+    // block in one band, until missiles are emitted.
+    for (const actor of actors) {
+      if (actor.shape.kind !== 'block') continue;
+      diagnostics.push({
+        code: 'E508',
+        message: `block "${actor.name}" has no TIA object to be drawn with`,
+        span: actor.span,
+        hint: 'a block is drawn by the ball, which the compiler does not bind yet',
+      });
+    }
+
     const holders: { name: string; span: Span }[] = [
       ...scene.scores
         .filter((score) => score.band === band.name)
         .map((score) => ({ name: `score ${score.name}`, span: score.span })),
-      ...scene.actors
-        .filter((actor) => actor.band === band.name)
+      ...actors
+        .filter((actor) => actor.shape.kind === 'sprite')
         .map((actor) => ({ name: actor.name, span: actor.span })),
     ];
 

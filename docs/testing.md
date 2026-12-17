@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-441 tests across 43 files, regenerated from the suite on 2026-12-17. It had said 116 across
+516 tests across 44 files, regenerated from the suite on 2026-12-17. It had said 116 across
 14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.
@@ -91,21 +91,22 @@ layer they need.
 |---|---|---|
 | `span.test.ts` | 3 | Diagnostic rendering and multi-error collection |
 | `lexer.test.ts` | 13 | Indentation, INDENT/DEDENT, comments, numbers, and the two split bugs below |
-| `parser.test.ts` | 15 | Every declaration and rule form, plus error recovery |
-| `format.test.ts` | 6 | Idempotency and byte-for-byte round-trip of the example |
+| `parser.test.ts` | 31 | Every declaration and rule form, plus error recovery, including rally's block actor, velocity, axis adverbs, `moves by velocity`, `when ... touches`, unary minus and dotted targets; no adverb found on Object.prototype, and `E110` for a repeated actor attribute |
+| `format.test.ts` | 9 | Idempotency and byte-for-byte round-trip of the example and of `tests/fixtures/p1/rally-surface.p1`, the joystick-pong design's whole example |
 | `tank-arena.test.ts` | 6 | The example parses and matches the reference ROM's constants |
-| `check.test.ts` | 12 | Name resolution, range checks, and that no hardware detail leaks into the game IR |
+| `check.test.ts` | 52 | Name resolution, range checks, and that no hardware detail leaks into the game IR; rally's forms reaching the IR, and every phase A code (`E220`, `E221`, `E222`, `E707`) with the reused ones it raises; a `+=` amount range-checked, and the compiler's debounce flags out of a rule's reach |
 | `ram.test.ts` | 12 | Allocation, the stack reservation, and determinism |
-| `layout.test.ts` | 7 | Binding objects to bands and decomposing a scene into row groups |
+| `layout.test.ts` | 8 | Binding objects to bands and decomposing a scene into row groups, and `E508` refusing a block rather than binding it to a player |
 | `ledger.test.ts` | 9 | The line ledger: the derived field height, frame-line placement, the E503 gate measured against a balance point it asserts, and `formatLedger` |
-| `rules.test.ts` | 20 | Lowering moves, score additions and collision rules to assembly |
+| `rules.test.ts` | 24 | Lowering moves, score additions and collision rules to assembly, `E708` for a move it does not lower, and no control found on Object.prototype |
+| `build.test.ts` | 10 | `build` refusing, with `E708`, each rule form it used to drop or mis-lower without a word; an `int8` initial value stored as its two's complement byte |
 | `budget.test.ts` | 7 | The vertical-blank cycle budget, and the 48-cycle premise that the deletion of E704 rests on |
 
 ### CLI — `packages/cli/test/`
 
 | File | Tests | Covers |
 |---|---|---|
-| `cli.test.ts` | 9 | `p1 check` and `p1 fmt` exit codes and output, including E503 on a frame that does not balance |
+| `cli.test.ts` | 10 | `p1 check` and `p1 fmt` exit codes and output, including E503 on a frame that does not balance and E508 on the rally fixture's block |
 | `build.test.ts` | 9 | `p1 build --static`, and its ledger agreeing with `p1 check`'s |
 
 `run()` returns an exit code and never calls `process.exit`, so the CLI is tested without
