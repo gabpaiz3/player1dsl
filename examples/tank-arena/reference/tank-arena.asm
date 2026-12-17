@@ -16,7 +16,7 @@
 HUD_DIGIT0_X    = 60        ; score band digit columns, symmetric about centre
 HUD_DIGIT1_X    = 92
 HUD_LINES       = 12        ; score band height (SPEC.md 4.4 band model)
-FIELD_LINES     = 158       ; open field; pays for the 5-line band transition
+FIELD_LINES     = 157       ; open field; pays for the 6-line band transition
 
 ; --- RAM map ($80-$FF, shared with the stack growing down from $FF) ---------
     seg.u variables
@@ -231,11 +231,18 @@ MainLoop
 
     ; -- position both players at the HUD digit columns --
     ; P0 and P1 serve the score band first, then get repositioned for the tanks
-    ; at the band boundary. Positioning here costs 4 of the 37 VBLANK lines, and
+    ; at the band boundary. Positioning here costs 5 of the 37 VBLANK lines, and
     ; puts the HMOVE comb on an invisible line (spec review 3.3).
     lda #HUD_DIGIT0_X
     ldx #0                  ; object 0 = player 0
     jsr PosObjectX
+    ; One line BETWEEN the calls, so the second call's HMCLR does not land on
+    ; the line the first call's HMOVE was strobed on. Back to back it landed 57
+    ; colour clocks later, and Stella put the first digit 22 pixels left of
+    ; HUD_DIGIT0_X -- 60 mod 15 is 0 -- while our emulator drew it where it
+    ; belongs. See docs/kernel-measurements.md. The timer below absorbs the
+    ; line, so no count changes.
+    sta WSYNC
     lda #HUD_DIGIT1_X
     ldx #1                  ; object 1 = player 1
     jsr PosObjectX
@@ -312,14 +319,22 @@ MainLoop
     ; columns. Repositioning is not free and cannot happen in VBLANK, because
     ; VBLANK is over -- the HUD has already been drawn.
     ;
-    ; PosObjectX costs 2 scanlines per object, so this boundary costs 4 VISIBLE
-    ; scanlines. SPEC.md 4.4's band model budgets ZERO for it: 12 + 168 + 12
+    ; PosObjectX costs 2 scanlines per object, and one more separates the two
+    ; calls, so this boundary costs 5 VISIBLE scanlines before the comb line.
+    ; SPEC.md 4.4's band model budgets ZERO for it: 12 + 168 + 12
     ; sums to exactly 192 with nothing left for the transition.
     ;
     ; The HMOVE comb also lands on visible lines here, unlike the VBLANK case.
     lda tank0X
     ldx #0
     jsr PosObjectX
+    ; One line BETWEEN the calls, as in vertical blank, and for the same reason.
+    ; Back to back the second call's HMCLR landed 60 colour clocks after the
+    ; first call's HMOVE -- 60 rather than 57 because this x is a zero-page
+    ; load -- and Stella put tank 0 22 pixels left whenever tank0X mod 15 was 0.
+    ; The tanks are repositioned here every frame, so driving tank 0 across the
+    ; field made it jump. See docs/kernel-measurements.md.
+    sta WSYNC
     lda tank1X
     ldx #1
     jsr PosObjectX
@@ -335,8 +350,8 @@ MainLoop
     ; one line so it falls on a line where the playfield is still 0 from the
     ; HUD band -- black comb on black background, invisible.
     ;
-    ; So the band transition costs FIVE visible scanlines, not four: two per
-    ; object to reposition, plus one to absorb the comb.
+    ; So the band transition costs SIX visible scanlines: two per object to
+    ; reposition, one between the two calls, and one to absorb the comb.
     sta WSYNC
 
     ; -- top wall: 8 solid lines --
@@ -514,6 +529,12 @@ MainLoop
 ; HMP0+x covers $20-$24 and RESP0+x covers $10-$14, so one routine serves all
 ; five movable objects.
 ; ---------------------------------------------------------------------------
+    ; Sixteen-byte alignment keeps `.divide` and the instruction after its `bcs`
+    ; on one page. Measured 2026-12-14: four bytes inserted ahead of this routine
+    ; put `bcs` at $F1FE and its fall-through at $F200, a taken branch across a
+    ; page costs a cycle more per iteration, and every tank rendered 12 to 15
+    ; pixels right. This kernel had been two bytes from that since step 1.
+    align 16
 PosObjectX subroutine
     ; HMCLR first, and BEFORE the WSYNC. One HMOVE strobe moves every object
     ; whose HMxx is set, not just the one this call positioned -- so without

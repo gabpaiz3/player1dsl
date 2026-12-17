@@ -93,7 +93,10 @@ describe('the compiled ROM obeys its own rules', () => {
   it('clamps both vertical bounds, with up increasing the counter', () => {
     const up = settled();
     hold(up, J0_UP, 90);
-    expect(read(up, TANK0_Y)).toBe(159);
+    // 158 since 2026-12-14: the band transition grew a line, the open field
+    // starts one line later, and the highest counter a tank can reach falls by
+    // one with it. The bottom bound does not move.
+    expect(read(up, TANK0_Y)).toBe(158);
 
     const down = settled();
     hold(down, J0_DOWN, 200);

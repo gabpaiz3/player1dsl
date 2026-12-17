@@ -185,6 +185,15 @@ scene play:
 > The cost model is deferred to step 3 (see `docs/roadmap.md`), which produces a second
 > data point by making the compiler emit a transition rather than copy one. Until then,
 > treat the band syntax as settled and the boundary accounting as unspecified.
+>
+> **Revised 2026-12-14: `3n`, so six for tank-arena's two objects.** Two lines per object,
+> one line BETWEEN consecutive positioning calls, and the comb line. The line between calls
+> is not optional. Back to back, the next call strobes `HMCLR` on the scanline the previous
+> call's `HMOVE` was strobed on, and Stella displaced the first object 22 or 23 pixels
+> depending on its x (`docs/kernel-measurements.md`). Positioning in vertical blank costs
+> `3n - 1` for the same reason, without the comb line. `positionLines` and
+> `repositionLines` in `packages/runtime/src/catalog.ts` are the authority, not this
+> paragraph.
 
 `playfield` supports `repeat`, `reflect`, and `asymmetric` modes. `reflect` is the only
 spelling: it is one hardware bit (`CTRLPF` D0), and an earlier draft used `mirror` and
@@ -319,7 +328,7 @@ template declares, as data:
   playfield is static within the band, the maximum sprite height, which strategies it
   supports;
 - its **costs** — cycles per line, and the scanlines it charges at band entry and exit
-  (for example `2n + 1` for a transition repositioning *n* objects, per §4.4);
+  (for example `3n` for a transition repositioning *n* objects, per §4.4);
 - the **register writes it emits, with each write's deadline**, so the schedule is
   checkable rather than asserted.
 
