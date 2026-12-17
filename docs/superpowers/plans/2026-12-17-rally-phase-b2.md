@@ -77,3 +77,38 @@ drawable counters run from 172 down to 1.
 
 Frame: 262 lines, split 3/37/192/30. Entry row 58, loop 59..231. The known-positive's ball
 renders one line earlier in every case, so the comparison rejects it in all four.
+
+## Revision after review, 2026-12-17
+
+Two reviews changed this plan, and the predictions below were written before the revised
+reference ran.
+
+- **y is top-referenced.** Review of #16 showed that which row y names is a free constant offset
+  in (a)'s loop. Rally uses tank-arena's model, the one the compiler already has.
+  - The table is re-laid top row first: index 0, then 255 down to 241.
+  - The ball's compute is `clc / sbc / cmp #256-BALL_H / lda #0 / adc #1`. ENABL is written
+    `$02` and `$01`.
+- **The comparison now covers what is horizontal and what the band starts from.** Review of
+  #17 built six wrong ROMs that passed it: a paddle x one off, a ball x one off, CTRLPF `$20`,
+  NUSIZ0 `$05`, REFP0 with a wrong COLUP0, and the ball positioned through RESM0.
+  - The cases now set every x as well as every y.
+  - The comparison now also checks the object positions and the persistent registers at the
+    entry row.
+  - It names the drawn register whose per-line value differs.
+- **Edge cases.** Two cases now put the ball at the top and at the bottom of the field, and one
+  clips a paddle at counter 173. That last case is what catches an entry row that computes a
+  line instead of priming zeros.
+
+### Predictions for the revised cases
+
+An object at top-referenced y renders on counters y - H .. y - 1, clipped to the drawable 172..1,
+and counter k is line 232 - k. Each object lands at x + 3 for a player and x + 2 for the ball.
+
+| case | P0 lines | P1 lines | ball lines | p0 / p1 / bl |
+|---|---|---|---|---|
+| ball at paddle 0's height (16/140/80; 115/55/108) | 118..133 | 178..193 | 125..128 | 19 / 143 / 82 |
+| ball at paddle 1's height (20/136/60; 115/55/48) | 118..133 | 178..193 | 185..188 | 23 / 139 / 62 |
+| ball clear (8/150/121; 115/55/153) | 118..133 | 178..193 | 80..83 | 11 / 153 / 123 |
+| paddles clipped (30/131/100; 174/16/90) | 60..74, 15 lines | 217..231, 15 lines | 143..146 | 33 / 134 / 102 |
+| ball at the top (16/140/45; 115/55/174) | 118..133 | 178..193 | 60..62, 3 lines | 19 / 143 / 47 |
+| ball at the bottom (16/140/112; 115/55/3) | 118..133 | 178..193 | 230..231, 2 lines | 19 / 143 / 114 |
