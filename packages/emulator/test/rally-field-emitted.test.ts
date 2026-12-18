@@ -24,7 +24,8 @@ import { fixtureSource, ROM_SOURCES } from './support/roms.ts';
  * reference (design decision 2, provenance (b), test step 3).
  *
  * The compiled ROM is a static build of `tests/fixtures/p1/rally-surface.p1`:
- * the design's whole example, whose rules phase D lowers. Static, so nothing
+ * the design's whole example, whose rules phase D lowered (rally-rules.test.ts
+ * runs them). Static, so nothing
  * rewrites the positions each case writes into RAM. Every case is driven
  * through the compiled ROM's own symbols, read back from its source.
  */
@@ -222,7 +223,8 @@ describe("the compiler's rally field band, measured", () => {
  * The bounds a rule clamps against, derived from THIS kernel's geometry and
  * checked on the trace: at the bound an object draws every row, and one step
  * past it loses a row. Read from a ruled variant in which paddle0 and the
- * puck are driven by joysticks, because rally's own rules are phase D's.
+ * puck are driven by joysticks, so one build clamps both on both axes with
+ * the same `direction()` shape. Rally's own rules are run in rally-rules.test.ts.
  */
 describe('movement bounds in the ball kernel', () => {
   const ruled = surface()

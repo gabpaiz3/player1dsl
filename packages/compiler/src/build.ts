@@ -37,6 +37,7 @@ import {
   type ObjectBinding,
   type ObjectDraw,
   PLAYFIELD_BIT_PIXELS,
+  POSITIONABLE_X_MAX,
   POSITIONING_OFFSET,
   paddedSpriteTable,
   positioningRoutine,
@@ -48,11 +49,27 @@ import {
   vblankFirstLine,
   vblankTail,
 } from '@player1dsl/runtime';
-import type { ActorIr, GameIr, PlayfieldIr, RuleAction, SceneIr, ScoreIr, SpriteIr } from './ir.ts';
+import type {
+  ActorIr,
+  AssignRule,
+  GameIr,
+  PlayfieldIr,
+  RuleAction,
+  SceneIr,
+  ScoreIr,
+  SpriteIr,
+} from './ir.ts';
 import { type LayoutIr, layout, type RowGroup } from './layout.ts';
 import { buildLedger, type Ledger, type LedgerRow } from './ledger.ts';
 import { allocateRam, kernelScratch, type RamMap } from './ram.ts';
-import { lowerAdd, lowerCollision, lowerMove, unlowered } from './rules.ts';
+import {
+  lowerAdd,
+  lowerAssign,
+  lowerCollision,
+  lowerMove,
+  lowerTouches,
+  unlowered,
+} from './rules.ts';
 
 export interface BuildResult {
   /** Exactly 4096 bytes: a 4 KiB unbanked cartridge image. */
@@ -680,48 +697,76 @@ function codeFor(
  * Every rule the game declares, lowered.
  *
  * Movement runs in VERTICAL BLANK, before positioning, because positioning
- * reads the bytes movement writes. Collision runs in OVERSCAN, because the
- * latches accumulate across the whole visible region and reading them in blank
- * would report the previous frame's contact.
+ * reads the bytes movement writes. Edge events run after the moves, in the
+ * same region, so they see this frame's positions (design, "Rule order is a
+ * semantic"). Collision runs in OVERSCAN, because the latches accumulate across
+ * the whole visible region and reading them in blank would report the previous
+ * frame's contact.
+ *
+ * EXHAUSTIVE, by the type checker. Both lists below once ended `: []`, which
+ * dropped any action kind they had no case for without a word -- a `move`
+ * inside `when` was never lowered and never reported, and `puck.vx = -puck.vx`
+ * in a `hits` rule would have vanished. Each context is now a `switch` on the
+ * action kind whose default takes `never`, so a new kind does not compile until
+ * every context decides what it does with it. A form a context cannot run is
+ * refused (E708), never dropped.
  */
 function lowerRules(
   game: GameIr,
   boundsFor: (actor: string) => MovementBounds,
   bindingFor: (actor: string) => TiaObject,
 ): { readonly blank: string[]; readonly overscan: string[] } {
-  // Each context lowers the actions it has code for and REFUSES the rest
-  // (E708). Both lists below used to end `: []`, which dropped any other action
-  // without a word -- a `move` inside `when` was never lowered and never
-  // reported.
-  const blank = game.everyFrame.actions.flatMap((action, i) => {
-    if (action.kind === 'move') return lowerMove(action, boundsFor(action.actor), `.mv${i}`);
-    throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
+  const scoreVariables = new Set(game.scene.scores.map((score) => `${score.name}_score`));
+  const assign = (action: AssignRule) => {
+    checkAssignedPosition(action, game.scene, boundsFor);
+    return lowerAssign(action);
+  };
+
+  // `every frame`: each action is its own fragment, ending on its own WSYNC,
+  // so E706 and E705 see every one (a move's directions end on theirs).
+  const moves = game.everyFrame.actions.flatMap((action, i): string[] => {
+    switch (action.kind) {
+      case 'move':
+        return lowerMove(action, boundsFor(action.actor), `.mv${i}`);
+      case 'assign':
+        return [`; ${describe(action)}`, ...assign(action), '    sta WSYNC'];
+      case 'add':
+        throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
+      default:
+        return noLowering(action);
+    }
   });
 
-  const touches = game.touches[0];
-  if (touches) {
-    throw unlowered(
-      `"when ${touches.actor} touches ${touches.band} ${touches.edges.join(' or ')}"`,
-      'edge events are rally phase D',
-    );
-  }
+  // Inside a `when` rule: the actions run in the rule's one fragment, between
+  // its test and its debounce, and the rule ends the line.
+  const conditional = (action: RuleAction, rule: string, label: string): string[] => {
+    switch (action.kind) {
+      case 'add':
+        // `lowerAdd` is a ONE-DIGIT SCORE add -- `adc / cmp #10 / bcc / sbc`
+        // -- so it lowers an add to a score and nothing else. Until the review
+        // of PR 15 every add went through it, and `tank0.x += 1` on a hit built
+        // a ROM that sent the tank to x = 0.
+        if (scoreVariables.has(action.variable)) return lowerAdd(action, SCORE_WRAP, label);
+        throw unlowered(`${describe(action)} in ${rule}`, unloweredHint(action));
+      case 'assign':
+        return assign(action);
+      case 'move':
+        throw unlowered(`${describe(action)} in ${rule}`, unloweredHint(action));
+      default:
+        return noLowering(action);
+    }
+  };
 
-  const scoreVariables = new Set(game.scene.scores.map((score) => `${score.name}_score`));
+  const edges = game.touches.flatMap((rule, i) => {
+    const name = `"when ${rule.actor} touches ${rule.band} ${rule.edges.join(' or ')}"`;
+    const actions = rule.actions.flatMap((action, j) => conditional(action, name, `.ts${i}_${j}`));
+    return [...lowerTouches(rule, boundsFor(rule.actor), `.tc${i}`, actions), '    sta WSYNC'];
+  });
+
   const overscan = game.collisions.flatMap((rule, i) => {
     const latch = collisionLatch(bindingFor(rule.a), bindingFor(rule.b));
-    const actions = rule.actions.flatMap((action, j) => {
-      // `lowerAdd` is a ONE-DIGIT SCORE add -- `adc / cmp #10 / bcc / lda #0`
-      // -- so it lowers an add to a score and nothing else. Until the review of
-      // PR 15 every add went through it, and `tank0.x += 1` on a hit built a ROM
-      // that sent the tank to x = 0.
-      if (action.kind === 'add' && scoreVariables.has(action.variable)) {
-        return lowerAdd(action, SCORE_WRAP, `.sc${i}_${j}`);
-      }
-      throw unlowered(
-        `${describe(action)} in "when ${rule.a} hits ${rule.b}"`,
-        unloweredHint(action),
-      );
-    });
+    const name = `"when ${rule.a} hits ${rule.b}"`;
+    const actions = rule.actions.flatMap((action, j) => conditional(action, name, `.sc${i}_${j}`));
     const last = i === game.collisions.length - 1;
     return [
       ...lowerCollision(rule, latch, `.hit${i}`, actions),
@@ -736,7 +781,70 @@ function lowerRules(
       '    sta WSYNC',
     ];
   });
-  return { blank, overscan };
+  return { blank: [...moves, ...edges], overscan };
+}
+
+/**
+ * The `never` default of every lowering switch. Unreachable while the IR's
+ * union and the switches agree, which the type checker holds; it throws rather
+ * than returning nothing in case they are made to disagree at run time (a cast,
+ * an IR built by hand), because nothing is exactly the silent drop the switches
+ * replaced.
+ */
+function noLowering(action: never): never {
+  throw new Error(
+    `no rule lowering has a case for the action ${JSON.stringify(action)}: it would have ` +
+      'been dropped from the ROM',
+  );
+}
+
+/**
+ * E203 for an assigned position, against where the clamp lets the actor REST.
+ *
+ * The checker holds an assigned x or y to the visible field, 0 to 159 and
+ * 0 to 191, because the movement bounds are a layout fact it does not have. That
+ * passed x = 150 to 159, and at x >= 150 the positioning routine spends a third
+ * line: a 263-line frame on every frame the actor is there
+ * (rally-field-emitted.test.ts). The bounds the clamp uses already cap x at
+ * POSITIONABLE_X_MAX, so an assignment held to them cannot reach it, and cannot
+ * put an actor anywhere the clamp would not let it go. Raised here, where the
+ * bounds exist; so `p1 check`, which lowers no rules, does not raise it, just as
+ * it raises no E70x.
+ */
+function checkAssignedPosition(
+  action: AssignRule,
+  scene: SceneIr,
+  boundsFor: (actor: string) => MovementBounds,
+): void {
+  if (action.value.kind !== 'literal') return;
+  const value = action.value.value;
+  for (const actor of scene.actors) {
+    const axis =
+      action.variable === `${actor.name}_x`
+        ? 'x'
+        : action.variable === `${actor.name}_y`
+          ? 'y'
+          : null;
+    if (!axis) continue;
+    const bounds = boundsFor(actor.name);
+    const [min, max] = axis === 'x' ? [bounds.xMin, bounds.xMax] : [bounds.yMin, bounds.yMax];
+    if (value >= min && value <= max) return;
+    throw new P1Error([
+      {
+        code: 'E203',
+        message:
+          `${axis} position ${value} is outside where "${actor.name}" can move in band ` +
+          `"${actor.band}"`,
+        span: NO_SPAN,
+        hint:
+          `${min} to ${max}: the same bounds its movement is clamped to` +
+          (axis === 'x' && value > max && max === POSITIONABLE_X_MAX
+            ? `. Past ${POSITIONABLE_X_MAX} the positioning routine spends a third line and ` +
+              'the frame is 263 lines'
+            : ''),
+      } satisfies Diagnostic,
+    ]);
+  }
 }
 
 /** A rule action as an E708 message names it. */
@@ -752,14 +860,13 @@ function describe(action: RuleAction): string {
 }
 
 function unloweredHint(action: RuleAction): string {
-  if (action.kind === 'assign') return 'assignment is rally phase D';
   if (action.kind === 'add') {
-    return 'only a one-digit score add is lowered: `score p0 += 1` in a `when hits` rule';
+    return 'only a one-digit score add is lowered, and only in a `when` rule: `score p0 += 1`';
   }
   return 'this context has no lowering for it; nothing was ever emitted for it here';
 }
 
-/** One BCD digit wraps 9 -> 0. SPEC 7.1: multi-digit scores need their own kernel. */
+/** One BCD digit wraps modulo ten. SPEC 7.1: multi-digit scores need their own kernel. */
 const SCORE_WRAP = 10;
 
 export function build(game: GameIr, options: BuildOptions = {}): BuildResult {

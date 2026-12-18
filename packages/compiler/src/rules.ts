@@ -12,7 +12,7 @@
 
 import { type Diagnostic, P1Error } from '@player1dsl/parser';
 import type { CollisionLatch, MovementBounds } from '@player1dsl/runtime';
-import type { AddRule, MoveRule, WhenHitsIr } from './ir.ts';
+import type { AddRule, AssignRule, Edge, MoveRule, WhenHitsIr, WhenTouchesIr } from './ir.ts';
 
 /**
  * SWCHA bits, active LOW: a 0 bit means pressed.
@@ -42,9 +42,10 @@ const NOWHERE = { file: '<rules>', offset: 0, length: 0, line: 1, column: 1 };
  * would notice.
  *
  * Rally's phase A added the forms this first refused -- the axis adverbs, a
- * move by velocity, assignment and edge events -- and its phase D lowers them.
+ * move by velocity, assignment and edge events -- and its phase D lowered them.
  * The code outlives that: it is what any form unlowered in some context gets,
- * such as a move inside a `when` rule, which was silently dropped before it.
+ * such as a move inside a `when` rule, which was silently dropped before it,
+ * a score add in `every frame`, and an add to state that is not a score.
  */
 export function unlowered(what: string, hint: string): P1Error {
   return new P1Error([
@@ -61,28 +62,69 @@ function hex(value: number): string {
   return `$${value.toString(16).padStart(2, '0').toUpperCase()}`;
 }
 
+/** Which coordinate, and which end of it. */
+type Axis = 'x' | 'y';
+type Side = 'lower' | 'upper';
+
 /**
- * One direction: read the stick, compare against the bound, step the byte.
+ * The compare that stops a coordinate at one bound, and the step it guards.
  *
- * `bound` is the CONSTANT the compare uses, not the resting position, and the
- * two differ on a lower bound. See `lowerMove`.
+ * THE ASYMMETRY lives here and nowhere else. `cpx #C / bcc skip / dec` skips
+ * only when the value is ALREADY below C, so it decrements off C and rests at
+ * C - 1; a lower bound therefore compares against `min + 1`. `cpx #C / bcs
+ * skip / inc` skips at or above C, so it rests exactly on C. `movementBounds`
+ * says where an object may REST; turning that into the constant that produces
+ * it is this function's job. The clamp (`lowerMove`) and the edge compare
+ * (`lowerTouches`) both take their constant from here, so the edge an event
+ * fires on is the one the clamp rests on.
+ *
+ * The Y sense is inverted: the field loop counts DOWN, so a larger y is higher
+ * up the screen. The upper bound on y is the TOP edge.
+ */
+function stop(
+  bounds: MovementBounds,
+  axis: Axis,
+  side: Side,
+): { readonly constant: number; readonly branch: 'bcc' | 'bcs'; readonly step: 'dec' | 'inc' } {
+  if (side === 'lower') {
+    return { constant: (axis === 'x' ? bounds.xMin : bounds.yMin) + 1, branch: 'bcc', step: 'dec' };
+  }
+  return { constant: axis === 'x' ? bounds.xMax : bounds.yMax, branch: 'bcs', step: 'inc' };
+}
+
+/** One clamped step: compare against the bound, and step the byte unless it is there. */
+function clampedStep(
+  variable: string,
+  bounds: MovementBounds,
+  axis: Axis,
+  side: Side,
+  skip: string,
+): string[] {
+  const { constant, branch, step } = stop(bounds, axis, side);
+  return [
+    `    ldx ${variable}`,
+    `    cpx #${constant}`,
+    `    ${branch} ${skip}`,
+    `    ${step} ${variable}`,
+  ];
+}
+
+/**
+ * One direction: read the stick, then the clamped step.
  */
 function direction(
   mask: number,
   variable: string,
-  bound: number,
-  branch: 'bcc' | 'bcs',
-  step: 'inc' | 'dec',
+  bounds: MovementBounds,
+  axis: Axis,
+  side: Side,
   label: string,
 ): string[] {
   return [
     '    lda SWCHA',
     `    and #${hex(mask)}`,
     `    bne ${label}`,
-    `    ldx ${variable}`,
-    `    cpx #${bound}`,
-    `    ${branch} ${label}`,
-    `    ${step} ${variable}`,
+    ...clampedStep(variable, bounds, axis, side, label),
     label,
     // ONE LINE PER DIRECTION, whichever branch was taken.
     //
@@ -103,44 +145,70 @@ function direction(
 }
 
 /**
- * A movement rule.
+ * One axis of a move by velocity: the sign picks the step.
  *
- * THE ASYMMETRY. `cpx #C / bcc skip / dec` skips only when the value is ALREADY
- * below C, so it decrements off C and rests at C - 1; a lower bound therefore
- * emits `xMin + 1`. `cpx #C / bcs skip / inc` skips at or above C, so it rests
- * exactly on C. `movementBounds` says where the sprite may REST; turning that
- * into the constant that produces it is this function's job, and keeping it
- * here rather than in the bounds is why those four numbers mean one thing
- * instead of two.
+ * A negative component takes the `dec` step with its lower clamp, anything
+ * else the `inc` step with its upper clamp -- `direction()`'s step keyed on
+ * the sign bit instead of SWCHA. The checker holds every component to +1 or
+ * -1 (E707), and that is what makes one clamped step per frame sufficient.
  *
- * The Y sense is inverted: the field loop counts DOWN, so a larger y is higher
- * up the screen and joystick up INCREMENTS it.
+ * NOT `clc / adc` followed by an unsigned clamp. A borderless band floors xMin
+ * at 0, so x = 0 with vx = -1 would wrap to 255, the upper clamp would pin the
+ * object to the right edge, and `touches field right` would score for the
+ * wrong player -- in a ROM that compiled, ran and kept a 262-line frame.
+ *
+ * ONE fragment and ONE WSYNC per axis, after both arms. Only one arm runs, and
+ * `fragmentCosts` counts WSYNCs in the text: a WSYNC in each arm would charge
+ * two lines where one executes, and vertical blank would come out a line short.
+ * The worst case charges both arms, 41 cycles, pinned in `rules.test.ts`.
  */
+function velocityAxis(
+  component: string,
+  variable: string,
+  bounds: MovementBounds,
+  axis: Axis,
+  label: string,
+): string[] {
+  return [
+    `    lda ${component}`,
+    `    bmi ${label}Neg`,
+    ...clampedStep(variable, bounds, axis, 'upper', `${label}Done`),
+    `    jmp ${label}Done`,
+    `${label}Neg`,
+    ...clampedStep(variable, bounds, axis, 'lower', `${label}Done`),
+    `${label}Done`,
+    '    sta WSYNC',
+  ];
+}
+
 /**
- * A movement rule emits four WSYNCs, one per direction -- and that is a
- * FRAGMENT count, not a line count.
+ * A movement rule: one fragment per joystick direction, or one per axis for a
+ * velocity, and only on the axes the rule names.
  *
- * There was a `MOVE_RULE_LINES = 4` here until 2026-09-08, and the caller
- * multiplied it out. The two are equal only while every fragment fits inside
- * one line, which is not a property this file can promise: a fragment spends
- * `ceil(cycles / 76)` lines. `build.ts` measures them from the emitted text
- * with `fragmentCosts` instead, so there is one answer rather than a constant
- * and a computation that can disagree.
+ * Each fragment ends on its own WSYNC -- and that is a FRAGMENT count, not a
+ * line count. There was a `MOVE_RULE_LINES = 4` here until 2026-09-08, and the
+ * caller multiplied it out. The two are equal only while every fragment fits
+ * inside one line, which is not a property this file can promise: a fragment
+ * spends `ceil(cycles / 76)` lines. `build.ts` measures them from the emitted
+ * text with `fragmentCosts` instead, so there is one answer rather than a
+ * constant and a computation that can disagree.
  */
 export function lowerMove(rule: MoveRule, bounds: MovementBounds, label: string): string[] {
   const source = rule.source;
-  if (source.kind !== 'control') {
-    throw unlowered(
-      `"${rule.actor}" moving by velocity`,
-      'the sign-branch lowering of a velocity move is rally phase D',
-    );
+  const x = `${rule.actor}_x`;
+  const y = `${rule.actor}_y`;
+  const horizontal = rule.axes !== 'vertical';
+  const vertical = rule.axes !== 'horizontal';
+  const adverb = rule.axes === 'both' ? '' : ` ${rule.axes}ly`;
+
+  if (source.kind === 'velocity') {
+    return [
+      `; ${rule.actor} moves${adverb} by velocity within ${rule.within}`,
+      ...(horizontal ? velocityAxis(source.vx, x, bounds, 'x', `${label}X`) : []),
+      ...(vertical ? velocityAxis(source.vy, y, bounds, 'y', `${label}Y`) : []),
+    ];
   }
-  if (rule.axes !== 'both') {
-    throw unlowered(
-      `"${rule.actor}" moving ${rule.axes === 'vertical' ? 'vertically' : 'horizontally'} only`,
-      'emitting only the chosen directions is rally phase D',
-    );
-  }
+
   if (source.speed !== 1) {
     throw new P1Error([
       {
@@ -166,22 +234,36 @@ export function lowerMove(rule: MoveRule, bounds: MovementBounds, label: string)
     ]);
   }
 
-  const x = `${rule.actor}_x`;
-  const y = `${rule.actor}_y`;
   return [
-    `; ${rule.actor} moves with ${source.control} within ${rule.within}`,
-    ...direction(masks.left ?? 0, x, bounds.xMin + 1, 'bcc', 'dec', `${label}Left`),
-    ...direction(masks.right ?? 0, x, bounds.xMax, 'bcs', 'inc', `${label}Right`),
-    ...direction(masks.up ?? 0, y, bounds.yMax, 'bcs', 'inc', `${label}Up`),
-    ...direction(masks.down ?? 0, y, bounds.yMin + 1, 'bcc', 'dec', `${label}Down`),
+    `; ${rule.actor} moves${adverb} with ${source.control} within ${rule.within}`,
+    ...(horizontal
+      ? [
+          ...direction(masks.left ?? 0, x, bounds, 'x', 'lower', `${label}Left`),
+          ...direction(masks.right ?? 0, x, bounds, 'x', 'upper', `${label}Right`),
+        ]
+      : []),
+    ...(vertical
+      ? [
+          ...direction(masks.up ?? 0, y, bounds, 'y', 'upper', `${label}Up`),
+          ...direction(masks.down ?? 0, y, bounds, 'y', 'lower', `${label}Down`),
+        ]
+      : []),
   ];
 }
 
 /**
- * `score += n`, with a single-digit wrap.
+ * `score += n`, wrapping modulo `wrapAt`.
  *
  * `clc` is not decoration: the carry survives whatever ran before this, and a
  * stale one adds an extra point on the frame after any compare that set it.
+ *
+ * THE WRAP SUBTRACTS. It stored 0 until rally's phase D, which is right for
+ * 9 + 1 and wrong for every other sum past 9: 9 + 3 showed 0, not 2. The
+ * checker admits amounts 0 to 9 (E205) onto a digit 0 to 9, so the sum is at
+ * most 18 and one subtraction always lands in 0 to 9. No `sec`: the `bcc` fell
+ * through, so `cmp` left the carry set, which `sbc` reads as "no borrow". The
+ * same 2 cycles as the `lda #0` it replaced, so no pinned cost moved.
+ * `rules-behaviour.test.ts` runs every k in 9 + k.
  *
  * The wrap branches FORWARD to a label. `bcc *+4` is what a human writes and is
  * two bytes shorter, but neither our assembler nor `cycleCost` parses a
@@ -195,7 +277,7 @@ export function lowerAdd(rule: AddRule, wrapAt: number, label: string): string[]
     `    adc #${rule.amount}`,
     `    cmp #${wrapAt}`,
     `    bcc ${label}Ok`,
-    '    lda #0                  ; a single digit wraps 9 -> 0',
+    `    sbc #${wrapAt}                ; carry is set here: wraps 9 + k to k - 1`,
     `${label}Ok`,
     `    sta ${rule.variable}`,
   ];
@@ -253,3 +335,102 @@ export function lowerCollision(
  * cycles, and charging them a single line produced a 263-line frame on the
  * frames where contact happened. `build.ts` measures the lines instead.
  */
+
+/**
+ * `target = value`, with no WSYNC of its own.
+ *
+ * Like `lowerAdd`, this is an ACTION: inside a `when` rule it runs in the
+ * rule's own fragment, and `every frame` ends it on a WSYNC. A literal is
+ * stored as its byte, so `puck.vx = -1` is `$FF`; unmasked it reached the
+ * source as `#$-1`, which does not assemble.
+ *
+ * Negation is two's complement: invert, then add one. `clc` for the reason
+ * `lowerAdd` has one -- a stale carry would add two. The operand may be a
+ * different int8 from the target (`puck.vx = -puck.vy`); the checker holds
+ * both to int8 (E221). 12 worst-case cycles, a literal 5, pinned in
+ * `rules.test.ts`.
+ */
+export function lowerAssign(rule: AssignRule): string[] {
+  if (rule.value.kind === 'literal') {
+    return [`    lda #${hex(rule.value.value & 0xff)}`, `    sta ${rule.variable}`];
+  }
+  return [
+    `    lda ${rule.value.variable}`,
+    '    eor #$FF',
+    '    clc',
+    '    adc #1',
+    `    sta ${rule.variable}`,
+  ];
+}
+
+/** Each edge of a band, as the coordinate and the end of it the clamp stops at. */
+const EDGES: Readonly<Record<Edge, { readonly axis: Axis; readonly side: Side }>> = {
+  left: { axis: 'x', side: 'lower' },
+  right: { axis: 'x', side: 'upper' },
+  // y is the loop counter, larger HIGHER: the top edge is the upper bound.
+  top: { axis: 'y', side: 'upper' },
+  bottom: { axis: 'y', side: 'lower' },
+};
+
+/**
+ * Where an object rests against one edge: the `movementBounds` value itself,
+ * which the clamp's constant is derived from. Exported so a test can name the
+ * value an edge event must fire at without restating the asymmetry.
+ */
+export function edgeRest(bounds: MovementBounds, edge: Edge): number {
+  const { axis, side } = EDGES[edge];
+  if (axis === 'x') return side === 'lower' ? bounds.xMin : bounds.xMax;
+  return side === 'lower' ? bounds.yMin : bounds.yMax;
+}
+
+/**
+ * `when A touches band edge [or edge]`, with the same debounce `hits` has.
+ *
+ * THE COMPARE IS THE CLAMP'S. Each edge tests its coordinate with the constant
+ * and branch `stop()` gives the clamp, so the condition is "the clamp would
+ * refuse the next step outward": at or past the bound the object RESTS on.
+ * A lower bound rests at C - 1, so a compare against C would fire a step early,
+ * while the object can still move; this fires on the first frame it reaches
+ * xMin, and on every frame it stays there. The constants cannot disagree with
+ * the clamp's, because they are the clamp's, from the same `movementBounds`.
+ *
+ * ONCE PER CONTACT, the user's decision (design question 4): the flag is set
+ * when the rule fires and cleared on the first frame the object is off every
+ * named edge, exactly as `lowerCollision` does for a latch.
+ *
+ * The WSYNC is the caller's, after `Done`, so the rule is one fragment
+ * whichever branch it takes. Runs in vertical blank AFTER the `every frame`
+ * moves, so it sees this frame's positions.
+ */
+export function lowerTouches(
+  rule: WhenTouchesIr,
+  bounds: MovementBounds,
+  label: string,
+  actions: readonly string[],
+): string[] {
+  const tests = rule.edges.flatMap((edge) => {
+    const { axis, side } = EDGES[edge];
+    const { constant, branch } = stop(bounds, axis, side);
+    return [
+      `    lda ${rule.actor}_${axis}`,
+      `    cmp #${constant}               ; ${edge}: rests at ${edgeRest(bounds, edge)}`,
+      `    ${branch} ${label}Contact`,
+    ];
+  });
+  return [
+    `; when ${rule.actor} touches ${rule.band} ${rule.edges.join(' or ')}`,
+    ...tests,
+    `    jmp ${label}NoContact`,
+    `${label}Contact`,
+    `    lda ${rule.debounce}`,
+    `    bne ${label}Done        ; already fired this contact`,
+    ...actions,
+    '    lda #1',
+    `    sta ${rule.debounce}`,
+    `    jmp ${label}Done`,
+    `${label}NoContact`,
+    '    lda #0',
+    `    sta ${rule.debounce}`,
+    `${label}Done`,
+  ];
+}
