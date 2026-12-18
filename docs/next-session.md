@@ -28,7 +28,7 @@ wants more detail than the prompt carries.
 > one will not announce itself either, and the example still cannot tell you about it.
 >
 > Everything from here is **widening the language**, not proving the architecture. The plan is
-> the `rally` design: phases A to C are done and D is next. See its section below.
+> the `rally` design: phases A to D are done and E is next. See its section below.
 >
 > Read these first, in order:
 > - `docs/roadmap.md` — the three foundation steps and what closed each
@@ -134,7 +134,7 @@ wants more detail than the prompt carries.
 > displacement**. Nothing the compiler emits contains the sequence any more, so modelling it
 > would serve ROM recovery rather than compilation.
 >
-> ### The second game, `rally` (joystick pong): phases A to C done, D next
+> ### The second game, `rally` (joystick pong): phases A to D done, E next
 >
 > The design is `docs/superpowers/specs/2026-12-14-joystick-pong-design.md`. The user made its
 > four syntax choices on 2026-12-14 and answered its six questions on 2026-12-17, adopting every
@@ -146,8 +146,8 @@ wants more detail than the prompt carries.
 > | B: kernel shapes (a) and (b) measured; the ball in vertical blank; 3n at n = 3 | **merged** (#16) |
 > | B2: the hand-written field-kernel reference, and its comparator | **merged** (#17) |
 > | C: the runtime: catalog entry, emitter, borderless decomposition, ball binding and bounds | **merged** (#18) |
-> | D: lowering velocity, negation, edge events and assignment | **next** |
-> | E: `examples/rally/`, behaviour tests, Stella review | after D |
+> | D: lowering velocity, negation, edge events and assignment | **merged** (#21) |
+> | E: `examples/rally/`, behaviour tests, Stella review | **next** |
 > | F: the golden, recorded from the compiler after the field band matches the reference | after E |
 > | G: the SPEC updates | after F |
 >
@@ -174,12 +174,22 @@ wants more detail than the prompt carries.
 > - **`touches field right` fires about 7 pixels short of the screen edge**, because every x is
 >   capped at 149. That is a consequence of the cap rather than a bug, but the game will show it.
 >
-> **Phase D owns these** (the first two found in review, the third from the design):
-> - a score add of 2 to 9 does not wrap modulo 10;
-> - E203 checks an assigned x or y against the visible field, not `movementBounds`, so an
->   assigned x of 150 to 159 passes it and would give a 263-line frame;
-> - the `touches` edge constants must be derived from `movementBounds`, comparing at the clamp's
->   resting value.
+> **Phase D (#21) closed its three owned items**: a score add of 2 to 9 wraps modulo 10; E203
+> holds an assigned x or y to `movementBounds`, the 149 cap included; the `touches` constants
+> are the clamp's own, from one helper. **Phase E should know, from #21's review:**
+> - **E203 is raised only while lowering rules**, so `p1 check` reports clean, and
+>   `p1 build --static` builds, a program that `p1 build` refuses. No route to a 263-line ROM
+>   was found, since a static build runs no assignment, but `check` gives a false green.
+> - **E203 has no source span** (`<build>:1:1`): `AssignRule` carries none.
+> - **The 9-cycle vsync tail is not charged** to the first vertical-blank fragment, which a
+>   `touches` rule or an assignment can now be. A rule charged at 76 still ran at 262 lines,
+>   because the contact path skips about 10 cycles, so the margin is about one cycle. Charge
+>   the tail, or comment why not.
+> - **The emulator's y-bound tests read their bounds from the emitted clamps**, so they move
+>   with a wrong constant; the absolute constants are pinned in `rules.test.ts` and
+>   `build.test.ts`.
+> - One `touches field top or bottom` rule shares one debounce flag across both edges. A jump
+>   from one edge straight to the other would not re-fire; with ±1 velocities it cannot happen.
 >
 > **`docs/language-reference.md` comes after `rally`, and after coordinate semantics are
 > fixed.** The user decided that coordinate semantics come after F and before the reference.
@@ -287,10 +297,10 @@ that provably executed" was false until the compiler began refusing such a fragm
 **Coordinate semantics are kernel internals wearing game-layer clothes.** An actor's `y` is
 the field loop's counter — larger is higher, origin at `fieldLastLine + 2` — a score's `y` is
 blank lines above the glyph, and `x` renders at `x + 3` (`x + 2` for the ball). The checker
-accepts `y` in 0..191 for all four, while the counter's renderable range is 9..158 (159 before
-#14 shortened the field by a line), so `at (40, 185)` passes and draws
+accepts `y` in 0..191 for all four, while the counter's renderable range is 9..157 (158 before
+the 2026-12-17 top-row fix, 159 before #14 shortened the field by a line), so `at (40, 185)` passes and draws
 nothing. The `.p1`'s claim to state game-layer intent only is untrue for `(x, y)`. Fix before
-documenting; every test pinning 120/9/158 changes with it.
+documenting; every test pinning 120/9/157 changes with it.
 
 ~~**`p1 check` and `p1 build` disagree about RAM.**~~ FIXED 2026-09-08. `p1 check` reported 10
 bytes used and 110 free where the build allocated 14, because `allocateGameRam`'s `scores`
@@ -312,7 +322,7 @@ tracking as "the natural next increment."
   needs ~24. That needs a two-line kernel — a new catalog entry, not more compiler code.
 - Movement speed above 1 throws `E701` rather than guessing at a clamp that cannot
   overshoot. `copies: 'repositioned'` throws `E602` for the same reason.
-- The compiler emits the **derived** movement bound (1/145/9/158), not the reference's
+- The compiler emits the **derived** movement bound (1/145/9/157), not the reference's
   hand-chosen 8/144/12/155. Reproducing the latter would be transcription. This is why the
   golden's input script never drives a tank to a bound.
 - Two RESPx strobes at different clocks *inside* horizontal blank compare equal — the golden
