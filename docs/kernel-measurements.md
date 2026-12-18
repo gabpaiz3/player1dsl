@@ -233,8 +233,9 @@ constant is DERIVED here rather than measured, from the emitter's own text.
 
 CORRECTED 2026-12-17: the `yMax` derivation misses the primed line. The field's first loop line
 renders the entry row's zeros, so the top row can first land one line later, and `boundsFor`
-now uses `fieldFirstLine + 1`. Measured on tank-arena: 8 rows at y = 157, 7 at 158
-(`tank-arena-rows.test.ts`, PR #20).
+now passes `fieldFirstLine: row.firstLine + 1`. The geometry above also predates #14, which
+moved the loop to lines 67-223: 225 − 67 = 158 without the + 1, 157 with it. Measured on
+tank-arena: 8 rows at y = 157, 7 at 158 (`tank-arena-rows.test.ts`, PR #20).
 
 ### Measured, from the reference ROM
 

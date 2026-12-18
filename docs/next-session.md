@@ -42,8 +42,8 @@ wants more detail than the prompt carries.
 > - `docs/session-logs/2026-09-04.md` — plan 4's findings, three of them silent failures
 > - `docs/superpowers/specs/2026-12-14-joystick-pong-design.md` — the `rally` design, its
 >   decisions and its phases. Read it before working on `rally`
-> - `docs/session-logs/2026-12-17.md` — the run that took `rally` through phase C, and what it
->   left open
+> - `docs/session-logs/2026-12-17.md` — the run that took `rally` through phase C, then #20
+>   and phase D (#21) after it, and what was left open
 >
 > ### Done since September: the three repairs, the retraction, the strobe delays, the displacement
 >
@@ -185,9 +185,12 @@ wants more detail than the prompt carries.
 >   `touches` rule or an assignment can now be. A rule charged at 76 still ran at 262 lines,
 >   because the contact path skips about 10 cycles, so the margin is about one cycle. Charge
 >   the tail, or comment why not.
-> - **The emulator's y-bound tests read their bounds from the emitted clamps**, so they move
->   with a wrong constant; the absolute constants are pinned in `rules.test.ts` and
->   `build.test.ts`.
+> - **`rally-rules.test.ts` reads its bounds from the emitted clamps**, so on its own it moves
+>   with a wrong constant. The absolute values are pinned elsewhere: rally's in
+>   `rally-field-emitted.test.ts` (paddle 0/149/17/173, puck 0/149/5/173, plus whole-at-the-bound
+>   draw checks), tank-arena's in `tank-arena-rows.test.ts` and `rules-behaviour.test.ts`
+>   (9 and 157). `rules.test.ts` compares clamps with `movementBounds` on a synthetic geometry,
+>   and `build.test.ts` pins only x absolutely.
 > - One `touches field top or bottom` rule shares one debounce flag across both edges. A jump
 >   from one edge straight to the other would not re-fire; with ±1 velocities it cannot happen.
 >
