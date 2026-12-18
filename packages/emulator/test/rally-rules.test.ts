@@ -239,7 +239,11 @@ describe('an edge event', () => {
    */
   it('scores the left edge for p1 and resets x, with the surface rules', () => {
     const run = new Run(surface());
-    run.write({ puck_x: 1, puck_y: 90, puck_vx: -1, puck_vy: 1, p0_score: 0, p1_score: 0 });
+    // ON the bound, not one step from it: from x = 1 an `adc` lowering also
+    // lands on 0 and scores for p1. Only a move that starts at xMin wraps.
+    const { xMin } = run.bounds();
+    expect(xMin).toBe(0);
+    run.write({ puck_x: xMin, puck_y: 90, puck_vx: -1, puck_vy: 1, p0_score: 0, p1_score: 0 });
     const xs = run.track('puck_x', 3);
     expect(xs).toEqual([80, 79, 78]);
     expect([run.read('p0_score'), run.read('p1_score')]).toEqual([0, 1]);
