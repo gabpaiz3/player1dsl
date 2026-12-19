@@ -8,8 +8,9 @@ import { Machine } from '../src/index.ts';
 /**
  * Rally's rules, lowered by phase D, run in the emulator.
  *
- * Compiled from `tests/fixtures/p1/rally-surface.p1` and variants of it, not
- * from `examples/rally/` (phase E). Each test stages a position in RAM between
+ * Compiled from `tests/fixtures/p1/rally-surface.p1` and variants of it.
+ * `rally-behaviour.test.ts` plays `examples/rally/` and holds it to the same
+ * assembly as the fixture. Each test here stages a position in RAM between
  * frames and reads RAM back after each one. RAM rather than the trace because
  * the subject is the rule's arithmetic -- where the clamp rests, when the edge
  * fires, what the negation stores -- and those bytes are what the rules write;

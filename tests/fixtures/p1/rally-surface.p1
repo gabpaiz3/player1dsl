@@ -1,7 +1,8 @@
-# The whole example from the joystick-pong design, as phase A of rally
-# parses, formats and checks it. Not examples/rally: that is phase E, and this
-# file stops at the game IR. Kept in canonical form, so p1 fmt reproduces it
-# byte for byte.
+# The whole example from the joystick-pong design, which the compiler's tests
+# are written against. examples/rally/rally.p1 is the same program with its
+# comments, and rally-behaviour.test.ts holds the two to the same assembly:
+# change both together. Kept in canonical form, so p1 fmt reproduces it byte
+# for byte.
 game "Rally"
 target ntsc
 cartridge 4k
