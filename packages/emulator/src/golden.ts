@@ -14,8 +14,7 @@
 import type { FrameResult } from './machine.ts';
 import { SWCHA_IDLE } from './riot.ts';
 import {
-  CONSERVATIVE_PLAYER_READ_PIXEL,
-  FIRST_READ_PIXEL,
+  readDeadline,
   registerName,
   TIA_WRITE_NAMES,
   type TiaWrite,
@@ -36,6 +35,12 @@ export interface GoldenRecord {
   readonly value: number;
   /** Visible pixel, or -1 in horizontal blank. Runs are always -1. */
   readonly pixel: number;
+  /**
+   * A visible object write's deadline, from a live trace (`TiaWrite.readPixel`).
+   * NOT in the file format: it is derived from where the object was, not part of
+   * what two ROMs must agree on, so only the traced side of a comparison has it.
+   */
+  readonly readPixel?: number;
 }
 
 export interface GoldenFrame {
@@ -118,6 +123,7 @@ export function toRecords(writes: readonly TiaWrite[]): GoldenRecord[] {
           register: write.register,
           value: write.value,
           pixel: write.pixel,
+          ...(write.readPixel === undefined ? {} : { readPixel: write.readPixel }),
         });
       }
       continue;
@@ -325,11 +331,6 @@ export interface GoldenMismatch {
   readonly detail: string;
 }
 
-export interface CompareOptions {
-  /** Also check GRP0/GRP1 against the conservative pixel-0 bound. */
-  readonly includePlayers?: boolean;
-}
-
 /**
  * Compare a candidate trace against a golden.
  *
@@ -338,7 +339,9 @@ export interface CompareOptions {
  * counts, so comparing it would force a compiler to reproduce the reference's
  * exact instruction selection, which is transcription rather than compilation.
  * Each visible write is instead checked against its register's read deadline,
- * which is what actually decides whether the write appears on screen.
+ * which is what actually decides whether the write appears on screen: a fixed
+ * pixel for PF0-PF2, and where the object sits for GRP0, GRP1 and ENABL. That
+ * needs `actual` to come from a live trace; see `readDeadline`.
  */
 /**
  * A few records either side of a divergence, both sides aligned.
@@ -441,7 +444,6 @@ function recordKey(record: GoldenRecord): string {
 export function compareGolden(
   expected: readonly GoldenFrame[],
   actual: readonly GoldenFrame[],
-  options: CompareOptions = {},
 ): GoldenMismatch[] {
   const mismatches: GoldenMismatch[] = [];
 
@@ -454,10 +456,6 @@ export function compareGolden(
       },
     ];
   }
-
-  const deadlines: Record<number, number> = options.includePlayers
-    ? { ...FIRST_READ_PIXEL, ...CONSERVATIVE_PLAYER_READ_PIXEL }
-    : { ...FIRST_READ_PIXEL };
 
   for (let f = 0; f < expected.length; f += 1) {
     const want = expected[f];
@@ -519,7 +517,7 @@ export function compareGolden(
 
     for (const record of got.records) {
       if (record.pixel < 0) continue;
-      const deadline = deadlines[record.register];
+      const deadline = readDeadline(record);
       if (deadline === undefined) continue;
       if (record.pixel >= deadline) {
         mismatches.push({

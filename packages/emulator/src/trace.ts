@@ -11,6 +11,8 @@
  * external emulator hands over on demand.
  */
 
+import type { Objects } from './objects.ts';
+
 export interface TiaWrite {
   /** Scanline within the frame, 0-based from the first line after VSYNC rises. */
   readonly line: number;
@@ -27,6 +29,13 @@ export interface TiaWrite {
   /** TIA write register address, 0x00..0x3f. */
   readonly register: number;
   readonly value: number;
+  /**
+   * For a write to GRP0, GRP1 or ENABL in the visible region: the first pixel
+   * at which the beam reads that register on a line, from where the TIA's
+   * object sits at the moment of the write. `Machine` fills it in. Absent on
+   * every other write, whose deadline is fixed or does not exist.
+   */
+  readonly readPixel?: number;
 }
 
 /** Names for TIA write registers, for readable trace output. */
@@ -153,34 +162,68 @@ export function timingClass(register: number): TimingClass {
 }
 
 /**
- * Conservative deadlines for the player graphics registers.
+ * The registers read where an OBJECT sits, and which object.
  *
- * GRP0/GRP1 are read wherever their object currently sits, which depends on
- * RESPx/HMOVE state this tracer does not yet model. Pixel 0 is therefore a
- * LOWER BOUND: it flags every genuinely late write (no false negatives) but
- * also flags writes that were fine because the object sits further right.
- *
- * Opt in via `findLateWrites(writes, { includePlayers: true })` and expect to
- * triage the results by hand. Making these exact requires object position
- * tracking -- the natural next increment of the emulator.
+ * Their deadline moves with the object, so it is not a table of pixels: it is
+ * `Objects.firstReadPixel`, taken from the tracked position at the write and
+ * carried on it as `readPixel`.
  */
-export const CONSERVATIVE_PLAYER_READ_PIXEL: Readonly<Record<number, number>> = {
-  0x1b: 0, // GRP0
-  0x1c: 0, // GRP1
+const OBJECT_READ_REGISTERS: Readonly<Record<number, 'p0' | 'p1' | 'bl'>> = {
+  0x1b: 'p0', // GRP0
+  0x1c: 'p1', // GRP1
+  0x1f: 'bl', // ENABL
 };
+
+/** The `readPixel` a write carries: the object's, for a visible object write. */
+export function objectReadPixel(
+  register: number,
+  pixel: number,
+  objects: Objects,
+): { readonly readPixel: number } | undefined {
+  const object = OBJECT_READ_REGISTERS[register];
+  if (object === undefined || pixel < 0) return undefined;
+  return { readPixel: objects.firstReadPixel(object) };
+}
+
+/**
+ * The pixel a visible write had to beat, or undefined for a register nothing
+ * here has a deadline for (the colours, the missiles, every strobe).
+ *
+ * A write AT that pixel is late. For the playfield that has always been the
+ * rule, and the objects follow it. It is a convention, not a measurement: our
+ * own model draws the new value from the write's pixel on, so it would show a
+ * write landing exactly on the object's first pixel whole.
+ *
+ * What an object deadline does and does not say:
+ *   - It judges the beam, not the picture. A late write of the value the
+ *     register already holds changes nothing on screen and is still late, as it
+ *     is for PF0, and so is one made while VBLANK blanks the line.
+ *   - The position is the one at the WRITE. An object strobed or moved later on
+ *     the same line is judged where it was, not where it went.
+ *
+ * Throws when an object write carries no position. Skipping it would make the
+ * check silently pass whatever it was handed, which is how a detector that
+ * never fires looks from outside.
+ */
+export function readDeadline(
+  write: Pick<TiaWrite, 'line' | 'register' | 'readPixel'>,
+): number | undefined {
+  const fixed = FIRST_READ_PIXEL[write.register];
+  if (fixed !== undefined) return fixed;
+  if (OBJECT_READ_REGISTERS[write.register] === undefined) return undefined;
+  if (write.readPixel === undefined) {
+    throw new Error(
+      `line ${write.line}: a visible ${registerName(write.register)} write carries no object ` +
+        'position, so its deadline cannot be judged. Positions come from a live trace; a ' +
+        'golden read back from its file has none.',
+    );
+  }
+  return write.readPixel;
+}
 
 /** A write that missed its deadline: it landed at or after the read pixel. */
 export interface LateWrite extends TiaWrite {
   readonly deadlinePixel: number;
-}
-
-export interface LateWriteOptions {
-  /**
-   * Also check GRP0/GRP1 against the conservative pixel-0 bound. Off by
-   * default because it produces false positives until object positions are
-   * modelled, and a check that cries wolf gets ignored.
-   */
-  readonly includePlayers?: boolean;
 }
 
 /**
@@ -190,18 +233,11 @@ export interface LateWriteOptions {
  * sliver, the missing score row, the left-edge notch -- was exactly this, and
  * each took a round of screenshots and human inspection to find.
  */
-export function findLateWrites(
-  writes: readonly TiaWrite[],
-  options: LateWriteOptions = {},
-): LateWrite[] {
-  const deadlines: Record<number, number> = options.includePlayers
-    ? { ...FIRST_READ_PIXEL, ...CONSERVATIVE_PLAYER_READ_PIXEL }
-    : { ...FIRST_READ_PIXEL };
-
+export function findLateWrites(writes: readonly TiaWrite[]): LateWrite[] {
   const late: LateWrite[] = [];
   for (const write of writes) {
     if (write.pixel < 0) continue; // horizontal blank: always in time
-    const deadline = deadlines[write.register];
+    const deadline = readDeadline(write);
     if (deadline === undefined) continue;
     if (write.pixel >= deadline) late.push({ ...write, deadlinePixel: deadline });
   }

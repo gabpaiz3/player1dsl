@@ -308,7 +308,6 @@ function compareFrames(reference: CaseFrame, candidate: CaseFrame): FieldMismatc
   const mismatches: FieldMismatch[] = compareGolden(
     [fieldBandFrame(reference.frame)],
     [fieldBandFrame(candidate.frame)],
-    { includePlayers: true },
   ).map(({ kind, detail }) => ({ kind, detail }));
 
   for (const register of DRAWN) {

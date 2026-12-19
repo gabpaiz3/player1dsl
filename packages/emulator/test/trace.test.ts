@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { build, check } from '@player1dsl/compiler';
+import { parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
-import { findLateWrites, formatWrite, Machine, registerName } from '../src/index.ts';
+import { findLateWrites, formatWrite, Machine, registerName, SWCHA_IDLE } from '../src/index.ts';
 import { romFor } from './support/roms.ts';
 
 function tracedFrame(name: string) {
@@ -61,29 +64,58 @@ describe('TIA write tracing', () => {
   });
 
   /**
-   * The conservative player check flags two GRP writes at the topWall -> field
-   * boundary. Both are benign: they clear GRP to zero, and both tanks sit at
-   * x=40 and x=110, so nothing was pending. They are late only against the
-   * pixel-0 lower bound that stands in for the object position tracking this
-   * tracer does not yet do.
-   *
-   * Asserted explicitly rather than ignored, so that if the count or position
-   * changes, someone has to look at why.
-   *
-   * MOVED, 2026-08-29, by increment 5c's write-timing correction: these were
-   * pixels 1 and 10 while a TIA write was applied at the beam position the
-   * instruction STARTED on. Both are `sta zp`, whose write is on its third
-   * cycle, so both moved right by two cycles -- six colour clocks. Nothing
-   * about the ROM changed; the model stopped reporting the writes early. See
-   * docs/kernel-measurements.md, "What the write-timing correction moved".
+   * The two GRP clears at the topWall -> field boundary land in the visible
+   * region, at pixels 7 and 16. Until 2026-12-19 an opt-in check held GRP0 and
+   * GRP1 to a fixed pixel 0 and flagged both, and this test recorded them as
+   * known-benign by hand. Held to where the tanks are, at 43 and 113, they are
+   * in time. Asserted with both numbers, so a clear that moved or a deadline
+   * that stopped being read from the object still has to be looked at.
    */
-  it('flags only the two known-benign GRP clears under the conservative bound', () => {
-    const frame = tracedFrame('tank-arena');
-    const late = findLateWrites(frame.writes ?? [], { includePlayers: true });
-    expect(late.map((w) => `${registerName(w.register)}@pixel${w.pixel}`)).toEqual([
-      'GRP0@pixel7',
-      'GRP1@pixel16',
+  it('judges the two visible GRP clears against where each tank is, and finds them in time', () => {
+    const writes = tracedFrame('tank-arena').writes ?? [];
+    const visible = writes.filter((w) => w.readPixel !== undefined);
+    expect(visible.map((w) => [registerName(w.register), w.pixel, w.readPixel, w.value])).toEqual([
+      ['GRP0', 7, 43, 0],
+      ['GRP1', 16, 113, 0],
     ]);
-    expect(late.every((w) => w.value === 0)).toBe(true);
+    expect(findLateWrites(writes)).toEqual([]);
+  });
+
+  /**
+   * FOUND 2026-12-19, when the deadline became position-aware, and recorded
+   * rather than tuned away. Near the left wall the same two clears are LATE:
+   * the beam is already on the tank when they land. Nothing shows, because
+   * each rewrites the $00 the register already held, so the picture is right by
+   * what the register held and not by when it was written. The golden's script
+   * never drives a tank there, which is why its 90 frames compare clean.
+   *
+   * GRP1 in both ROMs; GRP0 only in the compiled one, whose left bound is 1
+   * (pixel 4) where the reference's is 7 (pixel 10).
+   */
+  it('flags the same clears once a tank is at the left wall, where they change nothing', () => {
+    const path = 'examples/tank-arena/tank-arena.p1';
+    const compiled = build(check(parse(readFileSync(path, 'utf8'), path))).rom;
+    const atTheWall = (rom: Uint8Array) => {
+      const machine = new Machine(rom);
+      for (let i = 0; i < 150; i += 1) machine.runFrame({ swcha: SWCHA_IDLE & ~0x44 });
+      const writes = machine.runFrame({ swcha: SWCHA_IDLE & ~0x44, trace: true }).writes ?? [];
+      return findLateWrites(writes).map((late) => {
+        const at = writes.findIndex((w) => w.line === late.line && w.clock === late.clock);
+        const held = writes.slice(0, at).filter((w) => w.register === late.register);
+        return [
+          registerName(late.register),
+          late.pixel,
+          late.deadlinePixel,
+          held.at(-1)?.value,
+          late.value,
+        ];
+      });
+    };
+    // [register, landed at, first read at, held before, written]
+    expect(atTheWall(romFor('tank-arena'))).toEqual([['GRP1', 16, 10, 0, 0]]);
+    expect(atTheWall(compiled)).toEqual([
+      ['GRP0', 7, 4, 0, 0],
+      ['GRP1', 16, 4, 0, 0],
+    ]);
   });
 });
