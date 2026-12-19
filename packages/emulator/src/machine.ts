@@ -2,7 +2,7 @@ import { Bus } from './bus.ts';
 import { Cpu } from './cpu.ts';
 import { Riot, SWCHA_IDLE, SWCHB_IDLE } from './riot.ts';
 import { COLOR_CLOCKS_PER_CPU_CYCLE, Tia } from './tia.ts';
-import type { TiaWrite } from './trace.ts';
+import { objectReadPixel, type TiaWrite } from './trace.ts';
 
 /**
  * A frame's measured structure.
@@ -80,7 +80,14 @@ export class Machine {
     const baseLine = this.tia.scanline;
     if (writes) {
       this.tia.onWrite = (register, value, line, clock, pixel) => {
-        writes.push({ line: line - baseLine, clock, pixel, register, value });
+        writes.push({
+          line: line - baseLine,
+          clock,
+          pixel,
+          register,
+          value,
+          ...objectReadPixel(register, pixel, this.tia.objects),
+        });
       };
     }
 

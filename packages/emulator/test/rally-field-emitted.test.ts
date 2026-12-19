@@ -229,8 +229,8 @@ describe("the compiler's rally field band, measured", () => {
 describe('movement bounds in the ball kernel', () => {
   const ruled = surface()
     .replace(
-      'actor puck is block 2x4 at (80, 96) color white velocity (1, 1)',
-      'actor puck is block 2x4 at (80, 96) color white controls joystick2',
+      'actor puck is block 2x4 at (75, 96) color white velocity (1, 1)',
+      'actor puck is block 2x4 at (75, 96) color white controls joystick2',
     )
     .replace(
       /\nevery frame:[\s\S]*$/,
@@ -328,7 +328,7 @@ describe('an x the positioning routine cannot place in two lines', () => {
     };
     const at = (x: number) =>
       surface().replace(
-        'actor puck is block 2x4 at (80, 96)',
+        'actor puck is block 2x4 at (75, 96)',
         `actor puck is block 2x4 at (${x}, 96)`,
       );
     expect(at(150)).toContain('at (150, 96)');

@@ -5,6 +5,9 @@ import { format, parse } from '../src/index.ts';
 
 const path = fileURLToPath(new URL('../../../examples/tank-arena/tank-arena.p1', import.meta.url));
 const source = () => readFileSync(path, 'utf8');
+const rallyExamplePath = fileURLToPath(
+  new URL('../../../examples/rally/rally.p1', import.meta.url),
+);
 const rallyPath = fileURLToPath(
   new URL('../../../tests/fixtures/p1/rally-surface.p1', import.meta.url),
 );
@@ -23,11 +26,13 @@ describe('formatter', () => {
     expect(round(source())).toBe(source());
   });
 
-  /**
-   * The design's whole rally example. It is a fixture rather than
-   * examples/rally until phase E, and the design asks format.test.ts to hold
-   * it byte for byte.
-   */
+  it('reproduces the rally example byte for byte', () => {
+    const rally = readFileSync(rallyExamplePath, 'utf8');
+    expect(rally).toContain('is block 2x4'); // the file is the one meant (testing.md 3)
+    expect(round(rally)).toBe(rally);
+  });
+
+  /** The same program as the example without its comments, kept as a fixture. */
   it('reproduces the rally surface fixture byte for byte', () => {
     const rally = readFileSync(rallyPath, 'utf8');
     expect(rally).toContain('is block 2x4'); // the fixture is the one meant (testing.md 3)

@@ -56,6 +56,32 @@ describe('player position', () => {
   });
 });
 
+/**
+ * The deadline for GRP0, GRP1 and ENABL: the first pixel of the line the object
+ * covers. Not the position -- an object past the right edge is read at pixel 0.
+ */
+describe('the first pixel the beam reads an object at', () => {
+  const at = (set: Partial<Objects>, name: 'p0' | 'p1' | 'bl') =>
+    Object.assign(new Objects(), set).firstReadPixel(name);
+
+  it('is its position, whatever the graphics hold', () => {
+    expect(at({ p0: 40, grp0: 0 }, 'p0')).toBe(40);
+    expect(at({ p1: 110, grp1: 0x18 }, 'p1')).toBe(110);
+    expect(at({ bl: 82, enabl: 0 }, 'bl')).toBe(82);
+  });
+
+  it('is 0 once the object, or a copy of it, wraps past the right edge', () => {
+    expect([at({ p0: 152 }, 'p0'), at({ p0: 153 }, 'p0')]).toEqual([152, 0]);
+    expect([at({ p1: 140 }, 'p1'), at({ p1: 140, nusiz1: 1 }, 'p1')]).toEqual([140, 0]);
+    expect([at({ p0: 144, nusiz0: 5 }, 'p0'), at({ p0: 145, nusiz0: 5 }, 'p0')]).toEqual([144, 0]);
+    expect([at({ bl: 159 }, 'bl'), at({ bl: 159, ctrlpf: 0x10 }, 'bl')]).toEqual([159, 0]);
+  });
+
+  it('is the leftmost copy when a later copy is the one that wrapped', () => {
+    expect(at({ p0: 100, nusiz0: 4 }, 'p0')).toBe(4); // 100 + 64 = 164
+  });
+});
+
 describe('NUSIZ', () => {
   it('doubles a player width at size 5', () => {
     const o = new Objects();
