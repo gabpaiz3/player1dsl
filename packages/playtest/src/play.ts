@@ -126,7 +126,8 @@ class Pair {
     picture.expect(interpreter);
     const seen = this.recorder.frame(swcha(sticks));
     // SHARED INPUT: the overlap is the emulator's. INTERPRETATION: it counts only
-    // on the lines of the actors' own band. The same two TIA objects also draw the
+    // on the lines of the actors' own band, which is one band: the interpreter asks
+    // about no other pair. The same two TIA objects also draw the
     // score digits, and SPEC 4.3 has a latch stand for a pair of actors only while
     // they have those objects to themselves; digits touching are not a hit.
     interpreter.afterPicture((a, b) => {
@@ -216,7 +217,8 @@ export function formatFailure(failure: Failure): string {
   const rest = disagreements.length - shown.length;
   return [
     `${failure.title}: the ROM and the interpreter disagree on frame ${failure.frame}`,
-    `  run:   ${run.name}, seed ${run.seed}`,
+    `  run:   ${run.name}, from seed ${run.seed} planned for ${run.budget} frames`,
+    `  again: npm run playtest -- --seed ${run.seed} --frames ${run.budget} <the game's .p1>`,
     `  start: ${start}`,
     `  input: ${formatInput(failure.input)}`,
     ...shown,

@@ -17,6 +17,9 @@ import { type FrameResult, type Machine, Present } from '@player1dsl/emulator';
 import { SCREEN_WIDTH } from './geometry.ts';
 
 export const FRAME_LINES = 262;
+/** After 3 lines of VSYNC and 37 of vertical blank, the 192 a game may draw on. */
+export const FIRST_VISIBLE_LINE = 40;
+export const LAST_VISIBLE_LINE = 231;
 
 /**
  * The colour registers, by the objects they colour. Write addresses $06-$08.
@@ -28,12 +31,15 @@ export const COLOURS = [
   { register: 0x08, name: 'COLUPF', objects: Present.BL | Present.PF },
 ] as const;
 
-/** No pixel of these objects on this line. */
-export const NO_COLOUR = -1;
+/** No pixel of these objects on this line, so nothing read the register. */
+export const NOT_DRAWN = -1;
 /** The register changed while the objects were being drawn. */
-export const MIXED_COLOUR = -2;
+export const MIXED = -2;
 
 const COLUBK = 0x09;
+const CTRLPF = 0x0a;
+/** D0 reflect, D1 score mode, D2 priority. D4-D5, the ball's width, is in the picture. */
+const PLAYFIELD_MODE_BITS = 0x07;
 /** D0 of a colour register is not connected. */
 export const COLOUR_BITS = 0xfe;
 
@@ -46,40 +52,51 @@ export interface Observed {
   readonly colours: Int16Array;
   /** Per line: COLUBK across the visible pixels. */
   readonly background: Int16Array;
+  /** Per line: CTRLPF's mode bits across the playfield's pixels. */
+  readonly playfieldModes: Int16Array;
+  /** Per line: how many of its pixels were not blanked. */
+  readonly unblanked: Uint8Array;
 }
 
 function hold(into: Int16Array, at: number, value: number): void {
-  const colour = value & COLOUR_BITS;
   const held = into[at];
-  if (held === NO_COLOUR) into[at] = colour;
-  else if (held !== colour) into[at] = MIXED_COLOUR;
+  if (held === NOT_DRAWN) into[at] = value;
+  else if (held !== value) into[at] = MIXED;
 }
 
 export class Recorder {
   private readonly presence = new Uint8Array(FRAME_LINES * SCREEN_WIDTH);
   private readonly colours = new Int16Array(FRAME_LINES * COLOURS.length);
   private readonly background = new Int16Array(FRAME_LINES);
+  private readonly playfieldModes = new Int16Array(FRAME_LINES);
+  private readonly unblanked = new Uint8Array(FRAME_LINES);
   private firstLine = 0;
-  private seen = 0;
+  private asked = 0;
   /** Why the ROM stopped producing frames. Nothing after that means anything. */
   private stopped: string | null = null;
 
   constructor(readonly machine: Machine) {
     const { tia } = machine;
     const { objects } = tia;
+    const register = (address: number, bits: number) => (tia.registers[address] ?? 0) & bits;
     const ask = objects.presenceAt.bind(objects);
     objects.presenceAt = (pixel: number): number => {
       const mask = ask(pixel);
       const line = tia.scanline - this.firstLine;
+      this.asked += 1;
       if (tia.vblank || line >= FRAME_LINES) return mask;
-      this.seen += 1;
+      // Counted, because a blanked pixel is otherwise the same as an empty one.
+      this.unblanked[line] = (this.unblanked[line] ?? 0) + 1;
       this.presence[line * SCREEN_WIDTH + pixel] = mask;
-      hold(this.background, line, tia.registers[COLUBK] ?? 0);
+      hold(this.background, line, register(COLUBK, COLOUR_BITS));
+      if ((mask & Present.PF) !== 0) {
+        hold(this.playfieldModes, line, register(CTRLPF, PLAYFIELD_MODE_BITS));
+      }
       if (mask !== 0) {
         for (let i = 0; i < COLOURS.length; i += 1) {
           const colour = COLOURS[i];
           if (colour && (mask & colour.objects) !== 0) {
-            hold(this.colours, line * COLOURS.length + i, tia.registers[colour.register] ?? 0);
+            hold(this.colours, line * COLOURS.length + i, register(colour.register, COLOUR_BITS));
           }
         }
       }
@@ -115,19 +132,23 @@ export class Recorder {
    */
   frame(swcha: number): Observed {
     this.presence.fill(0);
-    this.colours.fill(NO_COLOUR);
-    this.background.fill(NO_COLOUR);
-    this.seen = 0;
+    this.colours.fill(NOT_DRAWN);
+    this.background.fill(NOT_DRAWN);
+    this.playfieldModes.fill(NOT_DRAWN);
+    this.unblanked.fill(0);
+    this.asked = 0;
     this.firstLine = this.machine.tia.scanline;
     const result = this.run(swcha);
-    if (this.seen === 0 && typeof result !== 'string') {
-      throw new Error('the emulator drew no visible pixel through objects.presenceAt');
+    if (this.asked === 0 && typeof result !== 'string') {
+      throw new Error('the emulator drew no pixel through objects.presenceAt');
     }
     return {
       result,
       presence: this.presence,
       colours: this.colours,
       background: this.background,
+      playfieldModes: this.playfieldModes,
+      unblanked: this.unblanked,
     };
   }
 }

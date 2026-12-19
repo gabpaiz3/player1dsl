@@ -27,6 +27,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
     'Ledger',
     'LedgerRow',
     'MoveRule',
+    'PlayfieldIr',
     'RuleAction',
     'ScoreIr',
   ],

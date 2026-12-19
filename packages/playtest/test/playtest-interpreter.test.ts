@@ -20,6 +20,11 @@ function game(file: string, state: Readonly<Record<string, number>>): Interprete
   return interpreter;
 }
 
+/** Where the court puts paddle0, and where a point puts the puck, as the game says. */
+const { game: court } = compileFile(RALLY);
+const paddleX = court.scene.actors.find(({ name }) => name === 'paddle0')?.x;
+const serveX = court.scene.actors.find(({ name }) => name === 'puck')?.x;
+
 const puck = { puck_x: 80, puck_y: 90, puck_vx: 1, puck_vy: 1 };
 
 describe('moves', () => {
@@ -34,7 +39,7 @@ describe('moves', () => {
     const rally = game(RALLY, puck);
     rally.beforePicture(one({ up: true, right: true }));
     // Up is a larger y: "larger is higher".
-    expect([rally.get('paddle0_x'), rally.get('paddle0_y')]).toEqual([16, 91]);
+    expect([rally.get('paddle0_x'), rally.get('paddle0_y')]).toEqual([paddleX, 91]);
     expect(rally.get('paddle1_y')).toBe(90);
   });
 
@@ -62,7 +67,7 @@ describe('edge events', () => {
   it('run after the moves, on the frame the puck first reaches the edge', () => {
     const rally = game(RALLY, { ...puck, puck_x: 148 });
     rally.beforePicture(still);
-    expect(rally.get('puck_x')).toBe(80); // reached 149, scored, and reset, all in one frame
+    expect(rally.get('puck_x')).toBe(serveX); // reached 149, scored, and reset, all in one frame
     expect([rally.get('p0_score'), rally.get('p1_score')]).toEqual([1, 0]);
     expect(rally.get('puck_right_touch')).toBe(1);
   });

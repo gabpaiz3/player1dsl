@@ -1,0 +1,58 @@
+import { readFileSync } from 'node:fs';
+import { compile, formatFailure, soak } from './play.ts';
+
+export const FRAMES_A_SEED = 2000;
+const CORPUS = ['examples/tank-arena/tank-arena.p1', 'tests/fixtures/p1/rally-surface.p1'];
+
+/**
+ * Long local runs: `npm run playtest -- [--frames N] [--seed S] [file.p1 ...]`.
+ *
+ * CI plays about 2,000 frames a game from one seed. This plays as many as asked,
+ * 2,000 a seed, counting seeds up from S, and never fewer than one seed's staged
+ * runs. With no file it plays the corpus. Returns the process's exit code: 0
+ * only if every game was played and agreed.
+ */
+export function playtest(args: readonly string[], print: (line: string) => void): number {
+  const options = { frames: 50_000, seed: 1 };
+  const files: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? '';
+    if (arg === '--frames' || arg === '--seed') {
+      i += 1;
+      const value = Number(args[i] ?? Number.NaN);
+      // No frames is no comparison, and saying they agreed would be a lie.
+      const least = arg === '--frames' ? 1 : 0;
+      if (!Number.isInteger(value) || value < least) {
+        print(`${arg} needs a whole number, ${least} or more`);
+        return 2;
+      }
+      options[arg === '--frames' ? 'frames' : 'seed'] = value;
+    } else if (arg.startsWith('-')) {
+      print(`unknown option ${arg}`);
+      return 2;
+    } else {
+      files.push(arg);
+    }
+  }
+
+  let code = 0;
+  for (const file of files.length > 0 ? files : CORPUS) {
+    const subject = compile(readFileSync(file, 'utf8'), file);
+    let played = 0;
+    let failure = null;
+    let { seed } = options;
+    for (; failure === null && played < options.frames; seed += 1) {
+      const result = soak(subject, seed, Math.min(FRAMES_A_SEED, options.frames - played));
+      if (result.frames === 0) throw new Error(`seed ${seed} compared no frames`);
+      played += result.frames;
+      failure = result.failure;
+    }
+    if (failure) {
+      print(formatFailure(failure));
+      code = 1;
+    } else {
+      print(`${subject.title}: ${played} frames agree, seeds ${options.seed} to ${seed - 1}`);
+    }
+  }
+  return code;
+}

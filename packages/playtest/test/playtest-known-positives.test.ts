@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  compile,
   type Disagreement,
   type Failure,
   formatFailure,
@@ -7,10 +9,14 @@ import {
   plan,
   play,
   type Subject,
+  soak,
 } from '../src/index.ts';
 import {
   compileFile,
+  compileRallyHeldLeft,
   compileRallyScoringThree,
+  compileTankOneTread,
+  edited,
   RALLY,
   SOAK_FRAMES,
   SOAK_SEED,
@@ -33,10 +39,7 @@ type Edit = (source: string) => string;
 
 /** Replace `from`, which must be there exactly `count` times. */
 function swap(from: string, to: string, count = 1): Edit {
-  return (source) => {
-    expect(source.split(from), `"${from}" in the assembly`).toHaveLength(count + 1);
-    return source.replaceAll(from, to);
-  };
+  return (source) => edited(source, from, to, count);
 }
 
 /** The text from `from` up to `to`, which must both be there, in that order. */
@@ -89,6 +92,14 @@ interface Case {
 
 const tank = (edit?: Edit) => compileFile(TANK, edit);
 const rally = (edit?: Edit) => compileFile(RALLY, edit);
+
+/** Where rally puts the puck after a point on the left, as a disagreement shows it. */
+const SERVE = (() => {
+  const point = rally().game.touches.find(({ edges }) => edges.join() === 'left');
+  const serve = point?.actions.find((a) => a.kind === 'assign' && a.variable === 'puck_x');
+  if (serve?.kind !== 'assign' || serve.value.kind !== 'literal') throw new Error('no serve');
+  return String(serve.value.value);
+})();
 
 /** The eight bugs the playtester was commissioned to catch. */
 const KNOWN_BUGS: readonly Case[] = [
@@ -145,7 +156,7 @@ const KNOWN_BUGS: readonly Case[] = [
     run: 'puck 1 from the left',
     edit: edgeEventsBeforeMoves,
     wants: [
-      { kind: 'state', what: 'puck_x', expected: '80', actual: '0' },
+      { kind: 'state', what: 'puck_x', expected: SERVE, actual: '0' },
       { kind: 'state', what: 'puck_left_touch', expected: '1', actual: '0' },
     ],
   },
@@ -155,7 +166,7 @@ const KNOWN_BUGS: readonly Case[] = [
     run: 'puck 2 from the left',
     edit: swap('    cmp #1               ; left', '    cmp #2               ; left'),
     wants: [
-      { kind: 'state', what: 'puck_x', expected: '1', actual: '80' },
+      { kind: 'state', what: 'puck_x', expected: '1', actual: SERVE },
       { kind: 'state', what: 'puck_left_touch', expected: '0', actual: '1' },
     ],
   },
@@ -339,6 +350,79 @@ const EVERY_CHECK: readonly Case[] = [
     edit: swap('    bpl .hit0NoContact', '    bvc .hit0NoContact'),
     wants: [{ kind: 'state', what: 'tank0_tank1_hit', expected: '1', actual: '0' }],
   },
+  {
+    // The blanking comes and goes between two WSYNCs, so every line still counts as visible.
+    bug: 'part of a visible line blanked',
+    subject: tank,
+    run: 'tank0 0',
+    edit: swap(
+      '.r0Top\n    sta WSYNC\n',
+      '.r0Top\n    sta WSYNC\n    ldy #8\n.wait\n    dey\n    bne .wait\n' +
+        '    lda #2\n    sta VBLANK\n    sty VBLANK\n',
+    ),
+    wants: [{ kind: 'frame', what: 'pixels not blanked', line: 41, expected: '160' }],
+    only: ['frame'],
+  },
+  {
+    // Only where both edges are reached on one frame. The lines it skips are waited for.
+    bug: 'a contact with the top or bottom skips the left and right rules',
+    subject: rally,
+    run: 'puck into the top left corner',
+    edit: swap(
+      '    sta puck_bottom_top_touch\n    jmp .tc0Done\n',
+      '    sta puck_bottom_top_touch\n    sta WSYNC\n    sta WSYNC\n    jmp .tc2Done\n',
+    ),
+    wants: [
+      { kind: 'state', what: 'puck_x', expected: SERVE, actual: '0' },
+      { kind: 'state', what: 'puck_left_touch', expected: '1', actual: '0' },
+    ],
+  },
+  ...(
+    [
+      ['in score mode, each half in a player`s colour', '$03', '011'],
+      ['in front of the actors', '$05', '101'],
+      ['repeated, not reflected', '$00', '000'],
+    ] as const
+  ).map(([how, value, bits]) => ({
+    bug: `the playfield drawn ${how}`,
+    subject: tank,
+    run: 'tank0 0',
+    edit: swap('    lda #$01\n    sta CTRLPF\n', `    lda #${value}\n    sta CTRLPF\n`),
+    wants: [
+      {
+        kind: 'picture' as const,
+        what: 'playfield mode',
+        line: 58,
+        expected: 'CTRLPF D2-D0 = 001',
+        actual: `CTRLPF D2-D0 = ${bits}`,
+      },
+    ],
+    only: ['picture' as const],
+  })),
+  {
+    // NOT caught on either corpus game: see `compileRallyHeldLeft`.
+    bug: 'an edge rule that fires on every frame of a contact',
+    subject: compileRallyHeldLeft,
+    run: 'puck 0 from the left',
+    edit: swap(
+      '    lda puck_left_touch\n    bne .tc1Done        ; already fired this contact\n',
+      '',
+    ),
+    wants: [{ kind: 'state', what: 'p1_score' }],
+  },
+  {
+    // NOT caught on either corpus game: see `compileTankOneTread`.
+    bug: 'a sprite reflected in the field and not in the HUD',
+    subject: compileTankOneTread,
+    run: 'tank0 0',
+    edit: (source) =>
+      swap(
+        '    lda #$46\n    sta COLUP0\n',
+        '    lda #$46\n    sta COLUP0\n    lda #$08\n    sta $0B                 ; REFP0\n',
+      )(swap('\nMainLoop\n', '\nMainLoop\n    lda #0\n    sta $0B\n')(source)),
+    wants: [{ kind: 'picture', what: 'P0 (tank0)' }],
+    only: ['picture'],
+  },
 ];
 
 function caught({ subject, edit, run, wants, only }: Case): Failure {
@@ -360,22 +444,36 @@ function caught({ subject, edit, run, wants, only }: Case): Failure {
 describe('the bugs it was built to catch', () => {
   it.each(KNOWN_BUGS.map((c) => [c.bug, c] as const))('%s', (_, c) => void caught(c));
 
-  /** Number 7's game must be clean before its edit, or the edit proves nothing. */
-  it('agrees with the game that scores three at a time when it is not broken', () => {
-    const subject = compileRallyScoringThree();
+  /** A game must be clean before its edit, or the edit proves nothing. */
+  it.each([
+    [
+      'rally scoring three at a time',
+      compileRallyScoringThree,
+      /^puck \d from the (left|right) bound/,
+      ['wrapped: p0_score', 'wrapped: p1_score'],
+    ],
+    [
+      'rally with a held edge',
+      compileRallyHeldLeft,
+      /^puck (\d from the left bound|into the (top|bottom) left corner)/,
+      ['held: puck touches left', 'wrapped: p1_score'],
+    ],
+    ['tank-arena with one tread', compileTankOneTread, /^tank0 \d from the (left|top) bound/, []],
+  ] as const)('agrees with %s when it is not broken', (_, compileGame, runs, happened) => {
+    const subject = compileGame();
     const planned = plan(
       new Interpreter(subject.game, subject.ledger.rows),
       SOAK_SEED,
       SOAK_FRAMES,
-    ).filter(({ name }) => /^puck \d from the (left|right) bound/.test(name));
-    expect(planned).toHaveLength(6);
-    const wrapped = new Set<string>();
+    ).filter(({ name }) => runs.test(name));
+    expect(planned.length).toBeGreaterThan(4);
+    const seen = new Set<string>();
     for (const run of planned) {
       const { failure, events } = play(subject, run);
       expect(failure ? formatFailure(failure) : 'agreed').toBe('agreed');
-      for (const event of events.keys()) if (event.startsWith('wrapped')) wrapped.add(event);
+      for (const event of events.keys()) seen.add(event);
     }
-    expect([...wrapped].sort()).toEqual(['wrapped: p0_score', 'wrapped: p1_score']);
+    expect([...seen]).toEqual(expect.arrayContaining([...happened]));
   });
 });
 
@@ -383,15 +481,49 @@ describe('one known-positive for each check', () => {
   it.each(EVERY_CHECK.map((c) => [c.bug, c] as const))('%s', (_, c) => void caught(c));
 });
 
+/**
+ * A compiler that lays out sizes the `.p1` did not ask for, and a ROM that
+ * follows it faithfully. `layout.ts` cannot be edited from a test, so this
+ * builds the ROM and the ledger from the wrong size and reads the game from the
+ * right one, which is what such a bug gives the playtester.
+ */
+it.each([
+  {
+    bug: 'a border a line thicker than its thickness',
+    from: 'border thickness 8',
+    to: 'border thickness 9',
+    want: { kind: 'picture', what: 'playfield', line: 66, expected: 'pixels 0-3, 156-159' },
+  },
+  {
+    bug: 'a border a line thinner, where the field shows through',
+    from: 'border thickness 8',
+    to: 'border thickness 7',
+    want: { kind: 'picture', what: 'playfield', line: 224, expected: 'pixels 0-159' },
+  },
+  {
+    bug: 'a HUD a line taller than its height',
+    from: 'band hud height 12',
+    to: 'band hud height 13',
+    want: { kind: 'frame', what: 'height of band hud', expected: '12 lines', actual: '13 lines' },
+  },
+] as const)('catches $bug', ({ from, to, want }) => {
+  const text = readFileSync(TANK, 'utf8');
+  const right = compile(text, TANK);
+  const wrong = { ...compile(edited(text, from, to), TANK), game: right.game };
+  const { failure } = soak(wrong, SOAK_SEED, SOAK_FRAMES);
+  expect(failure?.disagreements).toContainEqual(expect.objectContaining(want));
+});
+
 /** A failure nobody can replay is a rumour. */
-it('reports the seed, the frame, the start, the input so far and both values', () => {
+it('reports the seed, the plan, the frame, the start, the input so far and both values', () => {
   const broken = KNOWN_BUGS[0];
   if (!broken) throw new Error('no case');
   const failure = caught(broken);
   const text = formatFailure(failure);
   expect(failure.input).toHaveLength(failure.frame - 1);
   expect(text).toContain(`disagree on frame ${failure.frame}`);
-  expect(text).toContain(`seed ${SOAK_SEED}`);
+  expect(text).toContain(`seed ${SOAK_SEED} planned for ${SOAK_FRAMES} frames`);
+  expect(text).toContain(`--seed ${SOAK_SEED} --frames ${SOAK_FRAMES} `);
   expect(text).toContain('puck_x=0');
   expect(text).toMatch(/input: \d+x\[1:/);
   expect(text).toContain('state puck_left_touch: expected 1, got 0');

@@ -4,7 +4,7 @@
  * drawn where nothing should be is caught as well as one missing.
  */
 
-import type { GameIr, LedgerRow } from '@player1dsl/compiler';
+import type { GameIr, LedgerRow, PlayfieldIr } from '@player1dsl/compiler';
 import { Present } from '@player1dsl/emulator';
 import { DIGIT_FONT } from '@player1dsl/runtime/font';
 import { SCREEN_WIDTH, scoreX, shapeOf, topLine, wallPixels } from './geometry.ts';
@@ -12,9 +12,11 @@ import type { Interpreter } from './interpreter.ts';
 import {
   COLOUR_BITS,
   COLOURS,
+  FIRST_VISIBLE_LINE,
   FRAME_LINES,
-  MIXED_COLOUR,
-  NO_COLOUR,
+  LAST_VISIBLE_LINE,
+  MIXED,
+  NOT_DRAWN,
   type Observed,
 } from './observe.ts';
 
@@ -49,7 +51,7 @@ const OBJECT_NAMES: readonly (readonly [number, string])[] = [
 /** Presence per pixel and colour per line, in `Observed`'s layout. */
 class Sheet {
   readonly presence = new Uint8Array(FRAME_LINES * SCREEN_WIDTH);
-  readonly colours = new Int16Array(FRAME_LINES * COLOURS.length).fill(NO_COLOUR);
+  readonly colours = new Int16Array(FRAME_LINES * COLOURS.length).fill(NOT_DRAWN);
 
   put(line: number, x: number, object: number, colour: number): void {
     const at = line * SCREEN_WIDTH + x;
@@ -80,26 +82,30 @@ export class Picture {
   private readonly sheet = new Sheet();
   /** The playfield never moves, so it is laid out once. */
   private readonly walls = new Sheet();
-  private readonly firstLine: number;
-  private readonly lastLine: number;
+  /** Per line, CTRLPF's mode bits where a playfield shows; `NOT_DRAWN` elsewhere. */
+  private readonly modes = new Int16Array(FRAME_LINES).fill(NOT_DRAWN);
+  /** Sizes the ledger does not have from the `.p1`. They are wrong on every frame. */
+  private readonly sizes: readonly Disagreement[];
 
   constructor(
     private readonly game: GameIr,
     private readonly rows: readonly LedgerRow[],
     private readonly bindings: Bindings,
   ) {
-    this.firstLine = Math.min(...rows.map((r) => r.firstLine));
-    this.lastLine = Math.max(...rows.map((r) => r.lastLine));
+    this.sizes = wrongSizes(game, rows);
     for (const playfield of game.scene.playfields) {
       const side = wallPixels(game, playfield.band);
-      for (const row of rows) {
-        if (row.band !== playfield.band || row.kind === 'transition') continue;
-        for (let line = row.firstLine; line <= row.lastLine; line += 1) {
-          for (let x = 0; x < SCREEN_WIDTH; x += 1) {
-            // A `run` is the border's top or bottom; every other row is its sides.
-            if (row.kind !== 'run' && x >= side && x < SCREEN_WIDTH - side) continue;
-            this.walls.put(line, x, Present.PF, playfield.color);
-          }
+      const own = rows.filter((r) => r.band === playfield.band && r.kind !== 'transition');
+      const first = Math.min(...own.map((r) => r.firstLine));
+      const last = Math.max(...own.map((r) => r.lastLine));
+      for (let line = first; line <= last; line += 1) {
+        // The AUTHORED thickness, not the lines the ledger gives the walls.
+        const { thickness } = playfield;
+        const solid = line < first + thickness || line > last - thickness;
+        this.modes[line] = modeOf(playfield);
+        for (let x = 0; x < SCREEN_WIDTH; x += 1) {
+          if (!solid && x >= side && x < SCREEN_WIDTH - side) continue;
+          this.walls.put(line, x, Present.PF, playfield.color);
         }
       }
     }
@@ -135,7 +141,7 @@ export class Picture {
   /** Every way the frame drawn differs from the picture last laid out. */
   compare(seen: Observed): Disagreement[] {
     const sheet = this.sheet;
-    const found: Disagreement[] = [];
+    const found: Disagreement[] = [...this.sizes];
     const colour = (what: string, line: number, expected: number, actual: number) => {
       if (expected === actual) return;
       const pair = { expected: showColour(expected), actual: showColour(actual) };
@@ -143,6 +149,13 @@ export class Picture {
     };
 
     for (let line = 0; line < FRAME_LINES; line += 1) {
+      const visible = line >= FIRST_VISIBLE_LINE && line <= LAST_VISIBLE_LINE;
+      const unblanked = seen.unblanked[line] ?? 0;
+      if (unblanked !== (visible ? SCREEN_WIDTH : 0)) {
+        const expected = String(visible ? SCREEN_WIDTH : 0);
+        const what = 'pixels not blanked';
+        found.push({ kind: 'frame', what, line, expected, actual: String(unblanked) });
+      }
       const start = line * SCREEN_WIDTH;
       const end = start + SCREEN_WIDTH;
       let wrong = 0;
@@ -164,11 +177,17 @@ export class Picture {
         // Where the object itself is wrong, that has already been said.
         if ((wrong & objects) !== 0) return;
         const at = line * COLOURS.length + i;
-        colour(name, line, sheet.colours[at] ?? NO_COLOUR, seen.colours[at] ?? NO_COLOUR);
+        colour(name, line, sheet.colours[at] ?? NOT_DRAWN, seen.colours[at] ?? NOT_DRAWN);
       });
-      if (line < this.firstLine || line > this.lastLine) continue;
+      const [mode, held] = [this.modes[line] ?? NOT_DRAWN, seen.playfieldModes[line] ?? NOT_DRAWN];
+      // Where the playfield itself is missing or extra, that has already been said.
+      if ((wrong & Present.PF) === 0 && mode !== held) {
+        const pair = { expected: showMode(mode), actual: showMode(held) };
+        found.push({ kind: 'picture', what: 'playfield mode', line, ...pair });
+      }
+      if (!visible) continue;
       const background = this.game.scene.background & COLOUR_BITS;
-      colour('COLUBK', line, background, seen.background[line] ?? NO_COLOUR);
+      colour('COLUBK', line, background, seen.background[line] ?? NOT_DRAWN);
     }
     return found;
   }
@@ -185,9 +204,57 @@ export class Picture {
   }
 }
 
+/**
+ * CTRLPF's mode bits for a playfield. D0 is the `.p1`'s `mode` (SPEC 4.4). D1
+ * would draw each half in a player's colour, and a playfield is given its own.
+ *
+ * INTERPRETATION: D2 is 0. Nothing in a `.p1` asks for a playfield in front of
+ * the actors and no document says which is in front, so a ROM that sets it does
+ * something its source did not say.
+ */
+function modeOf({ mode }: PlayfieldIr): number {
+  return mode === 'reflect' ? 0x01 : 0x00;
+}
+
+/**
+ * Where the ledger's line counts are not the ones the `.p1` gives.
+ *
+ * The picture is laid out from the ledger's ranges, so a ROM that follows a
+ * wrong ledger would agree with it. An authored height is the glyph rows of a
+ * band of scores and the open field of a band of actors, walls not included
+ * (`ledger.test.ts`, "accepts the field height that balances the frame"). The
+ * rows must also cover the visible lines once each, which pins a band with no
+ * height. A border's thickness is held against the picture itself.
+ */
+function wrongSizes(game: GameIr, rows: readonly LedgerRow[]): Disagreement[] {
+  const found: Disagreement[] = [];
+  const size = (what: string, expected: string, actual: string) => {
+    if (expected !== actual) found.push({ kind: 'frame', what, expected, actual });
+  };
+  for (const { name, height } of game.scene.bands) {
+    if (height === null) continue;
+    const sized = rows.filter((r) => r.band === name && (r.kind === 'glyphs' || r.kind === 'loop'));
+    const lines = sized.reduce((n, r) => n + r.lastLine - r.firstLine + 1, 0);
+    size(`height of band ${name}`, `${height} lines`, `${lines} lines`);
+  }
+  let next = FIRST_VISIBLE_LINE;
+  for (const row of rows) {
+    size(`first line of ${row.band} ${row.kind}`, String(next), String(row.firstLine));
+    next = row.lastLine + 1;
+  }
+  size('last line of the ledger', String(LAST_VISIBLE_LINE), String(next - 1));
+  return found;
+}
+
+function showMode(mode: number): string {
+  if (mode === NOT_DRAWN) return 'no playfield';
+  if (mode === MIXED) return 'a change mid-line';
+  return `CTRLPF D2-D0 = ${mode.toString(2).padStart(3, '0')}`;
+}
+
 function showColour(colour: number): string {
-  if (colour === NO_COLOUR) return 'not drawn';
-  if (colour === MIXED_COLOUR) return 'a change mid-line';
+  if (colour === NOT_DRAWN) return 'not drawn';
+  if (colour === MIXED) return 'a change mid-line';
   return `$${colour.toString(16).toUpperCase().padStart(2, '0')}`;
 }
 

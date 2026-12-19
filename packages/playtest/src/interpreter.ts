@@ -126,12 +126,15 @@ export class Interpreter {
    *
    * SHARED INPUT. `overlap` comes from the EMULATOR's presence mask, not from
    * this interpreter: the playtester checks the RESPONSE to a collision, not
-   * whether there was one.
+   * whether there was one. It is asked only about two actors of one band: a band
+   * is a range of lines, so actors of different bands share none and never hit,
+   * whatever else the same two TIA objects draw.
    */
   afterPicture(overlap: (a: string, b: string) => boolean): void {
     for (const rule of this.game.collisions) {
       const name = `${rule.a} hits ${rule.b}`;
-      this.oncePerContact(name, overlap(rule.a, rule.b), rule.debounce, rule.actions);
+      const together = this.actor(rule.a).band === this.actor(rule.b).band;
+      this.oncePerContact(name, together && overlap(rule.a, rule.b), rule.debounce, rule.actions);
     }
   }
 

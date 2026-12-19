@@ -1,3 +1,4 @@
+export * from './cli.ts';
 export * from './geometry.ts';
 export * from './input.ts';
 export * from './interpreter.ts';

@@ -88,5 +88,5 @@ it('refuses to compare a picture the emulator never reported', () => {
   const recorder = new Recorder(new Machine(compileFile(TANK).rom));
   recorder.frame(IDLE_PORT);
   recorder.machine.tia.objects.presenceAt = () => 0;
-  expect(() => recorder.frame(IDLE_PORT)).toThrow('drew no visible pixel');
+  expect(() => recorder.frame(IDLE_PORT)).toThrow('drew no pixel');
 });

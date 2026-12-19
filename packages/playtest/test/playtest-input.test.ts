@@ -36,6 +36,13 @@ describe.each([TANK, RALLY])('the plan for %s', (file) => {
     expect(planned(file, 2).runs).not.toEqual(runs);
   });
 
+  it('depends on the number of frames asked for, which every run carries', () => {
+    // A failure report gives both, because the seed alone plans a different last run.
+    expect(new Set(runs.map(({ budget }) => budget))).toEqual(new Set([SOAK_FRAMES]));
+    const shorter = plan(interpreter, 1, SOAK_FRAMES - 50);
+    expect(shorter.at(-1)?.input).not.toEqual(runs.at(-1)?.input);
+  });
+
   it('holds a direction long enough to cross the field', () => {
     let longest = 0;
     for (const run of runs) {
