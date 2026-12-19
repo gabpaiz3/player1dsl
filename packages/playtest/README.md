@@ -26,7 +26,7 @@ there. A run that compared nothing, such as `--frames 0`, is an error and not an
 | `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. |
 | `picture.ts` | Lays out the picture a state should give, and compares it with the one drawn. |
 | `observe.ts` | Reads one frame out of the emulator, and documents the observation point. |
-| `input.ts` | Seeded input: directions held for long runs, and runs staged on and beside every bound, in every corner and against every contact. |
+| `input.ts` | Seeded input: directions held for long runs, and runs staged on and beside every bound, in every corner and against each `hits` rule's own two actors. |
 | `play.ts` | Steps the two together and reports the first frame they disagree. |
 | `cli.ts` | The command above. |
 
@@ -83,6 +83,9 @@ An error in one of these is invisible to it.
 - **Sound, console switches, and fire buttons.**
 - **States a game cannot reach:** nothing is staged outside its bounds, and two opposite
   directions are never held.
+- **Two meetings it never stages on purpose**, so only open play can find them: a `hits` rule
+  while ANOTHER pair that shares its TIA objects touches (4 of 20 seeds passed a wrong ROM), and a
+  hit on the same frame as an edge contact.
 - **The order of rules of one kind.** It assumes the order they are written in. No document says
   so, and neither corpus game can tell.
 - **Three things the corpus games cannot show**, in the soak. Both add one point at a time, and
@@ -98,3 +101,6 @@ An error in one of these is invisible to it.
 `playtest-known-disagreements.test.ts` keeps them, unedited: overlapping score digits counted as a
 hit, a `hits` rule across two bands firing for a third actor, and a bottom wall 14 lines thick when
 the HUD is below it. Those tests fail on the day the compiler is fixed.
+
+Two more are known and have no test there yet: a `hits` rule firing for a touching pair in another
+band, and a borderless field with no band above it, whose actors' colours are never written.

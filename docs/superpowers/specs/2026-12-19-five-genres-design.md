@@ -1,7 +1,7 @@
 # Five genres — how the language widens, and how we know it worked
 
-**Status: a proposal, partly started.** On 2026-12-19 the user approved two things: starting
-rally's phase E, and building the playtester. Everything else here is recommended and **not yet
+**Status: a proposal, partly done.** On 2026-12-19 the user approved two things, and both are
+merged: rally's phase E (#24) and the playtester (#25). Everything else here is recommended and **not yet
 confirmed by the user**: the four checks, the choice and order of genres 3 to 5, and the build
 process. Statements about what will fit or cost are estimates unless marked measured.
 
@@ -25,9 +25,10 @@ All four hold:
 
 The fourth is the one a single example cannot show. On 2026-09-07, four scenes each one edit
 from `tank-arena.p1` gave a balanced ledger, a passing budget, a 262-line frame and a wrong
-picture, with no diagnostic. (All four are since fixed: two render correctly and two are
+picture, with no diagnostic. (All four are since dealt with: three render correctly and one is
 refused.) Progress is the number of genres passing all four checks, not the number of features
-merged. **By that measure no genre has passed yet**, because checks 3 and 4 need the playtester.
+merged. **By that measure no genre has passed yet.** `tank-arena` and
+`rally` pass check 3 in seeded soaks. Check 4 needs the variant generator.
 
 ## The playtester
 
@@ -40,9 +41,10 @@ Design decisions:
 
 - **The interpreter shares no answers with the compiler.** It does not use the rule lowering or
   the movement-bound code. It derives each bound from what the bound means: the whole object is
-  drawn inside its band and its walls. Two hardware facts are given to it as inputs: where an
-  object lands relative to its x (players x + 3, ball x + 2), and the positioning limit of
-  x <= 149, past which the frame is 263 lines. Shared code would turn a shared mistake into
+  drawn inside its band and its walls. Four hardware facts are given to it as inputs: where an
+  object lands relative to its x (players x + 3, ball x + 2); the positioning limit of
+  x <= 149, past which the frame is 263 lines; the 4-pixel side wall; and that a field's first
+  loop line draws nothing. Shared code would turn a shared mistake into
   agreement. It does consume the checked IR and the ledger's band lines, so an error in either is inherited.
 - **A disagreement is a finding, never something to tune away.** It is settled from the spec, and
   the losing side is recorded.
@@ -58,9 +60,15 @@ Design decisions:
 - **No image is rendered.** Presence and colour registers are compared instead. An image from the
   same emulator would share its blind spots.
 
-It is two pull requests: the interpreter, comparison and input driver first; then a **variant
+It is two pull requests: the interpreter, comparison and input driver first (**merged**, #25);
+then a **variant
 generator**, where each generated edit must either match or be refused with a `P1Error`. A plain
 `Error` counts as a failure. At least one exists today: `E703` is thrown as one.
+
+**Before the generator relies on it, two input gaps must close.** A `hits` rule is staged only for
+its own two actors, so a pair in another band that sets the same latch is found by chance: 4 of 20
+seeds passed a wrong ROM. And a hit on the same frame as an edge contact is never staged. The
+order of rules of one kind also needs a line in the SPEC; the interpreter assumes source order.
 
 **Stella remains the check on the emulator itself**, for every new kernel shape. The playtester
 cannot see anything our emulator models wrongly, such as the positioning displacement measured
@@ -74,7 +82,7 @@ All are original games; the classic lineage is in SPEC §9.
 | # | Genre | Example | What it adds |
 |---|---|---|---|
 | 1 | Tank duel | `tank-arena` | Builds and plays today, without projectiles |
-| 2 | Paddle and ball | `rally` | Phases E to G remain. (`paddle-duel` stays reserved for a version with paddle controllers) |
+| 2 | Paddle and ball | `rally` | Playable. Phases F and G remain. (`paddle-duel` stays reserved for a version with paddle controllers) |
 | 3 | Lane crossing | `frog-crossing` | An actor that crosses bands; a hardware sprite rebound in each band; NUSIZ copies; wraparound; speeds other than 1 |
 | 4 | Fixed shooter | `space-swarm` | Fire button; missiles; spawn and destroy; which copy was hit; a two-line kernel |
 | 5 | Brick breaker | `brick-breaker` | A playfield held in RAM and erased by hits; finding which brick was hit; a ball over a playfield |
@@ -128,6 +136,19 @@ Probed on 2026-12-19 with one-edit variants of `tank-arena.p1`. These eight were
 maps both to 0. It must be refused until it is implemented. So diagnostics are a lower bound on
 the work a game needs, not the whole of it.
 
+The playtester and its review then found more. **These build with no diagnostic and are wrong.**
+Neither corpus game does any of them. All are open:
+
+| Game | What is wrong | Evidence |
+|---|---|---|
+| Two score digits overlap, or another band's pair of actors touches | A `hits` rule fires for actors that never met. The latch records which two TIA objects touched anywhere in the frame, not which actors. After that, a real hit may not score. | playtester, tests kept |
+| `when a0 hits b1`, with the two in different bands | The rule fires when `a0` touches its own band-mate | playtester, test kept |
+| The HUD below a walled field | The bottom wall is drawn 14 lines thick instead of 8 | playtester, test kept |
+| A borderless field as the scene's first band (no HUD, or the HUD below) | The actors' colours are never written: black on black with no HUD, the HUD's colour with one below | reproduced 2026-12-19, **no test yet** |
+| `mode asymmetric` | Byte-identical to `mode repeat` | reproduced 2026-12-19, **no test yet** |
+
+The first two matter most for step 3, which is built from several bands with actors in each.
+
 SPEC §4 already shows syntax for several of these. That syntax is a sketch, not a commitment.
 
 ## How each genre is built
@@ -149,6 +170,11 @@ game depends on `y` being a loop counter is a recommendation.
 ## Open questions for the user
 
 1. **Are these the five genres, in this order, and are the four checks the right bar?**
-2. **The right edge of rally's court.** The ball stops about 7 pixels short of the screen, because
-   x is capped at 149. To be decided after seeing it in Stella in phase E.
+2. ~~**The right edge of rally's court.**~~ Decided 2026-12-19, after seeing it in Stella: the
+   paddles and the serve moved so that the ball has the same room behind each paddle. The x cap
+   stays.
 3. **8 KiB F8.** Nothing needs it yet. A game with several scenes and sound may.
+4. **Should simulated players be a fifth check?** Two scripted players with a reaction delay and an
+   aiming error played `rally` in an experiment on 2026-12-19 (see that day's log). The idea: equal
+   players get an even game, and skill decides the result. The playtester says whether the ROM is
+   right; this would say something about whether the game plays well. Recommended, not confirmed.

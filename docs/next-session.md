@@ -28,11 +28,15 @@ wants more detail than the prompt carries.
 > one will not announce itself either, and the example still cannot tell you about it.
 >
 > Everything from here is **widening the language**, not proving the architecture. The plan is
-> the `rally` design: phases A to D are done and E is next. See its section below.
+> the `rally` design: phases A to E are done and F is next. See its section below.
 >
 > Beyond `rally`, `docs/superpowers/specs/2026-12-19-five-genres-design.md` **proposes** what makes a
 > genre count as working and which three come next. **The user has not confirmed the genres or
-> their order: ask before starting a third game.** They did approve the playtester it describes.
+> their order: ask before starting a third game.** The playtester it describes is merged:
+> `npm run playtest` plays any `.p1` beside an independent interpreter and stops at the first frame
+> they disagree on. Read `packages/playtest/README.md` for what it cannot see. **Five
+> silent compiler bugs are open, in a table in the five-genres design. The first two would hit a
+> lane-crossing game directly.**
 >
 > Read these first, in order:
 > - `docs/roadmap.md` — the three foundation steps and what closed each
@@ -138,7 +142,7 @@ wants more detail than the prompt carries.
 > displacement**. Nothing the compiler emits contains the sequence any more, so modelling it
 > would serve ROM recovery rather than compilation.
 >
-> ### The second game, `rally` (joystick pong): phases A to D done, E next
+> ### The second game, `rally` (joystick pong): phases A to E done, F next
 >
 > The design is `docs/superpowers/specs/2026-12-14-joystick-pong-design.md`. The user made its
 > four syntax choices on 2026-12-14 and answered its six questions on 2026-12-17, adopting every
@@ -151,8 +155,8 @@ wants more detail than the prompt carries.
 > | B2: the hand-written field-kernel reference, and its comparator | **merged** (#17) |
 > | C: the runtime: catalog entry, emitter, borderless decomposition, ball binding and bounds | **merged** (#18) |
 > | D: lowering velocity, negation, edge events and assignment | **merged** (#21) |
-> | E: `examples/rally/`, behaviour tests, Stella review | **next** |
-> | F: the golden, recorded from the compiler after the field band matches the reference | after E |
+> | E: `examples/rally/`, behaviour tests, Stella review | **merged** (#24) |
+> | F: the golden, recorded from the compiler after the field band matches the reference | **next** |
 > | G: the SPEC updates | after F |
 >
 > **Decisions that are easy to get wrong:**
@@ -173,14 +177,20 @@ wants more detail than the prompt carries.
 >   or after the band. Its header lists what it does NOT cover. Read that list before trusting a
 >   green result.
 >
-> **One thing waits on the user** (tank-arena's top-row clip, the other, is fixed: yMax is 157,
-> held by `tank-arena-rows.test.ts`):
-> - **`touches field right` fires about 7 pixels short of the screen edge**, because every x is
->   capped at 149. That is a consequence of the cap rather than a bug, but the game will show it.
+> **The court is even, by the user's decision on 2026-12-19.** Every x is capped at 149, so the
+> ball stops further from the right edge of the screen than from the left. The paddles (x 8 and
+> 133) and the serve (75) are placed for the court rather than the screen, which leaves 11 columns
+> behind each paddle in play. `rally-behaviour.test.ts` measures that from the trace.
+>
+> **For phase F:** time the golden's input against this court, hold one multi-frame paddle contact,
+> and change `rally.p1` and `tests/fixtures/p1/rally-surface.p1` together: a test holds them to the
+> same assembly. A golden that drives a *tank* to the left wall would report `deadline`
+> mismatches even against itself, because tank-arena clears GRP late there (rewriting `$00`, so
+> the picture is right).
 >
 > **Phase D (#21) closed its three owned items**: a score add of 2 to 9 wraps modulo 10; E203
 > holds an assigned x or y to `movementBounds`, the 149 cap included; the `touches` constants
-> are the clamp's own, from one helper. **Phase E should know, from #21's review:**
+> are the clamp's own, from one helper. **Still true, from #21's review:**
 > - **E203 is raised only while lowering rules**, so `p1 check` reports clean, and
 >   `p1 build --static` builds, a program that `p1 build` refuses. No route to a 263-line ROM
 >   was found, since a static build runs no assignment, but `check` gives a false green.
@@ -284,8 +294,8 @@ reported our assembler disagreeing with DASM about bytes DASM never produced.
 ### Known gaps worth stating up front
 
 ~~**Four scenes one edit from `tank-arena.p1` that compile clean and render wrong.**~~ FIXED
-2026-09-12 — two now render correctly, two are refused (**E219**, and E507 for a case found
-alongside them). The table below is kept because it is the clearest statement of what a
+2026-09-12 — three now render correctly and one is refused (**E219**; E507 refuses a further case
+found alongside them). The table below is kept because it is the clearest statement of what a
 composer fitted to one example does, and the next one will not announce itself either:
 
 | Scene | What happens |
@@ -317,12 +327,10 @@ printed totals to the build's own numbers rather than to literals — a literal 
 updating whenever the kernel's scratch changes, and updating it is how the two drift apart
 again.
 
-**The `deadline` timing class enforces almost nothing.** `golden.ts` carries deadlines for
-PF0/PF1/PF2 only; GRP0/GRP1 are opt-in via `includePlayers`, which the 90-frame comparison
-does not pass, and the COLU registers have none. A `GRP0` write at pixel 150 on a visible line
-compares equal to the same write in blank. Object positions have been tracked since increment
-5c, so exact GRP deadlines are computable now — and `trace.ts:159` still describes that
-tracking as "the natural next increment."
+~~**The `deadline` timing class enforces almost nothing.**~~ MOSTLY FIXED 2026-12-19 (#24).
+`golden.ts` now holds GRP0, GRP1 and ENABL, as well as PF0 to PF2, to the pixel where the beam
+first reads the object at its position on that line. The opt-in `includePlayers` is gone. **The
+COLU registers still have no deadline.**
 
 - The emulator does not render pixels. See the Stella caution above.
 - No missiles in `tank-arena`: the field kernel has 5 free cycles per line and a missile
