@@ -28,7 +28,7 @@ wants more detail than the prompt carries.
 > one will not announce itself either, and the example still cannot tell you about it.
 >
 > Everything from here is **widening the language**, not proving the architecture. The plan is
-> the `rally` design: phases A to E are done and F is next. See its section below.
+> the `rally` design: phases A to F are done and G is next. See its section below.
 >
 > Beyond `rally`, `docs/superpowers/specs/2026-12-19-five-genres-design.md` **proposes** what makes a
 > genre count as working and which three come next. **The user has not confirmed the genres or
@@ -145,7 +145,7 @@ wants more detail than the prompt carries.
 > displacement**. Nothing the compiler emits contains the sequence any more, so modelling it
 > would serve ROM recovery rather than compilation.
 >
-> ### The second game, `rally` (joystick pong): phases A to E done, F next
+> ### The second game, `rally` (joystick pong): phases A to F done, G next
 >
 > The design is `docs/superpowers/specs/2026-12-14-joystick-pong-design.md`. The user made its
 > four syntax choices on 2026-12-14 and answered its six questions on 2026-12-17, adopting every
@@ -159,8 +159,8 @@ wants more detail than the prompt carries.
 > | C: the runtime: catalog entry, emitter, borderless decomposition, ball binding and bounds | **merged** (#18) |
 > | D: lowering velocity, negation, edge events and assignment | **merged** (#21) |
 > | E: `examples/rally/`, behaviour tests, Stella review | **merged** (#24) |
-> | F: the golden, recorded from the compiler after the field band matches the reference | **next** |
-> | G: the SPEC updates | after F |
+> | F: the golden, recorded from the compiler after the field band matches the reference | **done**: 340 frames, every rule reached |
+> | G: the SPEC updates | **next** |
 >
 > **Decisions that are easy to get wrong:**
 > - **Field kernel: shape (a), the one-line kernel**, chosen by criteria committed before the
@@ -185,11 +185,16 @@ wants more detail than the prompt carries.
 > 133) and the serve (75) are placed for the court rather than the screen, which leaves 11 columns
 > behind each paddle in play. `rally-behaviour.test.ts` measures that from the trace.
 >
-> **For phase F:** time the golden's input against this court, hold one multi-frame paddle contact,
-> and change `rally.p1` and `tests/fixtures/p1/rally-surface.p1` together: a test holds them to the
-> same assembly. A golden that drives a *tank* to the left wall would report `deadline`
-> mismatches even against itself, because tank-arena clears GRP late there (rewriting `$00`, so
-> the picture is right).
+> **`rally.trace` is the compiler's own output**, not independent evidence. A red comparison means
+> something changed; find out what. `npm run golden` refuses to replace it, and `docs/testing.md`,
+> "Goldens", says when `-- --record-rally` is legitimate. Step 9 of the design lists what it
+> cannot see: the puck's colour above all, which is written once at reset, before recording
+> starts. Change `rally.p1` and `tests/fixtures/p1/rally-surface.p1` together: a test holds them
+> to the same assembly.
+>
+> Rally has no late object write. Tank-arena does: a golden that drives a *tank* to the left wall
+> would report `deadline` mismatches even against itself, because it clears GRP late there
+> (rewriting `$00`, so the picture is right).
 >
 > **Phase D (#21) closed its three owned items**: a score add of 2 to 9 wraps modulo 10; E203
 > holds an assigned x or y to `movementBounds`, the 149 cap included; the `touches` constants
@@ -272,7 +277,7 @@ wants more detail than the prompt carries.
 | `packages/compiler` | Checker, game IR, one RAM allocator, layout IR, line ledger and its hard gate, rule lowering, the vertical-blank cycle budget, `build(game, { static })` |
 | `packages/playtest` | Plays a compiled ROM beside an independent interpreter of its `.p1` and compares every frame. `npm run playtest` |
 | `packages/cli` | `p1 check`, `p1 fmt`, `p1 build` (with and without `--static`) |
-| `tests/goldens/` | 90-frame TIA-write golden of the reference ROM, plus the input script that drives it |
+| `tests/goldens/` | Two TIA-write goldens and the input scripts that drive them: 90 frames of tank-arena's hand-written reference ROM, and 340 frames of rally as the compiler builds it |
 | `tests/fixtures/timing/` | Nine diagnostic ROMs, each isolating one mechanism |
 | `tests/fixtures/kernels/` | Six kernel-shape fixtures: three measured before the catalog vocabulary was committed, and `rally`'s three from phase B (shapes (a) and (b), and the n = 3 boundary with separated calls) |
 | `tests/fixtures/tia/` | Thirteen diagnostic ROMs for the object model: double HMOVE, strobe landings, collisions, the landing-sweep instrument, the ball in vertical blank |
