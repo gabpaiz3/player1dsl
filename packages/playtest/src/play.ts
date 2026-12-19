@@ -125,6 +125,10 @@ class Pair {
     interpreter.beforePicture(sticks);
     picture.expect(interpreter);
     const seen = this.recorder.frame(swcha(sticks));
+    // SHARED INPUT: the overlap is the emulator's. INTERPRETATION: it counts only
+    // on the lines of the actors' own band. The same two TIA objects also draw the
+    // score digits, and SPEC 4.3 has a latch stand for a pair of actors only while
+    // they have those objects to themselves; digits touching are not a hit.
     interpreter.afterPicture((a, b) => {
       const band = game.scene.actors.find((actor) => actor.name === a)?.band ?? '';
       const { first, last } = drawableLines(ledger.rows, band);

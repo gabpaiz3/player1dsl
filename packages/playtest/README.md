@@ -45,7 +45,9 @@ whichever side is wrong. Never tune the interpreter until the two agree.
 An error in one of these is invisible to it.
 
 - **Whether two objects overlap** comes from the emulator's presence mask. The playtester checks
-  the RESPONSE to a collision, not the overlap.
+  the RESPONSE to a collision, not the overlap. One reading of its own is laid on top: only
+  overlap on the lines of the actors' own band counts, because the same TIA objects draw the score
+  digits, and two digits touching are not `tank0 hits tank1` (SPEC 4.3).
 - **The game IR** comes from the parser and checker. A rule they misread is misread for both.
 - **The ledger's line ranges** and **which TIA object draws whom** are the compiler's claims. The
   ROM is held to them, but nothing here says they were the right choice.
