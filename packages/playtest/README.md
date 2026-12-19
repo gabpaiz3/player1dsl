@@ -124,7 +124,8 @@ each approach and each serve. It reads the game's RAM rather than the picture.
 points come in streaks, and an interval that counts them as separate tosses is too narrow. Whole
 games from power-on, each with its own random numbers, are independent whatever happens inside them.
 They come in pairs, the same two players with the same random numbers in each other's seats, so
-that what is left over belongs to the side. `playtest-statistics.test.ts` holds the interval to
+that what is left over belongs to the side. (Swapping takes out some luck, so the printed error can be
+no more than separate points would give even where there are streaks.) `playtest-statistics.test.ts` holds the interval to
 streaky points whose true share is known: it contains it 93 to 97 times in 100, where separate
 tosses would manage under 85.
 

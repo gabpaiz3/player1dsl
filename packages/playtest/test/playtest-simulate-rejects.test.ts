@@ -23,7 +23,7 @@ import { deafPaddles, rallyToJudge, SOAK_TIMEOUT, shortPaddle } from './support/
  * Ten pairs of games of a point or two, the fewest that get a verdict at all. That is
  * enough only because the faults are gross. A subtle one takes the long run.
  */
-const { strong, beginner } = SKILLS;
+const { strong, average, beginner } = SKILLS;
 
 function games(text: string, who: readonly [Skill, Skill], points: number, pairs = 10): Score[] {
   const subject = compile(text, 'judged.p1');
@@ -47,7 +47,7 @@ describe('equal players', { timeout: SOAK_TIMEOUT }, () => {
   });
 
   it('are not said to get an even game, or an uneven one, from as few games of a fair one', () => {
-    const left = leftShare(games(rallyToJudge(), [beginner, beginner], 1));
+    const left = leftShare(games(rallyToJudge(), [average, average], 1));
     expect(left).not.toBeNull();
     expect(judgeEven(left)).toBe('not enough data');
   });
@@ -55,9 +55,12 @@ describe('equal players', { timeout: SOAK_TIMEOUT }, () => {
 
 describe('a strong player and a beginner', { timeout: SOAK_TIMEOUT }, () => {
   it('are seen not to matter where the paddles ignore the sticks', () => {
-    const scores = games(deafPaddles(), [strong, beginner], 2);
-    expect(judgeSkill(firstPlayerShares(scores))).toBe('fail');
-    // Whoever sits there, the same side takes the same points.
+    const scores = games(deafPaddles(), [strong, beginner], 4);
+    const shares = firstPlayerShares(scores);
+    expect(judgeSkill(shares)).toBe('fail');
+    // Two points each, whoever sits where: it is the skill that does nothing, and not
+    // one side that always wins.
+    expect(shares.map((e) => e?.share)).toEqual([0.5, 0.5]);
     expect(new Set(scores.map(({ taken }) => taken.join())).size).toBe(1);
   });
 
