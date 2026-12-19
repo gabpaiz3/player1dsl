@@ -113,6 +113,9 @@ result?** It prints points, returns, seconds a point, and how sure each answer i
 yes to both, 1 for no to either, 2 if it cannot ask, and 3 if there is not enough data to tell. The
 same seed gives the same output, on any number of cores.
 
+The default is about a million frames for rally, on all but two of the cores. It took 21 minutes on
+a laptop busy with other work. Half the `--pairs` is half the time, and less sure.
+
 **The skills are guesses. Nobody has measured a person.** A player sees the game some frames late,
 carries the ball forward in a straight line from there, and misjudges by an amount drawn again for
 each approach and each serve. It reads the game's RAM rather than the picture.
