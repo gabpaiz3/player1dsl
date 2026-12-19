@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { compile, formatFailure, soak } from './play.ts';
+import { compile, formatFailure, type Subject, soak } from './play.ts';
 
 export const FRAMES_A_SEED = 2000;
 const CORPUS = ['examples/tank-arena/tank-arena.p1', 'tests/fixtures/p1/rally-surface.p1'];
@@ -10,9 +10,14 @@ const CORPUS = ['examples/tank-arena/tank-arena.p1', 'tests/fixtures/p1/rally-su
  * CI plays about 2,000 frames a game from one seed. This plays as many as asked,
  * 2,000 a seed, counting seeds up from S, and never fewer than one seed's staged
  * runs. With no file it plays the corpus. Returns the process's exit code: 0
- * only if every game was played and agreed.
+ * only if every game was played and agreed. `compileGame` is for tests, which
+ * hand it a compiler that gets the game wrong.
  */
-export function playtest(args: readonly string[], print: (line: string) => void): number {
+export function playtest(
+  args: readonly string[],
+  print: (line: string) => void,
+  compileGame: (text: string, file: string) => Subject = compile,
+): number {
   const options = { frames: 50_000, seed: 1 };
   const files: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
@@ -37,7 +42,7 @@ export function playtest(args: readonly string[], print: (line: string) => void)
 
   let code = 0;
   for (const file of files.length > 0 ? files : CORPUS) {
-    const subject = compile(readFileSync(file, 'utf8'), file);
+    const subject = compileGame(readFileSync(file, 'utf8'), file);
     let played = 0;
     let failure = null;
     let { seed } = options;

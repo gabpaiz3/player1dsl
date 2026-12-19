@@ -42,9 +42,10 @@ export function compileRallyScoringThree(mutate?: Mutate): Subject {
  * asks whether the rule already fired.
  */
 export function compileRallyHeldLeft(mutate?: Mutate): Subject {
-  const scores = 'field left:\n  score p1 += 1\n';
-  const text = edited(readFileSync(RALLY, 'utf8'), `${scores}  puck.x = 75\n`, scores);
-  return compile(text, RALLY, mutate);
+  const point = /(field left:\n {2}score p1 \+= 1\n) {2}puck\.x = \d+\n/;
+  const text = readFileSync(RALLY, 'utf8');
+  expect(text).toMatch(point);
+  return compile(text.replace(point, '$1'), RALLY, mutate);
 }
 
 /** Tank-arena with one tread missing. All of the corpus's art is its own mirror image. */

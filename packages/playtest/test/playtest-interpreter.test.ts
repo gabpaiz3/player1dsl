@@ -22,8 +22,12 @@ function game(file: string, state: Readonly<Record<string, number>>): Interprete
 
 /** Where the court puts paddle0, and where a point puts the puck, as the game says. */
 const { game: court } = compileFile(RALLY);
-const paddleX = court.scene.actors.find(({ name }) => name === 'paddle0')?.x;
-const serveX = court.scene.actors.find(({ name }) => name === 'puck')?.x;
+function placed(name: string) {
+  const actor = court.scene.actors.find((a) => a.name === name);
+  if (!actor) throw new Error(`rally has no "${name}"`);
+  return actor;
+}
+const serveX = placed('puck').x;
 
 const puck = { puck_x: 80, puck_y: 90, puck_vx: 1, puck_vy: 1 };
 
@@ -39,8 +43,11 @@ describe('moves', () => {
     const rally = game(RALLY, puck);
     rally.beforePicture(one({ up: true, right: true }));
     // Up is a larger y: "larger is higher".
-    expect([rally.get('paddle0_x'), rally.get('paddle0_y')]).toEqual([paddleX, 91]);
-    expect(rally.get('paddle1_y')).toBe(90);
+    expect([rally.get('paddle0_x'), rally.get('paddle0_y')]).toEqual([
+      placed('paddle0').x,
+      placed('paddle0').y + 1,
+    ]);
+    expect(rally.get('paddle1_y')).toBe(placed('paddle1').y);
   });
 
   it('steps a tank on both axes and stops it at each bound', () => {
@@ -94,6 +101,23 @@ describe('collision rules', () => {
     });
     expect(vx).toEqual([-1, -1, -1, 1]);
     expect(rally.get('puck_paddle1_hit')).toBe(0);
+  });
+
+  it('never fire for two actors of different bands, whatever their TIA objects touch', () => {
+    const { game: ir, ledger } = compileFile(TANK);
+    const apart = {
+      ...ir,
+      scene: {
+        ...ir.scene,
+        actors: ir.scene.actors.map((a) => (a.name === 'tank1' ? { ...a, band: 'hud' } : a)),
+      },
+    };
+    const flags = [ir, apart].map((scene) => {
+      const tank = new Interpreter(scene, ledger.rows);
+      tank.afterPicture(() => true);
+      return tank.get('tank0_tank1_hit');
+    });
+    expect(flags).toEqual([1, 0]);
   });
 });
 
