@@ -113,20 +113,24 @@ describe('games it does not refuse', () => {
 });
 
 /**
- * A quarter of the staged runs: some bounds, a contact and a corner. Enough here,
- * because what these games got wrong was wrong on every frame. For longer runs
- * of a game, `npm run playtest`.
+ * The staged runs that start on a bound, and those that bring two actors together.
+ * For all of them, and open play, `npm run playtest -- --frames 2000 <game>`.
  */
 function agrees(text: string): void {
   const subject = compile(text, 'known.p1');
-  const staged = plan(new Interpreter(subject.game, subject.ledger.rows), SOAK_SEED, 1);
-  let frames = 0;
-  for (const run of staged.filter((_, i) => i % 4 === 0)) {
-    const result = play(subject, run);
-    expect(result.failure && formatFailure(result.failure)).toBeNull();
-    frames += result.frames;
+  const runs = plan(new Interpreter(subject.game, subject.ledger.rows), SOAK_SEED, 1).filter(
+    ({ name }) => / 0 from the |^\S+ going /.test(name),
+  );
+  for (const edge of ['left', 'right', 'top', 'bottom']) {
+    expect(runs.some(({ name }) => name.includes(`0 from the ${edge} bound`))).toBe(true);
   }
-  expect(frames).toBeGreaterThan(30);
+  if (subject.game.collisions.length > 0) {
+    expect(runs.some(({ name }) => / going \S+ into /.test(name))).toBe(true);
+  }
+  for (const run of runs) {
+    const { failure } = play(subject, run);
+    expect(failure && formatFailure(failure)).toBeNull();
+  }
 }
 
 describe('games it now refuses', () => {
