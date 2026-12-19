@@ -40,9 +40,9 @@ scene court:
     score p1 at (92, 2) digits 1 start 0 color hud
 
   band field:
-    actor paddle0 uses paddle at (16, 90) color red controls joystick1
-    actor paddle1 uses paddle at (140, 90) color blue controls joystick2
-    actor puck is block 2x4 at (80, 96) color white velocity (1, 1)
+    actor paddle0 uses paddle at (8, 90) color red controls joystick1
+    actor paddle1 uses paddle at (133, 90) color blue controls joystick2
+    actor puck is block 2x4 at (75, 96) color white velocity (1, 1)
 
 every frame:
   paddle0 moves vertically with joystick1 speed 1 within field
@@ -60,8 +60,8 @@ when puck touches field top or bottom:
 
 when puck touches field left:
   score p1 += 1
-  puck.x = 80
+  puck.x = 75
 
 when puck touches field right:
   score p0 += 1
-  puck.x = 80
+  puck.x = 75

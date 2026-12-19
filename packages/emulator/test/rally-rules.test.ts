@@ -246,7 +246,7 @@ describe('an edge event', () => {
     expect(xMin).toBe(0);
     run.write({ puck_x: xMin, puck_y: 90, puck_vx: -1, puck_vy: 1, p0_score: 0, p1_score: 0 });
     const xs = run.track('puck_x', 3);
-    expect(xs).toEqual([80, 79, 78]);
+    expect(xs).toEqual([75, 74, 73]);
     expect([run.read('p0_score'), run.read('p1_score')]).toEqual([0, 1]);
     run.steady();
   });
@@ -289,7 +289,7 @@ describe('negation', () => {
 
 /**
  * The design's whole example, every rule lowered, run long enough that the
- * edge rules fire on their own: from (80, 96) at (1, 1) the puck reaches the
+ * edge rules fire on their own: from (75, 96) at (1, 1) the puck reaches the
  * right edge and the top without help.
  */
 describe('the rally surface with all its rules', () => {

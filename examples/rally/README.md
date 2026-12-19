@@ -34,10 +34,14 @@ served again as soon as it is missed, from the middle, still travelling the way 
 - **76 CPU cycles a scanline.** Drawing two sprites and a ball at three independent heights
   takes 74 of them. Each paddle image also takes 256 bytes of ROM, which is what makes looking
   up a row fast enough.
-- **The court is not symmetric.** An object's x runs from 0 to 149, because placing one further
-  right takes a scanline the frame does not have. The puck lands 2 pixels right of its x. In
-  play it is drawn from column 3 to column 151 of 0 to 159, which leaves 3 columns empty on
-  the left and 8 on the right.
+- **The court sits left of centre on the screen.** An object's x runs from 0 to 149, because
+  placing one further right takes a scanline the frame does not have. The puck lands 2 pixels
+  right of its x. In play it is drawn from column 3 to column 151 of 0 to 159, which leaves 3
+  columns empty on the left and 8 on the right.
+- **So the paddles are placed for the court, not the screen.** At x 8 and 133 the puck crosses
+  11 columns behind either one before it scores. The serve, at x 75, is one column nearer the
+  right paddle, because the gap between the paddles is an odd number of columns and the puck
+  is two wide.
 - **y is counted from the bottom.** A larger y is higher on the screen, and names the object's
   top row.
 

@@ -99,9 +99,9 @@ function overlaps(puck: Shape, paddle: Shape): boolean {
  * enough that the puck is already inside the paddle's columns when they meet.
  */
 const RALLY: readonly ScriptPhase[] = [
-  { frames: 109, note: 'idle: the serve passes paddle 1, p0 scores, the puck bounces off the top' },
+  { frames: 115, note: 'idle: the serve passes paddle 1, p0 scores, the puck bounces off the top' },
   {
-    frames: 211,
+    frames: 205,
     p1: ['up'],
     note: 'paddle 1 rises into the puck, which returns and passes paddle 0',
   },
@@ -155,7 +155,7 @@ describe('a rally, as it is drawn', () => {
 
   /**
    * Past paddle 1 the point is p0's, past paddle 0 it is p1's, and the puck is
-   * back at x 80, drawn at pixel 82, on the frame the digit changes.
+   * back at x 75, drawn at pixel 77, on the frame the digit changes.
    *
    * The last pixels it is drawn at are 150 and 3, not 151 and 2: the rule runs
    * in the same blank as the move that reaches the edge, so the puck never
@@ -165,8 +165,8 @@ describe('a rally, as it is drawn', () => {
     const served = steps(x).flatMap((d, i) => (Math.abs(d) > 1 ? [i + 1] : []));
     expect(served).toHaveLength(2);
     const [right = 0, left = 0] = served;
-    expect([x[right - 1], x[right]]).toEqual([150, 82]);
-    expect([x[left - 1], x[left]]).toEqual([3, 82]);
+    expect([x[right - 1], x[right]]).toEqual([150, 77]);
+    expect([x[left - 1], x[left]]).toEqual([3, 77]);
 
     const scores = frames.map((f) => f.score.join('-'));
     expect(new Set(scores.slice(0, right))).toEqual(new Set(['0-0']));
@@ -180,6 +180,41 @@ describe('a rally, as it is drawn', () => {
     expect(steps(x.slice(left, left + 20))).toEqual(Array.from({ length: 19 }, () => -1));
   });
 
+  /**
+   * FAIR, decided by the user on 2026-12-19 from Stella captures. The paddles
+   * were at x 16 and 140, which looks symmetric in the source and is not on
+   * screen: an x stops at 149, so the court's right edge is further in than its
+   * left. A puck past paddle 1 scored after 4 columns, past paddle 0 after 19.
+   *
+   * Measured from what is lit, over a rally that misses on both sides, so the
+   * puck reaches as far each way as it ever does. Two pixels wide between an
+   * odd number of columns, it cannot be served from the exact middle.
+   */
+  it('gives the puck the same room behind each paddle, and serves it from the middle', () => {
+    const lit = (paddle: Shape) => {
+      const row = paddle.rows[0];
+      const on = [0, 1, 2, 3, 4, 5, 6, 7].filter((c) => ((row?.value ?? 0) & (0x80 >> c)) !== 0);
+      expect(on.length).toBeGreaterThan(0);
+      return { left: paddle.pixel + Math.min(...on), right: paddle.pixel + Math.max(...on) };
+    };
+    const [first] = frames;
+    if (!first) throw new Error('no frames');
+    const p0 = lit(first.paddle0);
+    const p1 = lit(first.paddle1);
+    const puckRight = (pixel: number) => pixel + PUCK_WIDTH - 1;
+
+    const behind0 = p0.left - Math.min(...x);
+    const behind1 = Math.max(...x.map(puckRight)) - p1.right;
+    expect(behind0).toBeGreaterThan(0); // it did get past both
+    expect(behind1).toBeGreaterThan(0);
+    expect(behind1).toBe(behind0);
+
+    const served = x.find((pixel, i) => Math.abs(pixel - (x[i - 1] ?? pixel)) > 1) ?? -1;
+    const toPaddle0 = served - p0.right - 1;
+    const toPaddle1 = p1.left - puckRight(served) - 1;
+    expect(Math.abs(toPaddle0 - toPaddle1)).toBe(1);
+  });
+
   it('leaves the paddle nobody is steering where it was', () => {
     expect(new Set(frames.map((f) => `${f.paddle0.pixel}:${f.paddle0.top}`)).size).toBe(1);
   });
@@ -191,7 +226,8 @@ describe('a return from paddle 0', () => {
     const frames = play([
       ...RALLY.slice(0, 1),
       { frames: 31, p1: ['up'], note: 'the return from paddle 1, as above' },
-      { frames: 160, p0: ['down'], p1: ['up'], note: 'paddle 0 drops to the bottom to meet it' },
+      { frames: 60, p0: ['down'], p1: ['up'], note: 'paddle 0 drops toward the bottom to meet it' },
+      { frames: 100, p1: ['up'], note: 'and waits there, where the puck comes up off the bottom' },
     ]);
     const x = frames.map((f) => f.puck.pixel);
     const touching = frames.flatMap((f, i) => (overlaps(f.puck, f.paddle0) ? [i] : []));
@@ -246,7 +282,7 @@ describe('the paddles', () => {
 
   it('never move sideways, with left and right held throughout', () => {
     expect(new Set(frames.map((f) => `${f.paddle0.pixel},${f.paddle1.pixel}`))).toEqual(
-      new Set(['19,143']),
+      new Set(['11,136']),
     );
   });
 });
