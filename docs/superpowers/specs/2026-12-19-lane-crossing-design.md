@@ -1,8 +1,9 @@
 # The third game: lane crossing (`frog-crossing`) — draft design
 
-**Status: a draft for the user's review.** The genre is approved (2026-12-19). Nothing below is: the
-three choices in [Questions](#questions-for-the-user) are the user's, and the rest are proposals.
-No compiler code should be written from it yet.
+**Status: three choices decided, the document not yet approved.** On 2026-12-19 the user approved the
+genre and then chose: the frog **hops**, lanes are written as a **`lanes` block**, and the game
+**counts crossings and squashes with no ending** for now. Everything else here is a proposal. No
+compiler code should be written from it until the user approves the document.
 
 Numbers marked *spike* were measured on 2026-12-19 with a throwaway ROM that is not in the
 repository. Numbers marked *derived* are arithmetic. Phase B measures both again as fixtures.
@@ -65,7 +66,7 @@ the existing boundaries. Only the lane boundary uses the new path.
 
 ### How the frog moves up and down
 
-**A. It hops from lane to lane (recommended).** One press of the stick moves it one lane, and it is
+**A. It hops from lane to lane. Chosen by the user.** One press of the stick moves it one lane, and it is
 always wholly inside a lane.
 - The frog is never drawn on a boundary, so nothing has to draw it while a car is being placed.
 - It is in one lane at a time, so the two player objects can only meet in that lane. One latch, read
@@ -84,7 +85,7 @@ boundary, which is the kind of wrong picture this project refuses.
 
 ### How lanes are written
 
-**1. A `lanes` block (recommended).** A lane is one line of source:
+**1. A `lanes` block. Chosen by the user.** A lane is one line of source:
 
 ```p1
   lanes road:
@@ -268,10 +269,11 @@ traffic one way, taller art, other speeds and copies, and no counters.
 - **Coordinate semantics.** The plan was to fix them before a third game. This one states no `y`, so I
   recommend not waiting. They still come before the language reference.
 
-## Questions for the user
+## Decided by the user, 2026-12-19
 
-1. **Hop or walk?** Recommended: hop.
-2. **A `lanes` block, or ordinary bands?** Recommended: the `lanes` block, worded as in the example.
-   Any word in it can change.
-3. **Counting crossings and squashes, with no ending yet: is that enough game for this step?**
-   Recommended: yes.
+1. The frog hops, one lane for each press. It does not walk.
+2. Lanes are written as a `lanes` block, not as ordinary bands.
+3. The game counts crossings and squashes. An ending waits for the fixed shooter.
+
+Still to approve, with this document: the change to the fifth check for one-player games, and the
+calls listed under [What the new forms mean](#what-the-new-forms-mean).
