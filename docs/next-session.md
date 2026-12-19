@@ -36,7 +36,7 @@ wants more detail than the prompt carries.
 > playtester it describes is merged (#25); the variant generator is not built. `npm run playtest`
 > plays a `.p1` beside an independent interpreter and stops at the first frame they disagree on. It
 > refuses a few forms the corpus does not use. Read `packages/playtest/README.md` for what it cannot
-> see. **Six kinds of game still build silently wrong, listed in a table in the five-genres design.
+> see. **Some kinds of game still build silently wrong: the five-genres design has the table.
 > The two about `hits` rules and several bands would break a lane-crossing game directly.**
 >
 > Read these first, in order:

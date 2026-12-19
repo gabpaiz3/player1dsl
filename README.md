@@ -12,7 +12,7 @@ That includes strategies such as player copies, multiplexing, specialized kernel
 
 ## Status
 
-The compiler works for a small subset of the language: one scene of stacked bands, two sprite actors and a solid ball in a band, joystick movement at speed 1, collisions, edge events, and one-digit scores. Projectiles, buttons, sound, timers and multiple scenes are refused with a diagnostic. See [the draft specification](docs/SPEC.md) for the language this is growing into, and [the roadmap](docs/roadmap.md) for what is done.
+The compiler works for a small subset of the language: one scene of stacked bands, two sprite actors in a band, plus a solid ball if the band has no walls, joystick movement at speed 1, collisions, edge events, and one-digit scores. Projectiles, buttons, sound, timers and multiple scenes are refused with a diagnostic. See [the draft specification](docs/SPEC.md) for the language this is growing into, and [the roadmap](docs/roadmap.md) for what is done.
 
 Some layouts the examples do not use still build and come out wrong. The known ones are [listed here](docs/superpowers/specs/2026-12-19-five-genres-design.md#where-the-compiler-stops-today).
 

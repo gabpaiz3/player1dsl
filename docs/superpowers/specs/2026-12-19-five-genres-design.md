@@ -138,8 +138,8 @@ Probed on 2026-12-19 with one-edit variants of `tank-arena.p1`. These eight were
 maps both to 0. It must be refused until it is implemented. So diagnostics are a lower bound on
 the work a game needs, not the whole of it.
 
-**These are all the games known today to build with no diagnostic and be wrong.** Neither corpus
-game does any of them. The playtester and its review found the first five. All are open:
+**These games are known to build with no diagnostic and be wrong. There may be others.** Neither
+corpus game does any of them. All are open:
 
 | Game | What is wrong | Evidence |
 |---|---|---|
@@ -149,6 +149,7 @@ game does any of them. The playtester and its review found the first five. All a
 | Any band below a walled field | The bottom wall is drawn 14 lines thick instead of 8 | playtester, test kept with the HUD below |
 | A borderless field as the scene's first band | Its sprites' colours are never written: black on black with nothing below, the lower band's colours otherwise. The ball is right. | reproduced 2026-12-19, **no test yet** |
 | `mode asymmetric` | Byte-identical to `mode repeat` | reproduced 2026-12-19, **no test yet** |
+| An actor placed at a y its field cannot draw, such as `(40, 185)` | It is not drawn, or is drawn cut off. The checker accepts any y from 0 to 191 | reproduced 2026-12-19, **no test yet**; the cause is under Coordinate semantics in `docs/next-session.md` |
 
 The two `hits` rows about several bands matter most for step 3, which puts actors in each of
 several bands.

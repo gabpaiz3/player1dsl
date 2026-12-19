@@ -102,5 +102,5 @@ An error in one of these is invisible to it.
 hit, a `hits` rule across two bands firing for a third actor, and a bottom wall 14 lines thick when
 the HUD is below it. Those tests fail on the day the compiler is fixed.
 
-Two more are known and have no test there yet: a `hits` rule firing for a touching pair in another
-band, and a borderless field with no band above it, whose actors' colours are never written.
+The full list, with the ones that have no test there yet, is in
+[the five-genres design](../../docs/superpowers/specs/2026-12-19-five-genres-design.md#where-the-compiler-stops-today).
