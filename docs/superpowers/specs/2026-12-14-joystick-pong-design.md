@@ -602,7 +602,7 @@ comparison against extracted data first asserts that the extraction found someth
    | the `hits` debounce never set | 133 |
    | edges tested before the moves | 72 |
    | a paddle's colour, a digit's colour | 0 |
-   | the puck's width | 133 |
+   | the puck's width, one pixel for two | 133, only because it misses a contact: `CTRLPF` itself is written at reset, like the colour below |
    | `ENABL` written after the paddles are computed | 0 |
    | three cycles more in the field loop (77 of 76) | 0, as 434 lines |
    | the `hits` debounce never cleared | **green**: each paddle is hit once. `rally-behaviour`'s long rally catches it |

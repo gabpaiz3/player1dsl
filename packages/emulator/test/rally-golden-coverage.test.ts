@@ -79,6 +79,15 @@ describe("the script behind rally's golden", () => {
     },
   );
 
+  it('holds left and right on both joysticks, and neither paddle moves sideways', () => {
+    for (const bit of [0x40, 0x80, 0x04, 0x08]) {
+      expect(pressed.filter((swcha) => (swcha & bit) === 0).length).toBeGreaterThan(80);
+    }
+    expect(new Set(frames.map((f) => `${f.paddle0.pixel},${f.paddle1.pixel}`))).toEqual(
+      new Set(['11,136']),
+    );
+  });
+
   it.each([
     ['top', FIELD_TOP, 75, -1],
     ['bottom', PUCK_LOWEST, 243, 1],

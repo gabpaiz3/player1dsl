@@ -31,8 +31,8 @@ import {
   type InputScript,
   Machine,
   parseGolden,
-  serialiseGolden,
   SWCHB_IDLE,
+  serialiseGolden,
   toGoldenFrame,
 } from '../packages/emulator/src/index.ts';
 import {
