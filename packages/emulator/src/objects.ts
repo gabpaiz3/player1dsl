@@ -197,19 +197,49 @@ export class Objects {
     refp: number,
   ): boolean {
     if (graphics === 0) return false;
+    const column = this.playerColumn(pixel, position, nusiz);
+    if (column < 0) return false;
+    // Unreflected, the leftmost column is D7. REFP0/1 D3 flips that.
+    const bit = (refp & 0x08) !== 0 ? column : 7 - column;
+    return (graphics & (1 << bit)) !== 0;
+  }
+
+  /**
+   * Which of a player's eight columns sits at this pixel, or -1 off every copy.
+   * Copies are at least 16 pixels apart and never overlap, so one answer does.
+   */
+  private playerColumn(pixel: number, position: number, nusiz: number): number {
     const mode = nusiz & 0x07;
     const scale = NUSIZ_WIDTH[mode] ?? 1;
     const width = 8 * scale;
     for (const offset of NUSIZ_COPIES[mode] ?? [0]) {
       const start = (position + offset) % VISIBLE;
       const into = (((pixel - start) % VISIBLE) + VISIBLE) % VISIBLE;
-      if (into >= width) continue;
-      const column = Math.floor(into / scale);
-      // Unreflected, the leftmost column is D7. REFP0/1 D3 flips that.
-      const bit = (refp & 0x08) !== 0 ? column : 7 - column;
-      if ((graphics & (1 << bit)) !== 0) return true;
+      if (into < width) return Math.floor(into / scale);
     }
-    return false;
+    return -1;
+  }
+
+  /**
+   * The first pixel of a line at which the beam reads this object's graphics:
+   * the leftmost pixel any copy of it covers, whether or not the bit there is
+   * set. What a write to GRP0, GRP1 or ENABL has to beat.
+   *
+   * SCANNED through the same geometry `presenceAt` draws with, rather than
+   * returned as the position, because the two differ: an object that wraps past
+   * pixel 159 is read from pixel 0. A second formula here would be a second
+   * answer to "where is it".
+   */
+  firstReadPixel(name: 'p0' | 'p1' | 'bl'): number {
+    const ballWidth = (this.ctrlpf >> 4) & 3;
+    for (let pixel = 0; pixel < VISIBLE; pixel += 1) {
+      const covered =
+        name === 'bl'
+          ? this.blobAt(pixel, this.bl, 1, ballWidth, 0)
+          : this.playerColumn(pixel, this[name], name === 'p0' ? this.nusiz0 : this.nusiz1) >= 0;
+      if (covered) return pixel;
+    }
+    throw new Error(`${name} at ${this[name]} covers no visible pixel`);
   }
 
   /**

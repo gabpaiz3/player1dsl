@@ -1,0 +1,79 @@
+# rally -- two joystick paddles and a puck.
+#
+# The second Player1DSL program, and the first with a ball, with state that carries a
+# sign, and with a rule that runs when something reaches an edge. README.md beside this
+# file says what the hardware makes of it.
+#
+# tests/fixtures/p1/rally-surface.p1 is the same program. A test holds the two to the
+# same generated assembly, so what is measured on one is true of the other.
+game "Rally"
+target ntsc
+cartridge 4k
+
+palette court:
+  background = $00
+  hud = $0E
+  red = $46
+  blue = $86
+  white = $0E
+
+sprite paddle 8x16:
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+
+scene court:
+  background background
+
+  band hud height 12:
+    score p0 at (60, 2) digits 1 start 0 color hud
+    score p1 at (92, 2) digits 1 start 0 color hud
+
+  # No playfield, so no walls: the field is open and takes every line the HUD leaves.
+  # The paddles look off-centre here and are not on screen. An x stops at 149, so the
+  # right edge of the court is further in than the left, and these leave the puck the
+  # same room behind each paddle.
+  band field:
+    actor paddle0 uses paddle at (8, 90) color red controls joystick1
+    actor paddle1 uses paddle at (133, 90) color blue controls joystick2
+    # A block has no art. The compiler draws it with the one object that is a block
+    # already, and p1 check says which.
+    actor puck is block 2x4 at (75, 96) color white velocity (1, 1)
+
+every frame:
+  paddle0 moves vertically with joystick1 speed 1 within field
+  paddle1 moves vertically with joystick2 speed 1 within field
+  puck moves by velocity within field
+
+# Once per contact, like every `when`: the puck overlaps a paddle for as long as it
+# takes to leave, and must turn round once.
+when puck hits paddle0:
+  puck.vx = -puck.vx
+
+when puck hits paddle1:
+  puck.vx = -puck.vx
+
+when puck touches field top or bottom:
+  puck.vy = -puck.vy
+
+# Past a paddle: the other side scores and the puck is served again from the middle.
+when puck touches field left:
+  score p1 += 1
+  puck.x = 75
+
+when puck touches field right:
+  score p0 += 1
+  puck.x = 75

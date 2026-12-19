@@ -312,16 +312,21 @@ describe('the field-band comparison', () => {
   });
 
   it('rejects a candidate whose ENABL lands outside horizontal blank', () => {
-    // compareGolden carries no deadline for ENABL, so this rule is the field
-    // comparison's own. Compared against ITSELF, so the record half matches by
-    // construction and only the blank rule can fire.
+    // Stricter than compareGolden's deadline, which a write at pixel 40 meets:
+    // the ball is first read at 82. The field comparison's own rule is that the
+    // reference writes ENABL in blank, so a candidate must. Compared against
+    // ITSELF, so the record half matches by construction and only this can fire.
     const reference = run(REFERENCE, caseAt(0));
     const writes = reference.frame.writes ?? [];
     const index = writes.findIndex(
       (w) => registerName(w.register) === 'ENABL' && w.line > FIELD_ENTRY_LINE,
     );
     expect(index).toBeGreaterThan(0);
-    const late = writes.map((w, i) => (i === index ? { ...w, pixel: 40, clock: 108 } : w));
+    const readPixel = reference.positions.bl;
+    expect(readPixel).toBe(82);
+    const late = writes.map((w, i) =>
+      i === index ? { ...w, pixel: 40, clock: 108, readPixel } : w,
+    );
     const lateRun = { ...reference, frame: { ...reference.frame, writes: late } };
     expect(compareFieldBands(lateRun, lateRun).map((m) => m.kind)).toEqual(['blank']);
   });

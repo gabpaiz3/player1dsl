@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { assembleSource } from '@player1dsl/assembler';
-import { build, check } from '@player1dsl/compiler';
+import { build, buildStatic, check } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
-import { NTSC_FIRST_VISIBLE_LINE } from '@player1dsl/runtime';
+import { NTSC_FIRST_VISIBLE_LINE, POSITIONABLE_X_MAX } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { Machine } from '../src/index.ts';
 import { fixtureSource, ROM_SOURCES, romFor } from './support/roms.ts';
@@ -10,6 +10,8 @@ import { fixtureSource, ROM_SOURCES, romFor } from './support/roms.ts';
 const HMOVE = 0x2a;
 const HMCLR = 0x2b;
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
+const RALLY = 'examples/rally/rally.p1';
+const compiled = (path: string) => check(parse(readFileSync(path, 'utf8'), path));
 
 /**
  * Every HMOVE in lines [from, to), each paired with the HMCLR that next follows
@@ -52,18 +54,22 @@ function hmovePairs(rom: Uint8Array, from: number, to: number) {
  * See docs/kernel-measurements.md.
  */
 describe('positioning calls leave the previous HMOVE its own scanline', () => {
-  const roms = {
-    'the compiled tank-arena': () => build(check(parse(readFileSync(SOURCE, 'utf8'), SOURCE))).rom,
-    'the hand-written reference kernel': () => romFor('tank-arena'),
+  // Calls in vertical blank: the two HUD glyphs, and in rally the puck after
+  // them, which no band above the field draws. Every ROM repositions two
+  // players at the boundary.
+  const roms: Record<string, { rom: () => Uint8Array; blank: number }> = {
+    'the compiled tank-arena': { rom: () => build(compiled(SOURCE)).rom, blank: 2 },
+    'the hand-written reference kernel': { rom: () => romFor('tank-arena'), blank: 2 },
+    'the compiled rally': { rom: () => build(compiled(RALLY)).rom, blank: 3 },
   };
 
-  for (const [name, rom] of Object.entries(roms)) {
+  for (const [name, { rom, blank }] of Object.entries(roms)) {
     describe(name, () => {
       it('in vertical blank', () => {
         const pairs = hmovePairs(rom(), 0, NTSC_FIRST_VISIBLE_LINE);
-        // Two HUD glyphs, two calls, two HMOVEs. Asserted first: a trace that
-        // found no HMOVE at all would pass the check below vacuously.
-        expect(pairs.length).toBe(2);
+        // One HMOVE a call. Asserted first: a trace that found no HMOVE at all
+        // would pass the check below vacuously.
+        expect(pairs.length).toBe(blank);
         const sameLine = pairs.filter((p) => p.hmclr === p.hmove);
         expect(sameLine).toEqual([]);
       });
@@ -103,7 +109,7 @@ describe('positioning lands each tank where its x says, at every x', () => {
   const TANK0_X = 0; // $80
   const TANK1_X = 2; // $82
   const roms = {
-    'the compiled tank-arena': () => build(check(parse(readFileSync(SOURCE, 'utf8'), SOURCE))).rom,
+    'the compiled tank-arena': () => build(compiled(SOURCE)).rom,
     'the hand-written reference kernel': () => romFor('tank-arena'),
   };
 
@@ -125,6 +131,42 @@ describe('positioning lands each tank where its x says, at every x', () => {
       expect(wrong.slice(0, 6)).toEqual([]);
     });
   }
+
+  /**
+   * Rally's three, at every x its bounds allow. Not past 149: PosObjectX spends
+   * a third line there, which E510, E203 and the clamps all refuse.
+   *
+   * A STATIC build, because the game's own rules move the puck between the RAM
+   * write and the strobe. The positioning code is the same: the gaps below are
+   * measured on the ruled one.
+   */
+  it('the compiled rally, whose ball lands at x + 2', () => {
+    const { rom, source } = buildStatic(compiled(RALLY));
+    const { symbols } = assembleSource(source, 'rally.asm');
+    const ram = (name: string) => {
+      const address = symbols.get(name);
+      if (address === undefined) throw new Error(`no ${name}`);
+      return address - 0x80;
+    };
+    const machine = new Machine(rom);
+    machine.runFrame();
+    machine.runFrame();
+    const wrong: string[] = [];
+    for (let x = 0; x <= POSITIONABLE_X_MAX; x++) {
+      // Three different iteration counts, each still sweeping every x.
+      const at = [x, (x + 50) % (POSITIONABLE_X_MAX + 1), (x + 100) % (POSITIONABLE_X_MAX + 1)];
+      const [p0 = 0, p1 = 0, ball = 0] = at;
+      machine.riot.ram[ram('paddle0_x')] = p0;
+      machine.riot.ram[ram('paddle1_x')] = p1;
+      machine.riot.ram[ram('puck_x')] = ball;
+      const { scanlines } = machine.runFrame();
+      const landed = [machine.tia.objects.p0, machine.tia.objects.p1, machine.tia.objects.bl];
+      const want = [p0 + 3, p1 + 3, ball + 2];
+      if (landed.join() !== want.join() || scanlines !== 262)
+        wrong.push(`x=${at.join()} at ${landed.join()}, ${scanlines} lines`);
+    }
+    expect(wrong.slice(0, 6)).toEqual([]);
+  });
 });
 
 /**
@@ -181,11 +223,14 @@ describe('each landing-sweep fixture has the gap its measurement was made at', (
  * than a measurement of the thing shipped, so the link is asserted.
  */
 describe('the shipped ROMs use the gaps the remedy was verified at', () => {
-  const roms = {
-    'the compiled tank-arena': () => build(check(parse(readFileSync(SOURCE, 'utf8'), SOURCE))).rom,
-    'the hand-written reference kernel': () => romFor('tank-arena'),
+  // Rally's second gap in vertical blank is the HUD's last call to the PUCK's,
+  // whose x is a RAM byte, so it is the zero-page gap and not the immediate one.
+  const roms: Record<string, { rom: () => Uint8Array; inVblank: number[] }> = {
+    'the compiled tank-arena': { rom: () => build(compiled(SOURCE)).rom, inVblank: [258] },
+    'the hand-written reference kernel': { rom: () => romFor('tank-arena'), inVblank: [258] },
+    'the compiled rally': { rom: () => build(compiled(RALLY)).rom, inVblank: [258, 261] },
   };
-  for (const [name, rom] of Object.entries(roms)) {
+  for (const [name, { rom, inVblank }] of Object.entries(roms)) {
     it(name, () => {
       const machine = new Machine(rom());
       machine.runFrame();
@@ -212,8 +257,8 @@ describe('the shipped ROMs use the gaps the remedy was verified at', () => {
       const transition = gaps
         .filter((g) => inVisible(g.from) && inVisible(g.to))
         .map((g) => g.clocks);
-      // The HUD's two calls, then the band transition's two.
-      expect(blank).toEqual([258]); // landing-sweep-separated.asm
+      // 258 is landing-sweep-separated.asm's gap, 261 the zero-page variant's.
+      expect(blank).toEqual(inVblank);
       expect(transition).toEqual([261]); // landing-sweep-second-zp.asm plus the line
     });
   }

@@ -199,6 +199,14 @@ directions, so the rule costs two fragments instead of four.
 
 ### The whole example, as proposed
 
+*Positions changed 2026-12-19, by the user, after seeing the game in Stella.* The paddles were at
+x 16 and 140 and the puck was served from 80. Every x is capped at 149, so the right edge of the
+court is further in than the left, and those positions left the puck 19 columns behind paddle 0
+and 4 behind paddle 1: a miss on the right scored almost at once. At 8 and 133 it has 11 behind
+each, as drawn in play. The serve at 75 is one column nearer one paddle than the other, because
+there is an odd number of columns between them. The fragments under
+[Surface syntax](#surface-syntax) above keep the numbers they were proposed with.
+
 ```p1
 game "Rally"
 target ntsc
@@ -237,9 +245,9 @@ scene court:
     score p1 at (92, 2) digits 1 start 0 color hud
 
   band field:
-    actor paddle0 uses paddle at (16, 90) color red controls joystick1
-    actor paddle1 uses paddle at (140, 90) color blue controls joystick2
-    actor puck is block 2x4 at (80, 96) color white velocity (1, 1)
+    actor paddle0 uses paddle at (8, 90) color red controls joystick1
+    actor paddle1 uses paddle at (133, 90) color blue controls joystick2
+    actor puck is block 2x4 at (75, 96) color white velocity (1, 1)
 
 every frame:
   paddle0 moves vertically with joystick1 speed 1 within field
@@ -255,10 +263,10 @@ when puck touches field top or bottom:
   puck.vy = -puck.vy
 when puck touches field left:
   score p1 += 1
-  puck.x = 80
+  puck.x = 75
 when puck touches field right:
   score p0 += 1
-  puck.x = 80
+  puck.x = 75
 ```
 
 ## IR and compiler changes, layer by layer

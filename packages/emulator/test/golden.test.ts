@@ -13,7 +13,7 @@ import {
   toGoldenFrame,
   toRecords,
 } from '../src/index.ts';
-import { romFor } from './support/roms.ts';
+import { fixtureSource, romFor } from './support/roms.ts';
 
 /** Joystick 0 direction bits in SWCHA. Active LOW: a 0 bit means pressed. */
 const J0_RIGHT = 0x80;
@@ -401,6 +401,85 @@ describe('golden comparison', () => {
     expect(compareGolden(goldenFor('golden-base', 2), goldenFor('golden-base', 1))[0]?.kind).toBe(
       'structure',
     );
+  });
+
+  /**
+   * GRP0, GRP1 and ENABL are read where their object sits, so their deadline
+   * moves with it. golden-objects writes all three in the VISIBLE region, each
+   * one pixel before its object: in time, though a bound that only asked "is it
+   * in blank" would reject all three.
+   */
+  describe('object deadlines', () => {
+    /** golden-objects (or its twin) with its objects moved by RAM, compared with itself. */
+    function selfCompare(name: string, nudge: { p0?: number; p1?: number; bl?: number } = {}) {
+      const frames = () => {
+        const machine = new Machine(romFor(name));
+        machine.runFrame(); // reset runs here and writes the default positions
+        const ram = machine.riot.ram;
+        for (const [i, key] of (['p0', 'p1', 'bl'] as const).entries())
+          ram[i] = (ram[i] ?? 0) + (nudge[key] ?? 0);
+        machine.runFrame();
+        return [toGoldenFrame(0, SWCHA_IDLE, 0x3f, machine.runFrame({ trace: true }))];
+      };
+      return compareGolden(frames(), frames());
+    }
+
+    it('the pair writes every register where its header says, and differs in one instruction', () => {
+      const writes = settled(romFor('golden-objects')).runFrame({ trace: true }).writes ?? [];
+      const visible = writes.filter((wr) => wr.line >= 40 && wr.readPixel !== undefined);
+      expect(visible).toHaveLength(3 * 192);
+      expect([
+        ...new Set(visible.map((wr) => `${wr.register}@${wr.pixel}<${wr.readPixel}`)),
+      ]).toEqual(['27@7<8', '28@16<17', '31@25<26']);
+
+      const code = (name: string) =>
+        fixtureSource(name)
+          .split('\n')
+          .map((l) => (l.split(';')[0] ?? '').trimEnd())
+          .filter((l) => l !== '');
+      const base = code('golden-objects');
+      const late = code('golden-objects-late');
+      const at = late.findIndex((l, i) => l !== base[i]);
+      expect(late[at]).toBe('    nop');
+      expect([...late.slice(0, at), ...late.slice(at + 1)]).toEqual(base);
+    });
+
+    it('accepts a visible write that lands one pixel before its object', () => {
+      expect(selfCompare('golden-objects')).toEqual([]);
+    });
+
+    /** The known-positive. Against itself, so the record half matches by construction. */
+    it('catches an ENABL written past the ball, and nothing else', () => {
+      const mismatches = selfCompare('golden-objects-late');
+      expect(mismatches).toHaveLength(192); // every visible line
+      expect(mismatches.every((m) => m.kind === 'deadline')).toBe(true);
+      expect(mismatches.every((m) => / ENABL .*px31 .*read at pixel 26/.test(m.detail))).toBe(true);
+    });
+
+    /** The same write at the same pixel; only the object moved. */
+    it.each([
+      ['p0', 'GRP0', 7],
+      ['p1', 'GRP1', 16],
+      ['bl', 'ENABL', 25],
+    ] as const)('catches the %s write once its object is one pixel left', (object, name, pixel) => {
+      expect(selfCompare('golden-objects', { [object]: 1 })).toEqual([]);
+      const mismatches = selfCompare('golden-objects', { [object]: -1 });
+      expect(mismatches).toHaveLength(192);
+      for (const m of mismatches) {
+        expect(m.kind).toBe('deadline');
+        expect(m.detail).toContain(` ${name} `);
+        expect(m.detail).toContain(`(read at pixel ${pixel})`);
+      }
+    });
+
+    it('refuses a visible object write that carries no position, rather than passing it', () => {
+      const [frame] = goldenFor('golden-objects-late', 1);
+      if (!frame) throw new Error('no frame');
+      const header = { rom: '', input: '', frames: 1, settleFrames: 2 };
+      const readBack = parseGolden(serialiseGolden([frame], header));
+      expect(compareGolden(readBack, [frame]).some((m) => m.kind === 'deadline')).toBe(true);
+      expect(() => compareGolden([frame], readBack)).toThrow(/carries no object position/);
+    });
   });
 
   it('matches the committed golden against the reference ROM', () => {
