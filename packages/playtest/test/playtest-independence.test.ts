@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
  *     the rest are types of the IR and the ledger.
  *   - runtime/font: the digit art, which is data, on a path that loads no
  *     emitter.
+ *   - node:os, node:worker_threads: how many cores there are, and playing games on
+ *     them. They know nothing of a game.
  */
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   '@player1dsl/parser': ['parse'],
@@ -34,6 +36,8 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   '@player1dsl/emulator': ['FrameResult', 'Machine', 'Present'],
   '@player1dsl/runtime/font': ['DIGIT_FONT'],
   'node:fs': ['readFileSync'],
+  'node:os': ['availableParallelism'],
+  'node:worker_threads': ['isMainThread', 'parentPort', 'Worker', 'workerData'],
 };
 
 /** Everything in a module's text that reaches outside this package unallowed. */

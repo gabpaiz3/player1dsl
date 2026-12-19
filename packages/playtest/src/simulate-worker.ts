@@ -43,7 +43,7 @@ export const playOnWorkers: PlayAll = async (job, fixtures) => {
     new Promise<void>((resolve, reject) => {
       const worker = new Worker(new URL(import.meta.url), {
         workerData: { [OURS]: job },
-        execArgv: ['--import', 'tsx'],
+        execArgv: ['--import=tsx'],
       });
       const give = (): void => {
         const at = next;
