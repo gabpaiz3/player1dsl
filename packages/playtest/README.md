@@ -26,7 +26,7 @@ there. A run that compared nothing, such as `--frames 0`, is an error and not an
 | `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. |
 | `picture.ts` | Lays out the picture a state should give, and compares it with the one drawn. |
 | `observe.ts` | Reads one frame out of the emulator, and documents the observation point. |
-| `input.ts` | Seeded input: directions held for long runs, and runs staged on and beside every bound, in every corner and against each `hits` rule's own two actors. |
+| `input.ts` | Seeded input: directions held for long runs, and runs staged on and beside every bound, in every corner, and for each `hits` rule its own two actors (across two bands, each against its own band-mates). |
 | `play.ts` | Steps the two together and reports the first frame they disagree. |
 | `cli.ts` | The command above. |
 

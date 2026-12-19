@@ -1,7 +1,8 @@
 # Five genres — how the language widens, and how we know it worked
 
-**Status: a proposal, partly done.** On 2026-12-19 the user approved two things, and both are
-merged: rally's phase E (#24) and the playtester (#25). Everything else here is recommended and **not yet
+**Status: a proposal, partly done.** On 2026-12-19 the user approved rally's phase E (#24), the
+playtester (its first half, #25) and an even court for rally (in #24). All are merged. Everything
+else here is recommended and **not yet
 confirmed by the user**: the four checks, the choice and order of genres 3 to 5, and the build
 process. Statements about what will fit or cost are estimates unless marked measured.
 
@@ -28,7 +29,8 @@ from `tank-arena.p1` gave a balanced ledger, a passing budget, a 262-line frame 
 picture, with no diagnostic. (All four are since dealt with: three render correctly and one is
 refused.) Progress is the number of genres passing all four checks, not the number of features
 merged. **By that measure no genre has passed yet.** `tank-arena` and
-`rally` pass check 3 in seeded soaks. Check 4 needs the variant generator.
+`rally` pass check 3 in seeded soaks. Check 4 needs variants, from the generator or from
+someone other than the genre's builder.
 
 ## The playtester
 
@@ -66,8 +68,8 @@ generator**, where each generated edit must either match or be refused with a `P
 `Error` counts as a failure. At least one exists today: `E703` is thrown as one.
 
 **Before the generator relies on it, two input gaps must close.** A `hits` rule is staged only for
-its own two actors, so a pair in another band that sets the same latch is found by chance: 4 of 20
-seeds passed a wrong ROM. And a hit on the same frame as an edge contact is never staged. The
+its own two actors (or, across two bands, each against its own band-mates). So another pair that
+sets the same latch is met only by chance: 4 of 20 seeds passed a wrong ROM in review. And a hit on the same frame as an edge contact is never staged. The
 order of rules of one kind also needs a line in the SPEC; the interpreter assumes source order.
 
 **Stella remains the check on the emulator itself**, for every new kernel shape. The playtester
@@ -136,18 +138,20 @@ Probed on 2026-12-19 with one-edit variants of `tank-arena.p1`. These eight were
 maps both to 0. It must be refused until it is implemented. So diagnostics are a lower bound on
 the work a game needs, not the whole of it.
 
-The playtester and its review then found more. **These build with no diagnostic and are wrong.**
-Neither corpus game does any of them. All are open:
+**These are all the games known today to build with no diagnostic and be wrong.** Neither corpus
+game does any of them. The playtester and its review found the first five. All are open:
 
 | Game | What is wrong | Evidence |
 |---|---|---|
-| Two score digits overlap, or another band's pair of actors touches | A `hits` rule fires for actors that never met. The latch records which two TIA objects touched anywhere in the frame, not which actors. After that, a real hit may not score. | playtester, tests kept |
+| Two score digits overlap | A `hits` rule fires for actors that never met. The latch records which two TIA objects touched anywhere in the frame, not which actors. After that, a real hit may not score. | playtester, tests kept |
+| `when b0 hits b1`, while a pair in another band touches | The same cause: the rule fires for actors that never met | reproduced in two reviews, **no test yet** |
 | `when a0 hits b1`, with the two in different bands | The rule fires when `a0` touches its own band-mate | playtester, test kept |
-| The HUD below a walled field | The bottom wall is drawn 14 lines thick instead of 8 | playtester, test kept |
-| A borderless field as the scene's first band (no HUD, or the HUD below) | The actors' colours are never written: black on black with no HUD, the HUD's colour with one below | reproduced 2026-12-19, **no test yet** |
+| Any band below a walled field | The bottom wall is drawn 14 lines thick instead of 8 | playtester, test kept with the HUD below |
+| A borderless field as the scene's first band | Its sprites' colours are never written: black on black with nothing below, the lower band's colours otherwise. The ball is right. | reproduced 2026-12-19, **no test yet** |
 | `mode asymmetric` | Byte-identical to `mode repeat` | reproduced 2026-12-19, **no test yet** |
 
-The first two matter most for step 3, which is built from several bands with actors in each.
+The two `hits` rows about several bands matter most for step 3, which puts actors in each of
+several bands.
 
 SPEC §4 already shows syntax for several of these. That syntax is a sketch, not a commitment.
 

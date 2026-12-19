@@ -32,11 +32,12 @@ wants more detail than the prompt carries.
 >
 > Beyond `rally`, `docs/superpowers/specs/2026-12-19-five-genres-design.md` **proposes** what makes a
 > genre count as working and which three come next. **The user has not confirmed the genres or
-> their order: ask before starting a third game.** The playtester it describes is merged:
-> `npm run playtest` plays any `.p1` beside an independent interpreter and stops at the first frame
-> they disagree on. Read `packages/playtest/README.md` for what it cannot see. **Five
-> silent compiler bugs are open, in a table in the five-genres design. The first two would hit a
-> lane-crossing game directly.**
+> their order: ask before starting a third game.** The first half of the
+> playtester it describes is merged (#25); the variant generator is not built. `npm run playtest`
+> plays a `.p1` beside an independent interpreter and stops at the first frame they disagree on. It
+> refuses a few forms the corpus does not use. Read `packages/playtest/README.md` for what it cannot
+> see. **Six kinds of game still build silently wrong, listed in a table in the five-genres design.
+> The two about `hits` rules and several bands would break a lane-crossing game directly.**
 >
 > Read these first, in order:
 > - `docs/roadmap.md` — the three foundation steps and what closed each
@@ -52,6 +53,8 @@ wants more detail than the prompt carries.
 >   decisions and its phases. Read it before working on `rally`
 > - `docs/session-logs/2026-12-17.md` — the run that took `rally` through phase C, then #20
 >   and phase D (#21) after it, and what was left open
+> - `docs/session-logs/2026-12-19.md` — phase E, the playtester, the even court, and a
+>   simulated-player experiment
 >
 > ### Done since September: the three repairs, the retraction, the strobe delays, the displacement
 >
@@ -231,8 +234,9 @@ wants more detail than the prompt carries.
 >   16; `rules.ts:67` says 24 worst-case cycles where `rules.test.ts` pins 27;
 >   `trace.ts:159` calls object tracking a future increment; `testing.md:35` claims 116
 >   tests across 14 files above a 24-row table, against 40 files and 378 tests on disk. A
->   number in a comment should name the test that pins it, or not be a number. (`rules.ts`
->   and `testing.md` are fixed; the rest are not.)
+>   number in a comment should name the test that pins it, or not be a number. (`rules.ts`,
+>   `testing.md` and that line of `trace.ts` are fixed. The two in `emit.ts` are not, and
+>   `trace.ts:142` still says object tracking "is not in this increment".)
 > - **The emulator cannot see a picture.** It models timing and object presence, not pixels,
 >   and the golden was recorded from this same emulator — so a shared error (playfield bit
 >   order, REF mirroring, sprite column placement) is inherited by both sides and compares
@@ -266,11 +270,13 @@ wants more detail than the prompt carries.
 | `packages/parser` | Indentation-sensitive lexer, recursive-descent parser, span-carrying AST, `p1 fmt` with a byte-for-byte round-trip |
 | `packages/runtime` | **Everything measured.** Template catalog, selector, emitter, NTSC frame driver, movement bounds, collision latch table, cycle table, digit font, register equates |
 | `packages/compiler` | Checker, game IR, one RAM allocator, layout IR, line ledger and its hard gate, rule lowering, the vertical-blank cycle budget, `build(game, { static })` |
+| `packages/playtest` | Plays a compiled ROM beside an independent interpreter of its `.p1` and compares every frame. `npm run playtest` |
 | `packages/cli` | `p1 check`, `p1 fmt`, `p1 build` (with and without `--static`) |
 | `tests/goldens/` | 90-frame TIA-write golden of the reference ROM, plus the input script that drives it |
-| `tests/fixtures/timing/` | Seven diagnostic ROMs, each isolating one mechanism |
+| `tests/fixtures/timing/` | Nine diagnostic ROMs, each isolating one mechanism |
 | `tests/fixtures/kernels/` | Six kernel-shape fixtures: three measured before the catalog vocabulary was committed, and `rally`'s three from phase B (shapes (a) and (b), and the n = 3 boundary with separated calls) |
 | `tests/fixtures/tia/` | Thirteen diagnostic ROMs for the object model: double HMOVE, strobe landings, collisions, the landing-sweep instrument, the ball in vertical blank |
+| `examples/rally/rally.p1` | The second game: two joystick paddles, a ball and two scores |
 | `examples/rally/reference/field.asm` | The hand-written field kernel that `rally`'s compiled field band is held to, write for write |
 | `tests/fixtures/rally/`, `tests/fixtures/p1/` | The reference's one-instruction known-positive, and the `rally` surface `.p1` |
 

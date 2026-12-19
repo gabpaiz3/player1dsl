@@ -1,7 +1,8 @@
 # Running Player1DSL ROMs in Stella
 
-Applies to any ROM this project builds. Today that is the hand-written
-`tank-arena` reference kernel; later it will be compiler output.
+Applies to any ROM this project builds. The steps below use the hand-written
+`tank-arena` reference kernel. To build a `.p1` game and open it instead, use
+`sh scripts/stella.sh examples/rally`.
 
 All key mappings and options below were read from Stella 7.0c's own bundled
 documentation at `C:\Users\gabpa\tools\stella\Stella-7.0c\docs\index.html`, not
@@ -19,7 +20,7 @@ Or the two steps separately:
 
 ```bash
 sh examples/tank-arena/reference/build.sh
-"C:/Users/gabpa/tools/stella/Stella-7.0c/Stella.exe" build/tank-arena.bin
+"C:/Users/gabpa/tools/stella/Stella-7.0c/Stella.exe" build/reference/tank-arena.bin
 ```
 
 `run.sh` honours `P1_EMULATOR`, per SPEC.md §7, so no installation path is
@@ -37,10 +38,8 @@ exactly 4096 bytes.
 A white mirrored arena outline, a red tank at roughly x=40, a blue tank at
 roughly x=110.
 
-**Nothing moves.** Joystick reading is increment 5 of the
-[kernel plan](superpowers/plans/2026-08-16-tank-arena-kernel.md) and is not
-built — there is no input code in the ROM yet. That is expected, not a fault in
-your setup or your controller.
+Two score digits sit above the arena. The joysticks move the tanks: the arrow keys
+move red, and Stella's default keys for the second joystick (Y, H, G, J) move blue.
 
 ## The measurement that matters
 
