@@ -30,10 +30,11 @@ wants more detail than the prompt carries.
 > Everything from here is **widening the language**, not proving the architecture. The plan is
 > the `rally` design: phases A to E are done and F is next. See its section below.
 >
-> Beyond `rally`, `docs/superpowers/specs/2026-12-19-five-genres-design.md` **proposes** what makes a
-> genre count as working and which three come next. **The user has not confirmed the genres or
-> their order: ask before starting a third game.** The first half of the
-> playtester it describes is merged (#25); the variant generator is not built. `npm run playtest`
+> Beyond `rally`, `docs/superpowers/specs/2026-12-19-five-genres-design.md` says what makes a genre
+> count as working and which three come next. **The user approved all of it on 2026-12-19:** the
+> five checks, and lane crossing, then fixed shooter, then brick breaker. The first half of the
+> playtester it describes is merged (#25); the variant generator is not built. The fifth check,
+> simulated players, is `npm run simulate -- <game.p1>`. `npm run playtest`
 > plays a `.p1` beside an independent interpreter and stops at the first frame they disagree on. It
 > refuses a few forms the corpus does not use. Read `packages/playtest/README.md` for what it cannot
 > see. **Some kinds of game still build silently wrong: the five-genres design has the table.

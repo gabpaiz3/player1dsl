@@ -145,6 +145,8 @@ Two properties of the hardware latches constrain what `when A hits B` can mean:
 
 The conventional contract is to read latches after the visible region and clear them during vertical blank.
 
+**Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then the picture, then `hits` rules.
+
 ### 4.4 Scenes, bands, and playfields
 
 A scene is a complete rendering/update policy. A scene contains one or more vertical `band`s. Bands express areas whose display behavior is stable, such as a score row, play area, river, or ground.
@@ -596,10 +598,10 @@ deliberately.
 5. **Visual beginner editor:** a browser-based, compiler-backed scene/art/score editor with live feasibility preview. The text DSL remains the canonical source format.
 6. **Advanced kernels:** scrolling/room templates, PAL/PAL60, advanced examples, hardware test guidance.
 
-[The five-genres design](superpowers/specs/2026-12-19-five-genres-design.md) **proposes** a
-different order for the example games, with `frog-crossing` and `space-swarm` before
-`brick-breaker`, and checks for when a genre works. Until the user confirms it, the phases above
-stand.
+[The five-genres design](superpowers/specs/2026-12-19-five-genres-design.md) has a different order
+for the example games, with `frog-crossing` and `space-swarm` before `brick-breaker`, and five
+checks for when a genre works. The user approved both on 2026-12-19, so for the example games that
+order replaces the one above.
 
 ## 13. Confirmed implementation decisions
 

@@ -114,6 +114,35 @@ every frame:
   return { ...built, game: { ...game, collisions: [hits], variables } };
 }
 
+/*
+ * Games for the simulated players to judge. Not rally itself: nobody can return its
+ * first serve, so the left takes the first point of every game, and a few points of
+ * it look lopsided whatever else is done to it. This one's puck starts lower, and can
+ * be met. Nothing else differs.
+ */
+export function rallyToJudge(...edits: readonly (readonly [string, string])[]): string {
+  const text = edited(
+    readFileSync(RALLY, 'utf8'),
+    'block 2x4 at (75, 96)',
+    'block 2x4 at (75, 60)',
+  );
+  return edits.reduce((so, [from, to]) => edited(so, from, to), text);
+}
+
+/** One paddle a single line tall, where the other has sixteen. */
+export const shortPaddle = (paddle: 0 | 1) =>
+  rallyToJudge(
+    ['scene court:', 'sprite stub 8x1:\n  ...XX...\n\nscene court:'],
+    [`actor paddle${paddle} uses paddle`, `actor paddle${paddle} uses stub`],
+  );
+
+/** Paddles that stay where they are, whatever is done with the sticks. */
+export const deafPaddles = () =>
+  rallyToJudge(
+    ['  paddle0 moves vertically with joystick1 speed 1 within field\n', ''],
+    ['  paddle1 moves vertically with joystick2 speed 1 within field\n', ''],
+  );
+
 /** What `compileTwoBands` adds between its bands. Without it, the rule is wrong. */
 export const CLEARS_BETWEEN_BANDS = '    sta CXCLR               ; between bands\n';
 

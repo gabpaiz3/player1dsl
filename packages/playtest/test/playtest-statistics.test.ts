@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type Block,
+  EVEN_WITHIN,
+  estimate,
+  judgeEven,
+  judgeSkill,
+  LEAST_BLOCKS,
+  Random,
+  SKILL_TAKES,
+  t95,
+} from '../src/index.ts';
+
+/** Games of points that come in streaks, with a true share that is known. */
+function streaky(
+  random: Random,
+  { repeat, share, blocks, points }: Record<'repeat' | 'share' | 'blocks' | 'points', number>,
+): Block[] {
+  const chance = (p: number) => random.between(0, 999_999) < p * 1_000_000;
+  // A point is the last one's again with probability `repeat`, and else a fresh draw.
+  // The first is a fresh draw, so every point is the left's with probability `share`.
+  return Array.from({ length: blocks }, () => {
+    let left = chance(share);
+    let won = 0;
+    for (let i = 0; i < points; i += 1) {
+      if (i > 0 && !chance(repeat)) left = chance(share);
+      won += Number(left);
+    }
+    return { won, of: points };
+  });
+}
+
+const RUN = { repeat: 0.4, share: 0.5, blocks: 40, points: 40 };
+const SERIES = 1000;
+
+function many<T>(of: typeof RUN, ask: (blocks: Block[]) => T): T[] {
+  const random = new Random(7);
+  return Array.from({ length: SERIES }, () => ask(streaky(random, of)));
+}
+
+const part = (answers: readonly boolean[]) => answers.filter(Boolean).length / answers.length;
+
+describe('the interval', () => {
+  it.each([0.5, 0.62])('holds a true share of %d about 95 times in 100', (share) => {
+    const held = many({ ...RUN, share }, (blocks) => {
+      const e = estimate(blocks);
+      return e !== null && e.low <= share && share <= e.high;
+    });
+    expect(part(held)).toBeGreaterThan(0.93);
+    expect(part(held)).toBeLessThan(0.97);
+  });
+
+  it('would hold it far less often if each point were counted as a separate toss', () => {
+    // The known-positive: the streaks are there, and this is what ignoring them does.
+    const held = many(RUN, (blocks) => {
+      const tosses = blocks.reduce((sum, { of }) => sum + of, 0);
+      const share = blocks.reduce((sum, { won }) => sum + won, 0) / tosses;
+      return Math.abs(share - 0.5) <= 1.96 * Math.sqrt(0.25 / tosses);
+    });
+    expect(part(held)).toBeLessThan(0.85);
+    const streakiness = many(RUN, (blocks) => estimate(blocks)?.streakiness ?? 0);
+    const mean = streakiness.reduce((a, b) => a + b, 0) / SERIES;
+    expect(mean).toBeGreaterThan(1.3);
+    expect(mean).toBeLessThan(1.7); // sqrt((1 + 0.4) / (1 - 0.4)) is 1.53, for long games
+  });
+
+  it('shows an advantage of the size it says it can in about four runs of five', () => {
+    const sizes = many(RUN, (blocks) => estimate(blocks)?.detectable ?? 0);
+    const detectable = sizes.reduce((a, b) => a + b, 0) / SERIES;
+    expect(detectable).toBeGreaterThan(0.03);
+    const shown = many({ ...RUN, share: 0.5 + detectable }, (blocks) => {
+      const e = estimate(blocks);
+      return e !== null && e.low > 0.5;
+    });
+    expect(part(shown)).toBeGreaterThan(0.75);
+    expect(part(shown)).toBeLessThan(0.86);
+  });
+
+  it('weighs a game cut short by the points it had', () => {
+    const whole = Array.from({ length: 10 }, () => ({ won: 5, of: 10 }));
+    expect(estimate([...whole, { won: 1, of: 1 }])?.share).toBeCloseTo(51 / 101, 10);
+  });
+
+  it('is Student`s t, from a table', () => {
+    expect(t95(9)).toBeCloseTo(2.262, 2);
+    expect(t95(39)).toBeCloseTo(2.023, 3);
+  });
+
+  it('says nothing from too few games, or from games without a point', () => {
+    const fair = { won: 10, of: 20 };
+    expect(estimate(Array.from({ length: LEAST_BLOCKS - 1 }, () => fair))).toBeNull();
+    expect(estimate(Array.from({ length: LEAST_BLOCKS }, () => fair))).not.toBeNull();
+    expect(estimate(Array.from({ length: 50 }, () => ({ won: 0, of: 0 })))).toBeNull();
+  });
+});
+
+describe('the verdict', () => {
+  const between = (low: number, high: number) => ({
+    ...{ share: (low + high) / 2, low, high, detectable: 0, streakiness: 1 },
+    ...{ blocks: 20, points: 400 },
+  });
+
+  it.each([
+    ['pass', 0.46, 0.54],
+    // Surely ahead, and surely by too little to matter.
+    ['pass', 0.51, 0.54],
+    ['not enough data', 0.44, 0.54],
+    ['not enough data', 0.3, 0.7],
+    ['fail', 0.51, 0.6],
+    ['fail', 0.3, 0.4],
+  ] as const)('on an even game is "%s" for an interval from %d to %d', (verdict, low, high) => {
+    expect(judgeEven(between(low, high))).toBe(verdict);
+  });
+
+  it('is never "even" for want of data', () => {
+    expect(judgeEven(null)).toBe('not enough data');
+    // A lopsided game played briefly: a half is often inside the interval.
+    const lopsided = { ...RUN, share: 0.5 + 2 * EVEN_WITHIN, blocks: 10, points: 4 };
+    const verdicts = many(lopsided, (blocks) => judgeEven(estimate(blocks)));
+    expect(part(verdicts.map((v) => v === 'not enough data'))).toBeGreaterThan(0.5);
+    expect(part(verdicts.map((v) => v === 'pass'))).toBeLessThan(0.01);
+  });
+
+  it('on skill needs both sides, and fails on either', () => {
+    const [well, poorly] = [between(SKILL_TAKES + 0.01, 0.9), between(0.4, SKILL_TAKES - 0.01)];
+    const unsure = between(0.5, 0.7);
+    expect(judgeSkill([well, well])).toBe('pass');
+    expect(judgeSkill([well, poorly])).toBe('fail');
+    expect(judgeSkill([poorly, unsure])).toBe('fail');
+    expect(judgeSkill([well, unsure])).toBe('not enough data');
+    expect(judgeSkill([well, null])).toBe('not enough data');
+    expect(judgeSkill([])).toBe('not enough data');
+  });
+});

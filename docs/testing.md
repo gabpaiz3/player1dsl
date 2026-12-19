@@ -121,15 +121,19 @@ interpreter to a ROM.
 |---|---|---|
 | `playtest-tank-soak.test.ts` | 1 | 2,000 frames of tank-arena from one seed, with every bound reached by both tanks, contact begun, held and ended, and a score wrapped |
 | `playtest-rally-soak.test.ts` | 1 | The same for the rally surface: every bound, every edge event and both paddle hits fired and ended, both scores wrapped |
-| `playtest-known-positives.test.ts` | 42 | ROMs it must reject, made by editing the emitted assembly: the eight bugs it was built to catch, then one or more for each other thing it compares. The score wrap, a rule firing again on a held edge, and a reflected sprite are caught on edited copies of the corpus games, since neither can show them, and each copy is checked clean first. Border and band sizes the `.p1` did not give; and a failure reporting its seed, plan, frame, start, input and both values |
+| `playtest-known-positives.test.ts` | 46 | ROMs it must reject, made by editing the emitted assembly: the eight bugs it was built to catch, then one or more for each other thing it compares. The score wrap, a rule firing again on a held edge, and a reflected sprite are caught on edited copies of the corpus games, since neither can show them, and each copy is checked clean first. A hit ignored at the top or bottom edge, and a rule fired by a pair of another band, whose ROM is written by hand so that no compiler has to build it. Border and band sizes the `.p1` did not give; and a failure reporting its seed, plan, frame, start, input and both values |
 | `playtest-known-disagreements.test.ts` | 4 | Unedited games the COMPILER gets wrong today: overlapping score digits, above or below the field, counted as a hit; a `hits` rule across bands; a bottom wall too thick above a HUD. Each fails when the compiler is fixed |
 | `playtest-cli.test.ts` | 8 | `npm run playtest`'s exit code and output: frame counts that would compare nothing refused, and a failure never followed by "frames agree" |
 | `playtest-interpreter.test.ts` | 9 | The interpreter against the written semantics, with no ROM: clamps, axes, edge events on the frame the edge is reached, once per contact, never across two bands, and the wrap |
 | `playtest-geometry.test.ts` | 9 | Its movement bounds against published numbers, and the lines an actor can be drawn on measured on both games: whole at each rest, a row short one step past; and a recorder that saw nothing refusing to compare |
-| `playtest-input.test.ts` | 19 | The joystick bits; a plan the same for the same seed, with holds that cross the field, no opposite directions, and a start on every bound; and its dependence on the number of frames asked for |
+| `playtest-input.test.ts` | 33 | The joystick bits; a plan the same for the same seed, with holds that cross the field, no opposite directions, and a start on every bound; its dependence on the number of frames asked for; which pairs it brings together, another band's included; and, read from the ROM, a hit and an edge event on the same frame for each paddle, edge and side |
 | `playtest-independence.test.ts` | 10 | Its source importing only an allowlist of names, so nothing that decides a bound or a rule for the compiler; nine imports it must refuse |
+| `playtest-simulate.test.ts` | 24 | The simulated players: a short game on the real ROM, the same every time and on workers; seats and random numbers swapped; the ball carried forward, the same for both sides; the aiming error drawn again on a serve; the games they refuse; and the command's exit codes, with "not enough data" never called even |
+| `playtest-simulate-rejects.test.ts` | 5 | Games they must turn down, on the real ROM: one paddle a line tall, on each side in turn, and paddles that ignore the sticks; the same games without the fault not turned down |
+| `playtest-statistics.test.ts` | 15 | The 95% interval against streaky points whose true share is known, beside the naive interval that fails it; the size it says it can detect; and the verdicts |
 
-`npm run playtest -- --frames 200000` runs longer ones locally.
+`npm run playtest -- --frames 200000` runs longer ones locally. `npm run simulate -- <game.p1>` is
+the long statistical run of the simulated players, which CI does not do.
 
 ### CLI — `packages/cli/test/`
 

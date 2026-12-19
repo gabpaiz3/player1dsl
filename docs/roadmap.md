@@ -121,10 +121,10 @@ rather than describe. The second game,
 `rally`, now exists. The user has put coordinate semantics after its phase F, and the reference
 after that.
 
-Everything from here is widening the language. A proposal for the order,
-with what would make a genre count as working, is in
+Everything from here is widening the language. The order, and the five checks that make a genre
+count as working, are in
 [superpowers/specs/2026-12-19-five-genres-design.md](superpowers/specs/2026-12-19-five-genres-design.md).
-The user has not yet confirmed the genres or their order.
+The user approved them on 2026-12-19: lane crossing, then fixed shooter, then brick breaker.
 
 ## Toolchain
 

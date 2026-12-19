@@ -18,6 +18,9 @@ A failure prints the seed and the number of frames the plan was for (the last ru
 on both), the frame, the staged start, the input so far, and what was expected against what was
 there. A run that compared nothing, such as `--frames 0`, is an error and not an agreement.
 
+The same package has the [simulated players](#simulated-players), who ask whether a game is fair
+rather than whether its ROM is right.
+
 ## How it works
 
 | File | Does |
@@ -26,9 +29,10 @@ there. A run that compared nothing, such as `--frames 0`, is an error and not an
 | `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. |
 | `picture.ts` | Lays out the picture a state should give, and compares it with the one drawn. |
 | `observe.ts` | Reads one frame out of the emulator, and documents the observation point. |
-| `input.ts` | Seeded input: directions held for long runs, and runs staged on and beside every bound, in every corner, and for each `hits` rule its own two actors (across two bands, each against its own band-mates). |
+| `input.ts` | Seeded input: directions held for long runs, and runs staged on and beside every bound, in every corner; every pair of actors that can set the collision latch a `hits` rule reads, in whichever band; and each `hits` pair meeting on the very frame an edge rule fires. |
 | `play.ts` | Steps the two together and reports the first frame they disagree. |
 | `cli.ts` | The command above. |
+| `simulate*.ts`, `statistics.ts` | The simulated players, below. |
 
 **A disagreement is a finding.** Settle it from `docs/SPEC.md` and the design docs, then fix
 whichever side is wrong. Never tune the interpreter until the two agree.
@@ -83,11 +87,11 @@ An error in one of these is invisible to it.
 - **Sound, console switches, and fire buttons.**
 - **States a game cannot reach:** nothing is staged outside its bounds, and two opposite
   directions are never held.
-- **Two meetings it never stages on purpose**, so only open play can find them: a `hits` rule
-  while ANOTHER pair that shares its TIA objects touches (4 of 20 seeds passed a wrong ROM), and a
-  hit on the same frame as an edge contact.
-- **The order of rules of one kind.** It assumes the order they are written in. No document says
-  so, and neither corpus game can tell.
+- **Some meetings it does not stage on purpose**, so only open play can find them: a hit on the
+  frame of an edge contact where the actor that reaches the edge moves on one axis only, or where
+  nothing is written about that edge; and two actors that only a rule's own assignments ever move.
+- **The order of rules of one kind**, in the soak. It follows SPEC 4.3, the order they are written
+  in, but neither corpus game would show another order.
 - **Three things the corpus games cannot show**, in the soak. Both add one point at a time, and
   9 + 1 is 0 however the wrap is written; neither holds an edge contact for a second frame; and all
   of their art is its own mirror image. Tests cover each on an edited copy of one of them, for a
@@ -95,6 +99,75 @@ An error in one of these is invisible to it.
 - **Forms the corpus does not use.** It refuses, rather than guesses at, a `repeat` border, an add
   in `every frame`, or a move inside a `when`.
 - **That the game is any good.**
+
+## Simulated players
+
+```bash
+npm run simulate -- examples/rally/rally.p1
+npm run simulate -- --pairs 100 --seed 7 path/to/game.p1
+```
+
+Two players with a reaction delay and an aiming error play the real ROM through its joysticks, and
+the command answers two questions: **do equal players get an even game, and does skill decide the
+result?** It prints points, returns, seconds a point, and how sure each answer is. It exits 0 for
+yes to both, 1 for no to either, 2 if it cannot ask, and 3 if there is not enough data to tell. The
+same seed gives the same output, on any number of cores.
+
+**The skills are guesses. Nobody has measured a person.** A player sees the game some frames late,
+carries the ball forward in a straight line from there, and misjudges by an amount drawn again for
+each approach and each serve. It reads the game's RAM rather than the picture.
+
+**Why the unit is a pair of games and not a point.** Rally serves towards whoever just missed, so
+points come in streaks, and an interval that counts them as separate tosses is too narrow. Whole
+games from power-on, each with its own random numbers, are independent whatever happens inside them.
+They come in pairs, the same two players with the same random numbers in each other's seats, so
+that what is left over belongs to the side. `playtest-statistics.test.ts` holds the interval to
+streaky points whose true share is known: it contains it 93 to 97 times in 100, where separate
+tosses would manage under 85.
+
+| Verdict | When |
+|---|---|
+| EVEN | The whole 95% interval of the left's share is inside 45% to 55% |
+| UNEVEN | The interval leaves out a half, and is not all inside that |
+| SKILL DECIDES | A strong player's share against a beginner is surely 60% or more, from each side |
+| SKILL DOES NOT DECIDE | From one side it is surely less |
+| NOT ENOUGH DATA TO TELL | Anything else. A short run of a lopsided game often has a half inside its interval, so that alone is never called even |
+
+The 5 points, the 60% and the 20 points a game are choices, made before rally was judged.
+
+**What it can detect.** At its default length, 80 games between average players and 160 between
+beginners, it shows a side that gets about 53.6% of rally's points four times in five between average
+players, and 55.4% between beginners, whose points are fewer shots and longer streaks. The command
+prints the figure for the run it has just made, because it depends on how the game scatters. An
+advantage smaller than that will mostly come out as "not enough data". And a perfectly even game
+is called UNEVEN by bad luck about one time in twenty, for each kind of player: before believing a
+narrow one, run another seed or more pairs.
+
+**What it says of rally** (seed 1, 264 games, 2026-12-19): skill decides, and it is **not even**.
+
+| Players, left v right | Left's share of the points | 95% interval |
+|---|---|---|
+| average v average | 54.6% of 1,600 | 52.0% to 57.1% |
+| beginner v beginner | 70.4% of 3,200 | 66.6% to 74.2% |
+| strong v beginner | 95.0% of 240 | 90.1% to 99.9% |
+| beginner v strong | 17.1% of 240 | 6.4% to 27.8% |
+
+The cause is the opening. The left took the first point of all 240 games between equals, because the
+first serve goes right and **cannot be returned**: the right paddle, held up from power-on, is still
+three lines short when the puck passes it. Average players are level from about the fourth point on.
+Beginners are not until far later, because a player who has just missed is served to again at once.
+
+**Which games.** Rally has players, in `simulate-rally.ts`, which is all the command knows about
+it: what to meet, with which stick. Any game with rally's actors can use them. Another game needs a
+file like it. The check means nothing for `tank-arena`, and the command says so: only `p0` is ever
+given a point, so equal players cannot get an even game.
+
+**What it cannot tell.** Whether people would play like this, or enjoy it. Whether the ROM does what
+its source says: play it with the playtester first. Anything about a one-player game. And its
+verdict is about games of the length it plays: an unfair opening weighs more in a shorter one.
+
+CI plays a few points, and games it must turn down: one paddle a single line tall, on each side in
+turn, and paddles that ignore the sticks. Those are `.p1` files that compile, not edited ROMs.
 
 ## Games it knows the compiler gets wrong
 

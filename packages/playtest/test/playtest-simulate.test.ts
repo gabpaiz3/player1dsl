@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type Court,
+  type Fixture,
+  fixtures,
+  IDLE,
+  Interpreter,
+  type PlayAll,
+  Player,
+  type Players,
+  playFixture,
+  playHere,
+  playOnWorkers,
+  RALLY_PLAYERS,
+  Random,
+  type Score,
+  type Seat,
+  SKILLS,
+  shapeOf,
+  simulate,
+  whyNot,
+} from '../src/index.ts';
+import { compileFile, RALLY, rallyToJudge, SOAK_TIMEOUT, TANK } from './support/playtest-corpus.ts';
+
+const { average, beginner, strong } = SKILLS;
+const rally = compileFile(RALLY);
+
+/** Short enough for CI: two games of two points, the same players in each seat. */
+const SMOKE = fixtures(average, beginner, 2, { pairs: 1, points: 2, frames: 5_000 });
+
+describe('a game on the real ROM', { timeout: SOAK_TIMEOUT }, () => {
+  it('is played out, with shots returned, and the same every time, here or on workers', async () => {
+    const job = { text: rallyToJudge(), file: 'judged.p1', players: 'rally' };
+    const scores = await playHere(job, SMOKE);
+    expect(scores.map(({ taken }) => taken.length)).toEqual([2, 2]);
+    expect(scores.flatMap(({ returns }) => returns).reduce((a, b) => a + b)).toBeGreaterThan(0);
+    expect(await playOnWorkers(job, SMOKE)).toEqual(scores);
+  });
+
+  it('stops at its limit of frames, and says how many points there were', () => {
+    const [fixture] = SMOKE;
+    if (!fixture) throw new Error('no fixture');
+    // Before anybody can have missed.
+    const score = playFixture(rally, RALLY_PLAYERS, { ...fixture, frames: 40 });
+    expect(score).toEqual({ taken: [], returns: [0, 0], frames: 40 });
+  });
+});
+
+describe('the fixtures', () => {
+  const planned = fixtures(strong, beginner, 1, { pairs: 3, points: 20, frames: 100 });
+
+  it('seat every pair of players both ways, each keeping its own random numbers', () => {
+    expect(planned).toHaveLength(6);
+    for (let i = 0; i < planned.length; i += 2) {
+      const [one, two] = [planned[i], planned[i + 1]];
+      expect(one?.skills).toEqual([strong, beginner]);
+      expect(two?.skills).toEqual([beginner, strong]);
+      expect(two?.seeds).toEqual([one?.seeds[1], one?.seeds[0]]);
+    }
+    expect(new Set(planned.flatMap(({ seeds }) => seeds)).size).toBe(6);
+  });
+
+  it('are the same for a seed, and others for another', () => {
+    const limits = { pairs: 3, points: 20, frames: 100 };
+    expect(fixtures(strong, beginner, 1, limits)).toEqual(planned);
+    expect(fixtures(strong, beginner, 2, limits)).not.toEqual(planned);
+  });
+});
+
+const interpreter = new Interpreter(rally.game, rally.ledger.rows);
+const court: Court = {
+  rests: (actor) => interpreter.restsFor(actor),
+  height(name) {
+    const actor = rally.game.scene.actors.find((a) => a.name === name);
+    if (!actor) throw new Error(`no actor "${name}"`);
+    return shapeOf(rally.game, actor).rows.length;
+  },
+};
+
+describe('what rally`s players aim for', () => {
+  const aim = (ahead: number, seat: Seat, state: Record<string, number>) =>
+    RALLY_PLAYERS.intercept((name) => state[name] ?? Number.NaN, ahead, seat, court);
+
+  it('is the puck carried on from where it was seen, met with the middle of the paddle', () => {
+    const state = { puck_y: 100, puck_vy: -1, puck_vx: -1 };
+    // Sixteen lines against four: the paddle's top goes six above the puck's.
+    expect(aim(0, 0, state)).toEqual({ coming: true, at: 106 });
+    expect(aim(15, 0, state)).toEqual({ coming: true, at: 91 });
+  });
+
+  it('is the same for both sides when the game is turned round', () => {
+    for (const vy of [1, -1]) {
+      for (const y of [5, 20, 96, 170]) {
+        for (const toward of [1, -1]) {
+          const left = aim(15, 0, { puck_y: y, puck_vy: vy, puck_vx: -toward });
+          expect(aim(15, 1, { puck_y: y, puck_vy: vy, puck_vx: toward })).toEqual(left);
+        }
+      }
+    }
+  });
+
+  it('is the middle of the court while the puck goes away', () => {
+    const away = { puck_y: 170, puck_vy: 1, puck_vx: 1 };
+    expect(aim(15, 0, away)).toEqual({ coming: false, at: 95 });
+  });
+});
+
+describe('a player', () => {
+  /** A game in which everything is always coming, to the same place. */
+  const still: Players = {
+    ...RALLY_PLAYERS,
+    intercept: (seen) => ({ coming: true, at: seen('puck_y') }),
+  };
+  const frame = (y: number, paddle: number, points = 0) =>
+    new Map(Object.entries({ puck_y: y, paddle0_y: paddle, p0_score: 0, p1_score: points }));
+  const player = (skill: Partial<typeof average>, seed = 1) =>
+    new Player(still, 0, { ...average, error: 0, ...skill }, new Random(seed), court);
+
+  it('sees what happened its delay ago, and its own paddle now', () => {
+    const seer = player({ delay: 2 });
+    expect(seer.hold([frame(100, 50)])).toEqual({ ...IDLE, up: true });
+    // The puck was at 100 and is at 20. The paddle was at 130, above both, and is at 60.
+    const past = [frame(100, 130), frame(20, 99), frame(20, 60)];
+    expect(seer.hold(past)).toEqual({ ...IDLE, up: true });
+    expect(seer.hold([...past, frame(100, 60)])).toEqual({ ...IDLE, down: true });
+  });
+
+  it('misjudges by one amount for one approach, and by another after a serve', () => {
+    /** Where a player settles: the one height at which it lets go of the stick. */
+    const settles = (who: Player, points: number) => {
+      const at = Array.from({ length: 120 }, (_, i) => 40 + i).filter(
+        (paddle) => who.hold([frame(100, paddle, points)]) === IDLE,
+      );
+      expect(at).toHaveLength(3);
+      return at[1];
+    };
+    const who = player({ delay: 0, error: 30 });
+    const first = settles(who, 0);
+    expect(settles(who, 0)).toBe(first);
+    // The puck still comes this way, as it does when this side has just missed.
+    expect(new Set([1, 2, 3, 4].map((points) => settles(who, points))).size).toBeGreaterThan(2);
+  });
+});
+
+describe('the games it applies to', () => {
+  it('are rally, and not one in which only one side can score', () => {
+    expect(whyNot(rally.game, RALLY_PLAYERS)).toBeNull();
+    expect(whyNot(compileFile(TANK).game, RALLY_PLAYERS)).toContain('no rule ever adds to "p1"');
+  });
+
+  it('are not one whose actors nobody has written players for', () => {
+    const game = { ...rally.game, variables: [] };
+    expect(whyNot(game, RALLY_PLAYERS)).toContain('nobody has written players for this game');
+  });
+});
+
+describe('the command line', () => {
+  async function run(args: readonly string[], playAll?: PlayAll) {
+    const lines: string[] = [];
+    const code = await simulate(args, (line) => lines.push(line), playAll);
+    return { code, text: lines.join('\n') };
+  }
+
+  /** Games made up rather than played. `who` takes point `i` of a fixture. */
+  const pretend =
+    (who: (fixture: Fixture, i: number) => Seat): PlayAll =>
+    async (_, all) =>
+      all.map(
+        (fixture): Score => ({
+          taken: Array.from({ length: fixture.points }, (_, i) => who(fixture, i)),
+          returns: [1, 1],
+          frames: 6000,
+        }),
+      );
+  const stronger = ({ skills }: Fixture): Seat => (skills[1] === strong ? 1 : 0);
+  const apart = ({ skills }: Fixture) => skills[0] !== skills[1];
+  const fair = pretend((f, i) => (apart(f) ? stronger(f) : ((i % 2) as Seat)));
+
+  it.each([
+    [[]],
+    [[RALLY, TANK]],
+    [['--pairs', '0', RALLY]],
+    [['--pairs', 'many', RALLY]],
+    [['--seed', RALLY]],
+    [['--fast', RALLY]],
+    [['--constructor', RALLY]],
+  ])('refuses %j', async (args) => {
+    const { code, text } = await run(args, fair);
+    expect(code).toBe(2);
+    expect(text).not.toContain('EVEN');
+  });
+
+  it('says why it cannot judge tank-arena', async () => {
+    const { code, text } = await run([TANK], fair);
+    expect(code).toBe(2);
+    expect(text).toContain('only get an even game where both can score');
+  });
+
+  it('exits 0 when both are so, and says that the skills are guesses', async () => {
+    const { code, text } = await run([RALLY], fair);
+    expect(text.match(/ EVEN, to within 45% to 55%/g)).toHaveLength(2);
+    expect(text).toContain('SKILL DECIDES');
+    expect(text).toContain('GUESSES, not measurements of people');
+    expect(code).toBe(0);
+  });
+
+  it.each([
+    ['one side always wins', pretend((f) => (apart(f) ? stronger(f) : 1)), / UNEVEN: the right/],
+    ['skill does nothing', pretend((_, i) => (i % 2) as Seat), /SKILL DOES NOT DECIDE/],
+  ] as const)('exits 1 when %s', async (_, playAll, says) => {
+    const { code, text } = await run([RALLY], playAll);
+    expect(text).toMatch(says);
+    expect(code).toBe(1);
+  });
+
+  it.each([
+    ['too few games', ['--pairs', '4'], fair],
+    [
+      'games without a point',
+      [],
+      (async (_, all) =>
+        all.map(() => ({ taken: [], returns: [0, 0], frames: 36_000 }))) as PlayAll,
+    ],
+  ] as const)('exits 3 and calls nothing even from %s', async (_, args, playAll) => {
+    const { code, text } = await run([...args, RALLY], playAll);
+    expect(text).toContain('NOT ENOUGH DATA TO TELL');
+    expect(text).not.toMatch(/NaN| EVEN/);
+    expect(code).toBe(3);
+  });
+});

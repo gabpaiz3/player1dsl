@@ -1,10 +1,10 @@
 # Five genres — how the language widens, and how we know it worked
 
-**Status: a proposal, partly done.** On 2026-12-19 the user approved rally's phase E (#24), the
-playtester (its first half, #25) and an even court for rally (in #24). All are merged. Everything
-else here is recommended and **not yet
-confirmed by the user**: the four checks, the choice and order of genres 3 to 5, and the build
-process. Statements about what will fit or cost are estimates unless marked measured.
+**Status: approved, partly done.** On 2026-12-19 the user approved rally's phase E (#24), the
+playtester (its first half, #25) and an even court for rally (in #24), all merged. The same day the
+user approved the four checks, simulated players as a fifth, and genres 3 to 5 in this order: lane
+crossing, then fixed shooter, then brick breaker. The build process below is recommended and not yet
+confirmed. Statements about what will fit or cost are estimates unless marked measured.
 
 ## Goal
 
@@ -13,7 +13,7 @@ without changing the compiler.
 
 ## When a genre counts as working
 
-All four hold:
+All five hold:
 
 1. **It plays.** Its example builds, and scripted input can play it to a score or an ending.
 2. **It holds its frame.** 262 lines on every frame of a seeded soak over long held inputs.
@@ -23,13 +23,20 @@ All four hold:
    change. Every other variant tried either passes too, or is refused with a diagnostic. The
    variants come from the generator below or from someone other than the genre's builder.
    Refusals alone never satisfy this check.
+5. **It plays fairly, and skill decides it.** Two simulated players with a reaction delay and an
+   aiming error play the real ROM through its joysticks (`npm run simulate -- <game.p1>`). Equal
+   players get an even game, and a much stronger one wins from either side. It applies only where
+   two players can both score: in `tank-arena` only one can, and a one-player game needs another
+   question. The skill settings are guesses, not measurements of people, and it does not measure
+   fun.
 
 The fourth is the one a single example cannot show. On 2026-09-07, four scenes each one edit
 from `tank-arena.p1` gave a balanced ledger, a passing budget, a 262-line frame and a wrong
 picture, with no diagnostic. (All four are since dealt with: three render correctly and one is
-refused.) Progress is the number of genres passing all four checks, not the number of features
+refused.) Progress is the number of genres passing all five checks, not the number of features
 merged. **By that measure no genre has passed yet.** `tank-arena` and
-`rally` pass check 3 in seeded soaks. Check 4 needs variants, from the generator or from
+`rally` pass check 3 in seeded soaks. `rally` fails check 5 today: skill decides it, but its first
+serve cannot be returned, so the left starts every game a point ahead. Check 4 needs variants, from the generator or from
 someone other than the genre's builder.
 
 ## The playtester
@@ -67,10 +74,10 @@ then a **variant
 generator**, where each generated edit must either match or be refused with a `P1Error`. A plain
 `Error` counts as a failure. At least one exists today: `E703` is thrown as one.
 
-**Before the generator relies on it, two input gaps must close.** A `hits` rule is staged only for
-its own two actors (or, across two bands, each against its own band-mates). So another pair that
-sets the same latch is met only by chance: 4 of 20 seeds passed a wrong ROM in review. And a hit on the same frame as an edge contact is never staged. The
-order of rules of one kind also needs a line in the SPEC; the interpreter assumes source order.
+**The two input gaps the generator was waiting on are closed.** Every pair of actors that sets the
+latch a `hits` rule reads is now staged, in whichever band it is, and so is a hit on the frame of an
+edge contact. Rules of one kind run in the order they are written (SPEC 4.3), as the interpreter
+assumed.
 
 **Stella remains the check on the emulator itself**, for every new kernel shape. The playtester
 cannot see anything our emulator models wrongly, such as the positioning displacement measured
@@ -166,7 +173,7 @@ SPEC §4 already shows syntax for several of these. That syntax is a sketch, not
    If it does not fit, change the design before writing compiler code.
 4. Extend the compiler, with the interpreter extended separately from the spec and not from the
    lowering.
-5. Pass the four checks above, then a Stella review.
+5. Pass the five checks above, then a Stella review.
 
 Before step 3, rally's golden and SPEC updates (phases F and G) finish. The user has decided that
 coordinate semantics come after F and before the language reference. Doing them before a third
@@ -174,12 +181,11 @@ game depends on `y` being a loop counter is a recommendation.
 
 ## Open questions for the user
 
-1. **Are these the five genres, in this order, and are the four checks the right bar?**
+1. ~~**Are these the five genres, in this order, and are the four checks the right bar?**~~ Yes to
+   both, 2026-12-19.
 2. ~~**The right edge of rally's court.**~~ Decided 2026-12-19, after seeing it in Stella: the
    paddles and the serve moved so that the ball has the same room behind each paddle. The x cap
    stays.
 3. **8 KiB F8.** Nothing needs it yet. A game with several scenes and sound may.
-4. **Should simulated players be a fifth check?** Two scripted players with a reaction delay and an
-   aiming error played `rally` in an experiment on 2026-12-19 (see that day's log). The idea: equal
-   players get an even game, and skill decides the result. The playtester says whether the ROM is
-   right; this would say something about whether the game plays well. Recommended, not confirmed.
+4. ~~**Should simulated players be a fifth check?**~~ Yes, 2026-12-19. The playtester says whether
+   the ROM is right; this says something about whether the game plays well.
