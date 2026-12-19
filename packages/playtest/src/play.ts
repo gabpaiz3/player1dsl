@@ -137,10 +137,12 @@ class Pair {
   disagreements(seen: Observed): Disagreement[] {
     const found: Disagreement[] = [];
     const wanted = `${FRAME_LINES} lines (3/37/192/30)`;
-    const length = showLength(seen.result);
+    const { result } = seen;
+    const length = typeof result === 'string' ? result : showLength(result);
     if (length !== wanted) {
       found.push({ kind: 'frame', what: 'length', expected: wanted, actual: length });
     }
+    if (typeof result === 'string') return found; // no frame, so nothing else to compare
     // After every rule of the frame: see the observation point in `Recorder`.
     for (const { name, at, signed } of this.slots) {
       const byte = this.recorder.machine.riot.ram[at] ?? 0;

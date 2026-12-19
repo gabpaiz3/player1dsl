@@ -38,7 +38,8 @@ const COLUBK = 0x09;
 export const COLOUR_BITS = 0xfe;
 
 export interface Observed {
-  readonly result: FrameResult;
+  /** The frame's line counts, or why the emulator could not finish it. */
+  readonly result: FrameResult | string;
   /** `Present` mask per pixel, line by line; 0 where the beam was blanked. */
   readonly presence: Uint8Array;
   /** Per line, per entry of `COLOURS`: the register held on those objects' pixels. */
@@ -60,6 +61,8 @@ export class Recorder {
   private readonly background = new Int16Array(FRAME_LINES);
   private firstLine = 0;
   private seen = 0;
+  /** Why the ROM stopped producing frames. Nothing after that means anything. */
+  private stopped: string | null = null;
 
   constructor(readonly machine: Machine) {
     const { tia } = machine;
@@ -85,6 +88,21 @@ export class Recorder {
   }
 
   /**
+   * A ROM that hangs, or does what the emulator refuses to model, is a frame
+   * that went wrong, not a crash of the playtester: the report has to carry the
+   * seed and the input like any other.
+   */
+  private run(swcha: number): FrameResult | string {
+    if (this.stopped !== null) return this.stopped;
+    try {
+      return this.machine.runFrame({ swcha });
+    } catch (error) {
+      this.stopped = error instanceof Error ? error.message : String(error);
+      return this.stopped;
+    }
+  }
+
+  /**
    * Run one frame. The arrays returned are REUSED by the next call.
    *
    * THE OBSERVATION POINT. `runFrame` returns on the instruction that raises
@@ -101,8 +119,8 @@ export class Recorder {
     this.background.fill(NO_COLOUR);
     this.seen = 0;
     this.firstLine = this.machine.tia.scanline;
-    const result = this.machine.runFrame({ swcha });
-    if (this.seen === 0) {
+    const result = this.run(swcha);
+    if (this.seen === 0 && typeof result !== 'string') {
       throw new Error('the emulator drew no visible pixel through objects.presenceAt');
     }
     return {
@@ -123,7 +141,8 @@ export function overlaps(
   last: number,
 ): boolean {
   const both = a | b;
-  for (let i = first * SCREEN_WIDTH; i < (last + 1) * SCREEN_WIDTH; i += 1) {
+  const end = (last + 1) * SCREEN_WIDTH;
+  for (let i = first * SCREEN_WIDTH; i < end; i += 1) {
     if (((presence[i] ?? 0) & both) === both) return true;
   }
   return false;

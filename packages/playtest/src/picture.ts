@@ -144,8 +144,9 @@ export class Picture {
 
     for (let line = 0; line < FRAME_LINES; line += 1) {
       const start = line * SCREEN_WIDTH;
+      const end = start + SCREEN_WIDTH;
       let wrong = 0;
-      for (let i = start; i < start + SCREEN_WIDTH; i += 1) {
+      for (let i = start; i < end; i += 1) {
         wrong |= (sheet.presence[i] ?? 0) ^ (seen.presence[i] ?? 0);
       }
       for (const [object, name] of OBJECT_NAMES) {

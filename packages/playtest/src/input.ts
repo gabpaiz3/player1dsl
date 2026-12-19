@@ -111,6 +111,12 @@ const SIDES = [
 
 type Side = (typeof SIDES)[number];
 
+/**
+ * The first score's value in staged runs, in turn. Each later score is one less,
+ * modulo ten, so 9 puts the first score one point from its wrap and 0 the second.
+ */
+const FIRST_SCORES = [9, 0, 8, 9] as const;
+
 const EDGE_FRAMES = 20;
 const CONTACT_FRAMES = 48;
 const OPEN_FRAMES = 360;
@@ -192,8 +198,8 @@ export function plan(game: Interpreter, seed: number, frames: number): Run[] {
       const vertical = side.edge === 'top' || side.edge === 'bottom';
       if (move.axes === (vertical ? 'horizontal' : 'vertical')) continue;
       const inward = Math.sign(rests[side.across] - rests[side.edge]);
-      for (const steps of [0, 1, 2]) {
-        const start = anywhere(9 - steps);
+      for (const steps of [0, 1, 2] as const) {
+        const start = anywhere(FIRST_SCORES[steps]);
         start.set(coordinate(move.actor, side.edge), rests[side.edge] + steps * inward);
         const input = drive(move.actor, side, start, [5, 3, 6], EDGE_FRAMES, anyhow);
         const name = `${move.actor} ${steps} from the ${side.edge} bound, going ${side.out}`;
@@ -203,8 +209,8 @@ export function plan(game: Interpreter, seed: number, frames: number): Run[] {
   }
 
   for (const rule of collisions) {
-    for (const side of SIDES) {
-      const start = anywhere(random.between(6, 9));
+    for (const [i, side] of SIDES.entries()) {
+      const start = anywhere(FIRST_SCORES[i] ?? 9);
       placeBeside(game, rule.a, rule.b, side, start);
       const input = drive(rule.a, side, start, [14, 16, 14], CONTACT_FRAMES, still);
       runs.push({ name: `${rule.a} going ${side.out} into ${rule.b}`, seed, start, input });
