@@ -241,6 +241,53 @@ describe('a return from paddle 0', () => {
 });
 
 /**
+ * The puck comes back to a paddle that has already hit it once.
+ *
+ * Every contact above is a paddle's FIRST, and a rule that could fire only once
+ * ever would pass them all. The flag has to clear when contact ends, and the
+ * latch has to clear every frame for contact to be seen to end. Without either,
+ * the second visit to paddle 1 goes straight through it.
+ */
+describe('a long rally', () => {
+  it('turns the puck on paddle 1, on paddle 0, and on paddle 1 again', () => {
+    const frames = play([
+      ...RALLY.slice(0, 1),
+      { frames: 31, p1: ['up'], note: 'the first return from paddle 1, as above' },
+      { frames: 29, p0: ['down'], p1: ['up'], note: 'paddle 0 leaves for the bottom' },
+      { frames: 31, p0: ['down'], note: 'paddle 1 stops where the puck will come back to it' },
+      { frames: 214, note: 'both wait: paddle 0 returns it, and it meets paddle 1 again' },
+    ]);
+    const x = frames.map((f) => f.puck.pixel);
+
+    /** The first frame of each contact with a paddle. */
+    const contacts = (['paddle0', 'paddle1'] as const)
+      .flatMap((paddle) =>
+        frames.flatMap((f, i) => {
+          const before = frames[i - 1];
+          const starts =
+            overlaps(f.puck, f[paddle]) && !(before && overlaps(before.puck, before[paddle]));
+          return starts ? [{ frame: i, paddle }] : [];
+        }),
+      )
+      .sort((a, b) => a.frame - b.frame);
+    expect(contacts.map((c) => c.paddle)).toEqual(['paddle1', 'paddle0', 'paddle1']);
+
+    // Once served, it turns round on those frames and on no others.
+    const serve = steps(x).findIndex((d) => Math.abs(d) > 1) + 1;
+    const turns = steps(x).flatMap((d, i, all) =>
+      i > serve && d !== all[i - 1] ? [{ frame: i, to: d }] : [],
+    );
+    expect(turns).toEqual([
+      { frame: contacts[0]?.frame, to: -1 },
+      { frame: contacts[1]?.frame, to: 1 },
+      { frame: contacts[2]?.frame, to: -1 },
+    ]);
+    expect(frames.length - (contacts[2]?.frame ?? 0)).toBeGreaterThan(20);
+    expect(frames.at(-1)?.score).toEqual([1, 0]); // the serve's miss, and nothing since
+  });
+});
+
+/**
  * Both paddles to both bounds, in opposite directions, so neither can pass on
  * the other's behaviour. Each also holds a sideways direction throughout: the
  * rules say `vertically`, so the pixel must never change.

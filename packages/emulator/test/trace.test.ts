@@ -53,6 +53,22 @@ describe('TIA write tracing', () => {
   });
 
   /**
+   * The boundary itself: a write AT the pixel the beam first reads is late, one
+   * pixel earlier is in time. For a fixed deadline and for an object's, and here
+   * as well as in golden.test.ts because this function makes its own comparison.
+   */
+  it('calls a write on the read pixel late, and one a pixel earlier in time', () => {
+    const write = { line: 60, value: 0x02, clock: 0 };
+    const pf1 = (pixel: number) => ({ ...write, register: 0x0e, pixel });
+    const enabl = (pixel: number) => ({ ...write, register: 0x1f, pixel, readPixel: 26 });
+    const late = findLateWrites([pf1(15), pf1(16), enabl(25), enabl(26)]);
+    expect(late.map((w) => [registerName(w.register), w.pixel, w.deadlinePixel])).toEqual([
+      ['PF1', 16, 16],
+      ['ENABL', 26, 26],
+    ]);
+  });
+
+  /**
    * And only then is the clean case meaningful. Every band-transition defect in
    * the reference kernel -- the bottom-right sliver, the missing score row, the
    * left-edge notch -- was exactly this, and each took a round of screenshots
