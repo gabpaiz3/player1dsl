@@ -63,6 +63,7 @@ it.each([
     // a1 and b1 are both P1, so a0 touching a1 sets the latch b1 is read from.
     bug: 'a rule about two actors of different bands fires for two of the same band',
     text: twoFields,
+    run: 'a0 going left into a1', // staged, and not left to open play
     wants: [
       { kind: 'state', what: 'a0_b1_hit', expected: '0', actual: '1' },
       { kind: 'state', what: 'a0_x', actual: '20' },
@@ -82,8 +83,9 @@ it.each([
     })),
     only: ['picture'],
   },
-])('known: $bug', ({ text, wants, only }) => {
+])('known: $bug', ({ text, run, wants, only }) => {
   const { failure } = soak(compile(text, 'known.p1'), SOAK_SEED, SOAK_FRAMES);
+  if (run) expect(failure?.run.name).toBe(run);
   const found = failure?.disagreements ?? [];
   for (const want of wants) expect(found).toContainEqual(expect.objectContaining(want));
   expect([...new Set(found.map(({ kind }) => kind))].sort()).toEqual([...only].sort());
