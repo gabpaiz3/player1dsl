@@ -210,7 +210,9 @@ These are my calls, open to correction.
   the one exception to `E510`'s limit of 149. `speed` is 1, 2 or 3. Traffic wraps: a car leaving one
   edge appears at the other, and can be seen on both sides.
 - **`copies 2 or 3, close, medium or wide`** are the hardware's copies: 16, 32 or 64 pixels apart.
-  Three wide copies do not exist and are refused. Copies share their art, colour and speed.
+  Three wide copies do not exist and are refused. X places the first
+  copy, and the others follow to its right, wrapping at 160. Copies share their art, colour and
+  speed.
 - **`traffic`** means every car in the block. It is a reserved name, so no actor may use it. A rule
   about one lane's cars is left for later.
 - **`traffic moves within road`** moves every car by its own speed.
@@ -246,7 +248,7 @@ band, the crosser is placed in vertical blank and the lanes get those lines.
 - art that is not shorter than its lane, or a crosser taller than any lane allows;
 - more lanes than fit, with the line count in the message;
 - a speed above 3, a playfield in a lane, or a block as crosser or traffic;
-- the older forms on a crosser: `moves`, `touches`, and assignment to `frog.x`.
+- the older forms on a crosser: `moves`, `touches`, `velocity`, and any change to `frog.x`.
 
 ## The picture
 
@@ -257,7 +259,7 @@ This section is what the reference kernel, the compiler and the playtester must 
   drawing the last row it was given through the boundary, so without this the art would smear
   there, and the latch would report hits that did not happen (*review*: 102 wrong frames in 600).
 - **A lane with traffic is preceded by two boundary lines.** The first has the previous lane's colour,
-  the second is black.
+  the second is black. These two lines are not part of either lane's height.
 - **A lane without traffic has no boundary** and no divider above it. So the start follows the last
   traffic lane directly.
 - **After the HUD come three lines**, in this order: two in the scene's background, then one black.
@@ -290,15 +292,15 @@ This section is what the reference kernel, the compiler and the playtester must 
 
 ## The work, in phases
 
-Each phase is one branch with an independent review.
+Each phase is one branch with an independent review, and updates `SPEC.md` for what it adds.
 
 | # | Phase | Notes |
 |---|---|---|
-| A | Parser, `p1 fmt`, checker and game IR for the new forms, with every refusal above | Fixes the names of the shared state (each car's x, the crosser's x and lane, the held and contact flags), which C, D and F all use. Until C and D land, `p1 build` refuses a `lanes` block |
-| B | Fixtures with written predictions: positioning at x 0 to 159, and a hand-written lane kernel as the reference, checked in Stella | Beside A. The spike says what to expect, and is not the evidence. Use art that is not the same upside down, two lane heights, a drawn HUD, and a lane without traffic |
+| A | Parser, `p1 fmt`, checker and game IR for the new forms, with every refusal above | Fixes the names of the shared state (each car's x, the crosser's x and lane, the held and contact flags), which C, D and F all use. Until C lands, `p1 check` and `p1 build` refuse a `lanes` block with a diagnostic. After C, `p1 check` and `p1 build --static` accept it. A full build refuses until D |
+| B | Fixtures with written predictions: positioning at x 0 to 159, and a hand-written lane kernel as the reference, checked in Stella | Beside A. The spike says what to expect, and is not the evidence. Use art that is not the same upside down, two lane heights, a drawn HUD, and a lane without traffic. The spike centres an odd height the other way round: follow [The picture](#the-picture) |
 | C | Catalog entries, the line ledger, and the emitted lane kernel, held to B's reference | After A and B |
 | D | Rules: wrapping traffic, hops, `reaches`, `returns` | The lowering and its cycle tests can run beside C. Its behaviour tests need C |
-| E | `examples/frog-crossing`, behaviour tests from the trace, SPEC updates, and a Stella review with the user | After C and D |
+| E | `examples/frog-crossing`, behaviour tests from the trace, and a Stella review with the user | After C and D |
 | F | The playtester's interpreter, its input plans and the variants | Written from this document and not from the compiler, by someone other than C's and D's builder. Today's plans hold a direction for long runs, which is one hop each |
 | G | The golden, and a simulated player for the fifth check | After E and F |
 
@@ -306,7 +308,7 @@ Each phase is one branch with an independent review.
 
 ## When it counts as working
 
-The five checks apply, with one change. The fifth is "equal players get an even game, and skill
+The five checks apply, with one change to the fifth. The fifth is "equal players get an even game, and skill
 decides the result", and this game has one player. Proposed for a one-player game: **a better
 simulated player completes a larger share of its attempts, and one who never moves scores nothing.**
 An attempt ends in a crossing or a squash. They are counted from the rules firing and not from the
