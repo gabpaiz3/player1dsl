@@ -1,8 +1,4 @@
 import { simulate } from './simulate-cli.ts';
-import { playOnWorkers } from './simulate-worker.ts';
+import { playOnCores } from './simulate-cores.ts';
 
-process.exitCode = await simulate(
-  process.argv.slice(2),
-  (line) => console.log(line),
-  playOnWorkers,
-);
+process.exitCode = await simulate(process.argv.slice(2), (line) => console.log(line), playOnCores);

@@ -7,6 +7,6 @@ export * from './picture.ts';
 export * from './play.ts';
 export * from './simulate.ts';
 export * from './simulate-cli.ts';
+export * from './simulate-cores.ts';
 export * from './simulate-rally.ts';
-export * from './simulate-worker.ts';
 export * from './statistics.ts';

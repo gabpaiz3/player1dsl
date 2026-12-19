@@ -10,7 +10,7 @@ import {
   type Players,
   playFixture,
   playHere,
-  playOnWorkers,
+  playOnCores,
   RALLY_PLAYERS,
   Random,
   type Score,
@@ -29,12 +29,12 @@ const rally = compileFile(RALLY);
 const SMOKE = fixtures(average, beginner, 2, { pairs: 1, points: 2, frames: 5_000 });
 
 describe('a game on the real ROM', { timeout: SOAK_TIMEOUT }, () => {
-  it('is played out, with shots returned, and the same every time, here or on workers', async () => {
+  it('is played out, with shots returned, and the same every time, here or in other processes', async () => {
     const job = { text: rallyToJudge(), file: 'judged.p1', players: 'rally' };
     const scores = await playHere(job, SMOKE);
     expect(scores.map(({ taken }) => taken.length)).toEqual([2, 2]);
     expect(scores.flatMap(({ returns }) => returns).reduce((a, b) => a + b)).toBeGreaterThan(0);
-    expect(await playOnWorkers(job, SMOKE)).toEqual(scores);
+    expect(await playOnCores(job, SMOKE)).toEqual(scores);
   });
 
   it('stops at its limit of frames, and says how many points there were', () => {

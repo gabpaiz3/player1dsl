@@ -17,7 +17,7 @@ import {
   whyNot,
   wonBy,
 } from './simulate.ts';
-import { PLAYERS, type PlayAll, playHere } from './simulate-worker.ts';
+import { PLAYERS, type PlayAll, playHere } from './simulate-cores.ts';
 import { type Estimate, LEAST_BLOCKS } from './statistics.ts';
 
 /**
@@ -209,7 +209,9 @@ function evenSentence(verdict: Verdict, left: Estimate | null, seats: readonly s
     const [least, most] = left.share > 0.5 ? [left.low, left.high] : [1 - left.high, 1 - left.low];
     return `UNEVEN: the ${ahead} gets ${percent(least)} to ${percent(most)} of the points.`;
   }
-  const why = left ? `the interval holds a half, and reaches outside ${MARGIN}` : 'too few points';
+  const why = left
+    ? `the interval holds a half, and reaches outside ${MARGIN}`
+    : 'too few games, or points';
   return `NOT ENOUGH DATA TO TELL: ${why}.`;
 }
 
