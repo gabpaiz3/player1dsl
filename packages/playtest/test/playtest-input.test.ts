@@ -1,11 +1,28 @@
+import type { GameIr } from '@player1dsl/compiler';
+import { Present } from '@player1dsl/emulator';
 import { describe, expect, it } from 'vitest';
-import { IDLE, Interpreter, plan, Random, type Stick, swcha } from '../src/index.ts';
-import { compileFile, RALLY, SOAK_FRAMES, TANK } from './support/playtest-corpus.ts';
+import {
+  IDLE,
+  Interpreter,
+  meetings,
+  plan,
+  play,
+  Random,
+  type Stick,
+  swcha,
+} from '../src/index.ts';
+import {
+  compileFile,
+  compileTwoBands,
+  RALLY,
+  SOAK_FRAMES,
+  TANK,
+} from './support/playtest-corpus.ts';
 
 function planned(file: string, seed: number) {
-  const { game, ledger } = compileFile(file);
-  const interpreter = new Interpreter(game, ledger.rows);
-  return { interpreter, runs: plan(interpreter, seed, SOAK_FRAMES) };
+  const subject = compileFile(file);
+  const interpreter = new Interpreter(subject.game, subject.ledger.rows);
+  return { subject, interpreter, runs: plan(subject, seed, SOAK_FRAMES) };
 }
 
 describe('the joystick port', () => {
@@ -27,7 +44,7 @@ describe('the joystick port', () => {
 });
 
 describe.each([TANK, RALLY])('the plan for %s', (file) => {
-  const { interpreter, runs } = planned(file, 1);
+  const { subject, interpreter, runs } = planned(file, 1);
   const inputs = runs.flatMap((run) => run.input);
 
   it('is the number of frames asked for, and the same for the same seed', () => {
@@ -39,7 +56,7 @@ describe.each([TANK, RALLY])('the plan for %s', (file) => {
   it('depends on the number of frames asked for, which every run carries', () => {
     // A failure report gives both, because the seed alone plans a different last run.
     expect(new Set(runs.map(({ budget }) => budget))).toEqual(new Set([SOAK_FRAMES]));
-    const shorter = plan(interpreter, 1, SOAK_FRAMES - 50);
+    const shorter = plan(subject, 1, SOAK_FRAMES - 50);
     expect(shorter.at(-1)?.input).not.toEqual(runs.at(-1)?.input);
   });
 
@@ -97,6 +114,77 @@ describe.each([TANK, RALLY])('the plan for %s', (file) => {
     expect(wanted.length).toBeGreaterThan(0);
     expect([...reached]).toEqual(expect.arrayContaining(wanted));
   });
+});
+
+describe('the pairs it brings together', () => {
+  const { game, bindings } = compileTwoBands();
+  const named = (a: string, b: string) => {
+    const [rule] = game.collisions;
+    if (!rule) throw new Error('the two-band game has no hits rule');
+    return { ...rule, a, b };
+  };
+  const moving = (...actors: string[]): GameIr['everyFrame'] => {
+    const move = game.everyFrame.actions.find((a) => a.kind === 'move');
+    if (move?.kind !== 'move') throw new Error('the two-band game has no move');
+    return { actions: actors.map((actor) => ({ ...move, actor })) };
+  };
+
+  it.each([
+    ['a static pair, and the movers of another band', ['b0', 'b1'], ['a0', 'a1'], [['a0', 'a1']]],
+    ['two bands', ['a0', 'b1'], ['a0', 'a1'], [['a0', 'a1']]],
+    [
+      'its own pair first, then the other, whoever moves going first',
+      ['a0', 'a1'],
+      ['a0', 'b1'],
+      [
+        ['a0', 'a1'],
+        ['b1', 'b0'],
+      ],
+    ],
+    ['nobody who can move', ['b0', 'b1'], [], []],
+  ] as const)('%s', (_, [a, b], movers, pairs) => {
+    const asked = { ...game, collisions: [named(a, b)], everyFrame: moving(...movers) };
+    expect(meetings(asked, bindings)).toEqual(pairs);
+  });
+
+  it('leaves out a pair that the latch does not join', () => {
+    // a1 drawn by the ball: a0 and a1 now set another latch than b0 and b1.
+    const elsewhere = new Map(bindings).set('a1', Present.BL);
+    expect(meetings({ ...game, collisions: [named('b0', 'b1')] }, elsewhere)).toEqual([]);
+  });
+});
+
+describe('a hit on the frame of an edge contact', () => {
+  const { subject, runs } = planned(RALLY, 1);
+  const staged = runs.filter(({ name }) => name.endsWith(' edge'));
+
+  it('is staged for each paddle, at each edge, from each side', () => {
+    expect(staged.map(({ name }) => name).sort()).toEqual(
+      [0, 1]
+        .flatMap((paddle) =>
+          ['bottom', 'top'].flatMap((edge) =>
+            ['left', 'right'].map(
+              (way) => `puck going ${way} into paddle${paddle} at the ${edge} edge`,
+            ),
+          ),
+        )
+        .sort(),
+    );
+  });
+
+  it.each(staged.map((run) => [run.name, run] as const))(
+    '%s: both on its first frame',
+    (_, run) => {
+      // One frame of it, on the ROM: the overlap is the emulator's, not the planner's guess.
+      const { failure, events } = play(subject, { ...run, input: run.input.slice(0, 1) });
+      expect(failure).toBeNull();
+      const paddle = /paddle\d/.exec(run.name)?.[0];
+      expect([...events.keys()].sort()).toEqual([
+        `fired: puck hits ${paddle}`,
+        'fired: puck touches top or bottom',
+      ]);
+    },
+  );
 });
 
 it('draws the same numbers from a seed on every machine', () => {

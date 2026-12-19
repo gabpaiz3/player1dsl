@@ -192,7 +192,7 @@ export function soak(subject: Subject, seed: number, frames: number): SoakResult
   const events = new Map<string, number>();
   let played = 0;
   let runs = 0;
-  for (const run of plan(new Interpreter(subject.game, subject.ledger.rows), seed, frames)) {
+  for (const run of plan(subject, seed, frames)) {
     const result = play(subject, run);
     played += result.frames;
     runs += 1;
