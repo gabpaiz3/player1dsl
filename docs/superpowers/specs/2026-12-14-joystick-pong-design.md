@@ -543,7 +543,8 @@ comparison against extracted data first asserts that the extraction found someth
    - a miss scores for the other side and resets x;
    - a paddle clamps at both bounds;
    - a *moves at all* test beside every *stops* test.
-8. **Comparator deadlines for `GRP` and `ENABL`.** By default `golden.ts` enforces deadlines
+8. **Comparator deadlines for `GRP` and `ENABL`.** *(Done in #24. The text below describes the
+   comparator before it; `includePlayers` no longer exists.)* By default `golden.ts` enforces deadlines
    only for PF0–PF2 (`FIRST_READ_PIXEL` in `trace.ts`). Its opt-in `includePlayers` option adds
    GRP0 and GRP1 against a conservative pixel-0 bound
    (`CONSERVATIVE_PLAYER_READ_PIXEL`). That bound is not position-aware, and `ENABL` has no

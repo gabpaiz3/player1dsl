@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-649 tests across 49 files, regenerated from the suite on 2026-12-17. It had said 116 across
+782 tests across 59 files, regenerated from the suite on 2026-12-19. It had said 116 across
 14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.

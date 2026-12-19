@@ -43,9 +43,9 @@ scene court:
     score p1 at (92, 2) digits 1 start 0 color hud
 
   # No playfield, so no walls: the field is open and takes every line the HUD leaves.
-  # The paddles look off-centre here and are not on screen. An x stops at 149, so the
-  # right edge of the court is further in than the left, and these leave the puck the
-  # same room behind each paddle.
+  # The paddles look off-centre, and on the full screen they are. They are centred on
+  # the court the puck can reach: an x stops at 149, so its right edge is further in
+  # than its left, and these leave the puck the same room behind each paddle.
   band field:
     actor paddle0 uses paddle at (8, 90) color red controls joystick1
     actor paddle1 uses paddle at (133, 90) color blue controls joystick2

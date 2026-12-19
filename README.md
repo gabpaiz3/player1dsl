@@ -1,29 +1,32 @@
 # Player1DSL
 
-Player1DSL is a readable, text-first language and compiler for building original Atari 2600-style games. It will compile `.p1` source into NTSC ROMs playable in Stella and compatible emulators, while explaining the real hardware constraints behind each visual design.
+Player1DSL is a readable, text-first language and compiler for building original Atari 2600-style games. It compiles `.p1` source into NTSC ROMs playable in Stella and compatible emulators, while explaining the real hardware constraints behind each visual design.
 
-The first milestone is `tank-arena`: a 4 KiB NTSC game with two tanks, projectiles, a mirrored playfield, and an efficient BCD score display.
+Two games build today, both 4 KiB NTSC with one-digit scores: `tank-arena`, two joystick tanks in a walled arena, and [`rally`](examples/rally/README.md), two paddles and a puck.
 
 ## Why Player1DSL?
 
 The Atari 2600 has two player graphics objects, two missiles, one ball, and a playfield—not a modern sprite engine or framebuffer. Player1DSL lets authors express logical actors and scenes, then chooses a valid TIA rendering strategy or reports why a design exceeds timing, object, RAM, or ROM limits.
 
-That includes strategies such as player copies, multiplexing, specialized kernels, playfield conversion, and opt-in flicker. Build reports will show scanline resource use and actionable recommendations.
+That includes strategies such as player copies, multiplexing, specialized kernels, playfield conversion, and opt-in flicker. Not all of these are built yet: see Status.
 
 ## Status
 
-The project is in specification and scaffolding stage. See [the draft specification](docs/SPEC.md) for the language model, compiler architecture, examples, recovery workflow, and delivery phases.
+The compiler works for a small subset of the language: one scene of stacked bands, two sprite actors in a band, plus a solid ball if the band has no walls, joystick movement at speed 1, collisions, edge events, and one-digit scores. Projectiles, buttons, sound, timers and multiple scenes are refused with a diagnostic. See [the draft specification](docs/SPEC.md) for the language this is growing into, and [the roadmap](docs/roadmap.md) for what is done.
 
-## Planned workflow
+Some layouts the examples do not use still build and come out wrong. The known ones are [listed here](docs/superpowers/specs/2026-12-19-five-genres-design.md#where-the-compiler-stops-today).
 
-```text
-p1 new tank-arena --template tank-arena
-p1 check --report
-p1 build
-p1 run
+## Build a game
+
+Needs Node.js 20 or later.
+
+```bash
+npm install
+npx tsx packages/cli/src/main.ts check examples/rally    # RAM, scanlines, which object draws what
+npx tsx packages/cli/src/main.ts build examples/rally    # writes build/rally.bin
 ```
 
-The `p1` CLI is not implemented yet.
+Open the `.bin` in [Stella](docs/running-in-stella.md) or another emulator. `p1 new` and `p1 run` are planned.
 
 ## Scope of the first release
 
@@ -39,7 +42,7 @@ A browser-based beginner editor follows once the textual compiler and examples a
 
 ## Development
 
-No build tooling has been installed yet. Before changing architecture or adding dependencies, review [docs/SPEC.md](docs/SPEC.md) and [AGENTS.md](AGENTS.md).
+`npm run check` lints, typechecks and runs every test. `npm run playtest` plays the example games against an independent reading of their source. Before changing architecture or adding dependencies, review [docs/SPEC.md](docs/SPEC.md) and [AGENTS.md](AGENTS.md).
 
 After cloning, enable the repository's git hooks:
 

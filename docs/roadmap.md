@@ -117,7 +117,9 @@ that a grammar written from one example documents that example — a reference c
 titled "the phase-1 subset" and be short. It is that an actor's `y` is currently the field
 loop's *counter* (larger is higher, origin two lines below the bottom wall) and `x` renders at
 `x + 3`. A reference written today would have to document those, and they are things to fix
-rather than describe. Coordinate semantics first, then a second game, then the reference.
+rather than describe. The second game,
+`rally`, now exists. The user has put coordinate semantics after its phase F, and the reference
+after that.
 
 Everything from here is widening the language. A proposal for the order,
 with what would make a genre count as working, is in

@@ -28,11 +28,16 @@ wants more detail than the prompt carries.
 > one will not announce itself either, and the example still cannot tell you about it.
 >
 > Everything from here is **widening the language**, not proving the architecture. The plan is
-> the `rally` design: phases A to D are done and E is next. See its section below.
+> the `rally` design: phases A to E are done and F is next. See its section below.
 >
 > Beyond `rally`, `docs/superpowers/specs/2026-12-19-five-genres-design.md` **proposes** what makes a
 > genre count as working and which three come next. **The user has not confirmed the genres or
-> their order: ask before starting a third game.** They did approve the playtester it describes.
+> their order: ask before starting a third game.** The first half of the
+> playtester it describes is merged (#25); the variant generator is not built. `npm run playtest`
+> plays a `.p1` beside an independent interpreter and stops at the first frame they disagree on. It
+> refuses a few forms the corpus does not use. Read `packages/playtest/README.md` for what it cannot
+> see. **Some kinds of game still build silently wrong: the five-genres design has the table.
+> The two about `hits` rules and several bands would break a lane-crossing game directly.**
 >
 > Read these first, in order:
 > - `docs/roadmap.md` — the three foundation steps and what closed each
@@ -48,6 +53,8 @@ wants more detail than the prompt carries.
 >   decisions and its phases. Read it before working on `rally`
 > - `docs/session-logs/2026-12-17.md` — the run that took `rally` through phase C, then #20
 >   and phase D (#21) after it, and what was left open
+> - `docs/session-logs/2026-12-19.md` — phase E, the playtester, the even court, and a
+>   simulated-player experiment
 >
 > ### Done since September: the three repairs, the retraction, the strobe delays, the displacement
 >
@@ -138,7 +145,7 @@ wants more detail than the prompt carries.
 > displacement**. Nothing the compiler emits contains the sequence any more, so modelling it
 > would serve ROM recovery rather than compilation.
 >
-> ### The second game, `rally` (joystick pong): phases A to D done, E next
+> ### The second game, `rally` (joystick pong): phases A to E done, F next
 >
 > The design is `docs/superpowers/specs/2026-12-14-joystick-pong-design.md`. The user made its
 > four syntax choices on 2026-12-14 and answered its six questions on 2026-12-17, adopting every
@@ -151,8 +158,8 @@ wants more detail than the prompt carries.
 > | B2: the hand-written field-kernel reference, and its comparator | **merged** (#17) |
 > | C: the runtime: catalog entry, emitter, borderless decomposition, ball binding and bounds | **merged** (#18) |
 > | D: lowering velocity, negation, edge events and assignment | **merged** (#21) |
-> | E: `examples/rally/`, behaviour tests, Stella review | **next** |
-> | F: the golden, recorded from the compiler after the field band matches the reference | after E |
+> | E: `examples/rally/`, behaviour tests, Stella review | **merged** (#24) |
+> | F: the golden, recorded from the compiler after the field band matches the reference | **next** |
 > | G: the SPEC updates | after F |
 >
 > **Decisions that are easy to get wrong:**
@@ -173,14 +180,20 @@ wants more detail than the prompt carries.
 >   or after the band. Its header lists what it does NOT cover. Read that list before trusting a
 >   green result.
 >
-> **One thing waits on the user** (tank-arena's top-row clip, the other, is fixed: yMax is 157,
-> held by `tank-arena-rows.test.ts`):
-> - **`touches field right` fires about 7 pixels short of the screen edge**, because every x is
->   capped at 149. That is a consequence of the cap rather than a bug, but the game will show it.
+> **The court is even, by the user's decision on 2026-12-19.** Every x is capped at 149, so the
+> ball stops further from the right edge of the screen than from the left. The paddles (x 8 and
+> 133) and the serve (75) are placed for the court rather than the screen, which leaves 11 columns
+> behind each paddle in play. `rally-behaviour.test.ts` measures that from the trace.
+>
+> **For phase F:** time the golden's input against this court, hold one multi-frame paddle contact,
+> and change `rally.p1` and `tests/fixtures/p1/rally-surface.p1` together: a test holds them to the
+> same assembly. A golden that drives a *tank* to the left wall would report `deadline`
+> mismatches even against itself, because tank-arena clears GRP late there (rewriting `$00`, so
+> the picture is right).
 >
 > **Phase D (#21) closed its three owned items**: a score add of 2 to 9 wraps modulo 10; E203
 > holds an assigned x or y to `movementBounds`, the 149 cap included; the `touches` constants
-> are the clamp's own, from one helper. **Phase E should know, from #21's review:**
+> are the clamp's own, from one helper. **Still true, from #21's review:**
 > - **E203 is raised only while lowering rules**, so `p1 check` reports clean, and
 >   `p1 build --static` builds, a program that `p1 build` refuses. No route to a 263-line ROM
 >   was found, since a static build runs no assignment, but `check` gives a false green.
@@ -221,8 +234,9 @@ wants more detail than the prompt carries.
 >   16; `rules.ts:67` says 24 worst-case cycles where `rules.test.ts` pins 27;
 >   `trace.ts:159` calls object tracking a future increment; `testing.md:35` claims 116
 >   tests across 14 files above a 24-row table, against 40 files and 378 tests on disk. A
->   number in a comment should name the test that pins it, or not be a number. (`rules.ts`
->   and `testing.md` are fixed; the rest are not.)
+>   number in a comment should name the test that pins it, or not be a number. (`rules.ts`,
+>   `testing.md` and that line of `trace.ts` are fixed. The two in `emit.ts` are not, and
+>   `trace.ts:142` still says object tracking "is not in this increment".)
 > - **The emulator cannot see a picture.** It models timing and object presence, not pixels,
 >   and the golden was recorded from this same emulator — so a shared error (playfield bit
 >   order, REF mirroring, sprite column placement) is inherited by both sides and compares
@@ -256,11 +270,13 @@ wants more detail than the prompt carries.
 | `packages/parser` | Indentation-sensitive lexer, recursive-descent parser, span-carrying AST, `p1 fmt` with a byte-for-byte round-trip |
 | `packages/runtime` | **Everything measured.** Template catalog, selector, emitter, NTSC frame driver, movement bounds, collision latch table, cycle table, digit font, register equates |
 | `packages/compiler` | Checker, game IR, one RAM allocator, layout IR, line ledger and its hard gate, rule lowering, the vertical-blank cycle budget, `build(game, { static })` |
+| `packages/playtest` | Plays a compiled ROM beside an independent interpreter of its `.p1` and compares every frame. `npm run playtest` |
 | `packages/cli` | `p1 check`, `p1 fmt`, `p1 build` (with and without `--static`) |
 | `tests/goldens/` | 90-frame TIA-write golden of the reference ROM, plus the input script that drives it |
-| `tests/fixtures/timing/` | Seven diagnostic ROMs, each isolating one mechanism |
+| `tests/fixtures/timing/` | Nine diagnostic ROMs, each isolating one mechanism |
 | `tests/fixtures/kernels/` | Six kernel-shape fixtures: three measured before the catalog vocabulary was committed, and `rally`'s three from phase B (shapes (a) and (b), and the n = 3 boundary with separated calls) |
 | `tests/fixtures/tia/` | Thirteen diagnostic ROMs for the object model: double HMOVE, strobe landings, collisions, the landing-sweep instrument, the ball in vertical blank |
+| `examples/rally/rally.p1` | The second game: two joystick paddles, a ball and two scores |
 | `examples/rally/reference/field.asm` | The hand-written field kernel that `rally`'s compiled field band is held to, write for write |
 | `tests/fixtures/rally/`, `tests/fixtures/p1/` | The reference's one-instruction known-positive, and the `rally` surface `.p1` |
 
@@ -284,8 +300,8 @@ reported our assembler disagreeing with DASM about bytes DASM never produced.
 ### Known gaps worth stating up front
 
 ~~**Four scenes one edit from `tank-arena.p1` that compile clean and render wrong.**~~ FIXED
-2026-09-12 — two now render correctly, two are refused (**E219**, and E507 for a case found
-alongside them). The table below is kept because it is the clearest statement of what a
+2026-09-12 — three now render correctly and one is refused (**E219**; E507 refuses a further case
+found alongside them). The table below is kept because it is the clearest statement of what a
 composer fitted to one example does, and the next one will not announce itself either:
 
 | Scene | What happens |
@@ -317,12 +333,10 @@ printed totals to the build's own numbers rather than to literals — a literal 
 updating whenever the kernel's scratch changes, and updating it is how the two drift apart
 again.
 
-**The `deadline` timing class enforces almost nothing.** `golden.ts` carries deadlines for
-PF0/PF1/PF2 only; GRP0/GRP1 are opt-in via `includePlayers`, which the 90-frame comparison
-does not pass, and the COLU registers have none. A `GRP0` write at pixel 150 on a visible line
-compares equal to the same write in blank. Object positions have been tracked since increment
-5c, so exact GRP deadlines are computable now — and `trace.ts:159` still describes that
-tracking as "the natural next increment."
+~~**The `deadline` timing class enforces almost nothing.**~~ MOSTLY FIXED 2026-12-19 (#24).
+`golden.ts` now holds GRP0, GRP1 and ENABL, as well as PF0 to PF2, to the pixel where the beam
+first reads the object at its position on that line. The opt-in `includePlayers` is gone. **The
+COLU registers still have no deadline.**
 
 - The emulator does not render pixels. See the Stella caution above.
 - No missiles in `tank-arena`: the field kernel has 5 free cycles per line and a missile
