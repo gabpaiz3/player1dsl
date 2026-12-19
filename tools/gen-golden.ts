@@ -14,9 +14,12 @@
  * script never replaces it unasked:
  *
  *   npm run golden                      writes tank-arena's; CHECKS rally's, and
- *                                       fails if it would change
+ *                                       fails if the two are not equivalent
  *   npm run golden -- --record-rally    replaces rally's, but only if the tests
- *                                       that give it its meaning pass first
+ *                                       that give it its meaning pass first.
+ *                                       New frames are marked NOT YET REVIEWED
+ *   npm run golden -- --record-rally --stella-review "who, when, what"
+ *                                       the same, naming a review that happened
  *
  * When recording rally's again is legitimate: docs/testing.md, "Goldens".
  */
@@ -37,10 +40,12 @@ import {
 } from '../packages/emulator/src/index.ts';
 import {
   compileRally,
+  missingFiles,
   playRally,
-  RALLY_INPUT,
+  RALLY_RESTS_ON,
   RALLY_TRACE,
   rallyScript,
+  rallyTraceText,
 } from '../packages/emulator/test/support/rally-golden.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -78,61 +83,24 @@ writeFileSync(
 const records = frames.reduce((n, f) => n + f.records.length, 0);
 console.log(`wrote ${outPath}: ${frames.length} frames, ${records} records`);
 
-/**
- * Rally. What the recording rests on, run again before it is replaced: the field
- * band against the hand-written reference, the rules against what the game is
- * meant to do, and the script against what it claims to reach. The comparison
- * with the golden itself is not among them, being the thing about to change.
- */
-const RALLY_RESTS_ON = [
-  'rally-field-reference',
-  'rally-field-emitted',
-  'rally-behaviour',
-  'rally-rules',
-  'rally-golden-coverage',
-].map((name) => `packages/emulator/test/${name}.test.ts`);
-
-const RALLY_PROVENANCE = [
-  '#',
-  "# NOT INDEPENDENT EVIDENCE. This is the compiler's own output, so matching it",
-  '# means only that the compiler still does what it did. It was recorded after the',
-  '# field band matched the hand-written examples/rally/reference/field.asm, the',
-  '# behaviour tests passed, and the picture was reviewed in Stella.',
-  '# tank-arena.trace is different: that one records a hand-written ROM.',
-];
-
-const rallyInput = rallyScript();
-const rallyFrames = [...playRally(compileRally().rom, rallyInput)].map((f) => f.golden);
+// Rally. `support/rally-golden.ts` says what its recording rests on.
+const rallyFrames = [...playRally(compileRally().rom, rallyScript())].map((f) => f.golden);
 // A golden that fails against itself would be red from its first day.
 const self = compareGolden(rallyFrames, rallyFrames);
 if (self.length > 0) throw new Error(`rally fails against itself: ${self[0]?.detail}`);
 
-const REGENERATE = '# regenerate: npm run golden\n';
-const serialised = serialiseGolden(rallyFrames, {
-  rom: 'examples/rally/rally.p1, as the COMPILER builds it',
-  input: RALLY_INPUT,
-  frames: rallyFrames.length,
-  settleFrames: rallyInput.settleFrames,
-});
-if (!serialised.includes(REGENERATE)) throw new Error('the golden header has changed shape');
-const recorded = serialised.replace(
-  REGENERATE,
-  () =>
-    '# regenerate: npm run golden -- --record-rally, after reading docs/testing.md, "Goldens"\n' +
-    `${RALLY_PROVENANCE.join('\n')}\n`,
-);
-
 const rallyPath = `${root}${RALLY_TRACE}`;
 const committed = existsSync(rallyPath) ? readFileSync(rallyPath, 'utf8') : null;
+const reviewAt = process.argv.indexOf('--stella-review');
+const review = reviewAt < 0 ? undefined : (process.argv[reviewAt + 1] ?? '');
+const recorded = rallyTraceText(rallyFrames, committed, review);
 
-/** What stands in the way of simply writing it. */
-function difference(): string {
+/** How they differ, or null when the comparison the tests make passes. */
+function difference(): string | null {
   if (committed === null) return 'It does not exist.';
   const found = compareGolden(parseGolden(committed), rallyFrames);
   const [first] = found;
-  if (!first) {
-    return 'The two are equivalent: only clocks, vertical-blank lines or the header differ.';
-  }
+  if (!first) return null;
   return (
     `The compiler no longer does what it recorded. First of ${found.length}:\n` +
     `  [frame ${first.frame}] ${first.kind}: ${first.detail}`
@@ -154,14 +122,26 @@ function restsOnGreenTests(): boolean {
 if (committed === recorded) {
   console.log(`${rallyPath}: unchanged`);
 } else if (!process.argv.includes('--record-rally')) {
-  refuse(
-    difference(),
-    'Find out why before anything else. If the change is intended, read docs/testing.md,',
-    '"Goldens", and then: npm run golden -- --record-rally',
-  );
+  const why = difference();
+  if (why === null) {
+    console.log(`${rallyPath}: equivalent, so left as it is. Only clocks, vertical-blank`);
+    console.log('lines, the leftover values of strobes or the header differ.');
+  } else {
+    refuse(
+      why,
+      'Find out why before anything else. If the change is intended, read docs/testing.md,',
+      '"Goldens", and then: npm run golden -- --record-rally',
+    );
+  }
+} else if (missingFiles(RALLY_RESTS_ON).length > 0) {
+  refuse(`A test it rests on is gone: ${missingFiles(RALLY_RESTS_ON).join(', ')}`);
 } else if (!restsOnGreenTests()) {
   refuse('The tests it rests on do not pass, so this output is not worth keeping.');
 } else {
   writeFileSync(rallyPath, recorded, 'utf8');
   console.log(`wrote ${rallyPath}: ${rallyFrames.length} frames`);
+  if (recorded.includes('NOT YET REVIEWED')) {
+    console.log('Its header says the picture is NOT YET REVIEWED. Look at it in Stella, then');
+    console.log('run this again with --stella-review "who, when, what".');
+  }
 }
