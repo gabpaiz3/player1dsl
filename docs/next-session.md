@@ -30,6 +30,10 @@ wants more detail than the prompt carries.
 > Everything from here is **widening the language**, not proving the architecture. The plan is
 > the `rally` design: phases A to D are done and E is next. See its section below.
 >
+> Beyond `rally`, `docs/superpowers/specs/2026-12-19-five-genres-design.md` **proposes** what makes a
+> genre count as working and which three come next. **The user has not confirmed the genres or
+> their order: ask before starting a third game.** They did approve the playtester it describes.
+>
 > Read these first, in order:
 > - `docs/roadmap.md` — the three foundation steps and what closed each
 > - `docs/SPEC.md` §12 — the delivery phases; phase 2 is "productive games"
