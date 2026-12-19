@@ -62,6 +62,8 @@ layer they need.
 | `rules-behaviour.test.ts` | 24 | The compiled tank-arena obeys its own rules: clamps, one joystick per tank, debounced scoring, all ninety golden frames, and 262-line frames under rules longer than a scanline; a score add wrapping modulo ten for every 9 + k |
 | `rally-rules.test.ts` | 16 | Rally's phase D rules run on the surface fixture: a move by velocity reversing at each of the four bounds and never wrapping (x = 0 against vx = -1 stays 0); `touches` firing on the first frame at the clamp's resting value, once per contact, and again after leaving, on each edge; the left edge scoring for p1; negation of +1 and -1, and as a `hits` rule's only action; the whole surface at 262 lines while it bounces and scores |
 | `rally-behaviour.test.ts` | 13 | `examples/rally/` played by joystick script and read from the trace, with no RAM read or written: the puck reversing whole at the top and bottom; one reversal over a three-frame contact with paddle 1, and one from paddle 0; a long rally that turns on paddle 1, paddle 0 and paddle 1 again; a miss on each side scoring once for the other and serving from the middle; the same room for the puck behind each paddle, and a serve within a column of their midpoint; both paddles stopping whole at both bounds and never moving sideways; each beside a test that the thing moves at all; the example and the surface fixture compiling to the same assembly |
+| `rally-golden.test.ts` | 12 | Rally against its golden, recorded from the COMPILER (see "Goldens" below): the frames and inputs are the committed script's; today's ROM matches all 340; every GRP0, GRP1 and ENABL write is in horizontal blank, so none can miss a deadline; the header says whose output it is. Seven faults edited into the emitted assembly, each rejected on the frame it first matters, and a field loop that overruns its line. One cycle more in that loop is not seen, which is asserted too |
+| `rally-golden-coverage.test.ts` | 13 | That golden's input script, read from the drawn frames and not from its notes: each paddle held at each bound with the joystick still pushing, left and right held and doing nothing, a top and a bottom bounce, a one-frame return from paddle 1, a three-frame contact with paddle 0 that turns the puck once, and a miss on each side scored and served. Its frame numbers are pinned here |
 | `tank-arena-rows.test.ts` | 3 | tank-arena's vertical bounds held to what the tank kernel draws: both clamps read from the compiled source, a whole tank mid-field, whole at yMin and yMax and a row short one step past either |
 | `scene-shapes.test.ts` | 7 | Scenes one edit away from the example, compiled and run: actors in the first band, and one of them drawn where its rule moved it; fewer scores than objects, a named movement bound, actors drawn from different sprites |
 | `later-band-scores.test.ts` | 7 | A score band after the first: it builds, positions its scores at their declared x and draws its own digits; three and four scores hold 262 lines, static and with rules; the glyph-pointer line it costs is charged under `E705`, in a scene that binds only P0 so the flip stays constructible |
@@ -249,8 +251,35 @@ silently. That is the worst failure mode a golden has, and it is the reason
 - **Human-readable artifacts** — TIA write traces, listings, reports — are stored whole,
   because those diff usefully when a test fails.
 
-Regenerate with `npm run golden`. **Never regenerate a golden to make a test pass.** Find
-why the two disagree first; the golden is the record of what the hardware did.
+**The two goldens are different kinds of evidence.**
+
+| | `tank-arena.trace` | `rally.trace` |
+|---|---|---|
+| Records | the hand-written reference ROM | the compiler's own ROM |
+| A match means | the compiler agrees with something written apart from it | the compiler still does what it did when this was recorded |
+| A mismatch means | the compiler is wrong, or the reference changed | something changed, rightly or wrongly |
+
+`rally.trace` is worth comparing against only because of what held that output to account:
+`rally-field-emitted.test.ts` against the hand-written `examples/rally/reference/field.asm`, the
+behaviour and rule tests, and a review in Stella. Never cite it as independent proof that
+something is right.
+
+**Never regenerate a golden to make a test pass.** Find why the two disagree first. `npm run
+golden` writes tank-arena's, which no compiler change can alter. It only *checks* rally's: if the
+output differs it prints the first difference, leaves the file alone and exits 1.
+
+Recording rally's again is legitimate when all of these hold:
+
+1. The difference is explained, and it is the change you meant to make: the game or its input
+   script changed on purpose, or the compiler now emits something different on purpose.
+2. The field band still matches the reference, and the behaviour, rule and coverage tests pass
+   without having been loosened for it. If the field kernel itself is meant to change, change
+   `field.asm` by hand first.
+3. If the picture changed, somebody has looked at it in Stella.
+
+Then run `npm run golden -- --record-rally`. It runs the tests in point 2 and refuses if one
+fails. It cannot check points 1 and 3, so say in the commit why the recording changed. A
+difference nobody can explain is a finding, not a reason to record.
 
 Input scripts are committed alongside their goldens and must exercise the rules they claim
 to cover. An idle script produces a green golden that proves almost nothing.

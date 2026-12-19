@@ -1,11 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { build, check } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
-import { DIGIT_FONT, DIGIT_HEIGHT } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { expandScript, Machine, type ScriptPhase } from '../src/index.ts';
-import { type DrawnRow, drawn } from './support/drawn.ts';
 import { FIELD_ENTRY_LINE, FIELD_LAST_LINE } from './support/field-band.ts';
+import {
+  overlaps,
+  PUCK_WIDTH,
+  type Shape,
+  type Shown,
+  shown,
+  steps,
+} from './support/rally-shown.ts';
 
 /**
  * examples/rally/rally.p1, played with the joysticks and read off the screen.
@@ -25,42 +31,6 @@ const EXAMPLE = 'examples/rally/rally.p1';
 const SURFACE = 'tests/fixtures/p1/rally-surface.p1';
 const compile = (path: string) => build(check(parse(readFileSync(path, 'utf8'), path)));
 
-/** What one frame shows: the three moving things, and the two digits. */
-interface Shown {
-  readonly puck: Shape;
-  readonly paddle0: Shape;
-  readonly paddle1: Shape;
-  readonly score: readonly [number, number];
-}
-
-/** One object: its leftmost pixel, its first drawn line and how many lines it fills. */
-interface Shape {
-  readonly pixel: number;
-  readonly top: number;
-  readonly rows: readonly DrawnRow[];
-}
-
-const inField = (rows: readonly DrawnRow[]) => rows.filter((r) => r.line >= FIELD_ENTRY_LINE);
-
-function shape(rows: readonly DrawnRow[], what: string): Shape {
-  const first = rows[0];
-  const last = rows.at(-1);
-  if (!first || !last) throw new Error(`${what} is not drawn`);
-  // One unbroken run at one pixel: anything else is a torn or doubled object.
-  expect(last.line - first.line + 1, what).toBe(rows.length);
-  expect(new Set(rows.map((r) => r.pixel)).size, what).toBe(1);
-  return { pixel: first.pixel, top: first.line, rows };
-}
-
-/** The digit a HUD glyph's rows spell, matched against the font. */
-function digit(rows: readonly DrawnRow[]): number {
-  const glyph = rows.filter((r) => r.line < FIELD_ENTRY_LINE).map((r) => r.value);
-  expect(glyph).toHaveLength(DIGIT_HEIGHT);
-  const value = DIGIT_FONT.findIndex((d) => d.join() === glyph.join());
-  expect(value, `no digit is drawn ${glyph.join()}`).toBeGreaterThanOrEqual(0);
-  return value;
-}
-
 /** Play a script from power-on and return every frame after the two that settle. */
 function play(phases: readonly ScriptPhase[]): Shown[] {
   const machine = new Machine(compile(EXAMPLE).rom);
@@ -69,28 +39,11 @@ function play(phases: readonly ScriptPhase[]): Shown[] {
   return expandScript({ rom: 'rally', settleFrames: 2, phases }).map((swcha, i) => {
     const frame = machine.runFrame({ swcha, trace: true });
     expect(frame.scanlines, `frame ${i}`).toBe(262);
-    const seen = drawn(frame);
-    const puck = shape(inField(seen.ball), `frame ${i}: the puck`);
-    const paddle0 = shape(inField(seen.p0), `frame ${i}: paddle 0`);
-    const paddle1 = shape(inField(seen.p1), `frame ${i}: paddle 1`);
+    const now = shown(frame, `frame ${i}`);
     // The decoder against the machine's own beam model, on every frame.
     const { bl, p0, p1 } = machine.tia.objects;
-    expect([puck.pixel, paddle0.pixel, paddle1.pixel]).toEqual([bl, p0, p1]);
-    return { puck, paddle0, paddle1, score: [digit(seen.p0), digit(seen.p1)] };
-  });
-}
-
-/** Differences between neighbours: how far something moved on each frame. */
-const steps = (values: readonly number[]) => values.slice(1).map((v, i) => v - (values[i] ?? v));
-
-const PUCK_WIDTH = 2;
-/** Do the puck and a paddle light the same pixel of the same line? */
-function overlaps(puck: Shape, paddle: Shape): boolean {
-  return paddle.rows.some((row) => {
-    if (!puck.rows.some((r) => r.line === row.line)) return false;
-    return Array.from({ length: PUCK_WIDTH }, (_, i) => puck.pixel + i - row.pixel).some(
-      (column) => column >= 0 && column < 8 && (row.value & (0x80 >> column)) !== 0,
-    );
+    expect([now.puck.pixel, now.paddle0.pixel, now.paddle1.pixel]).toEqual([bl, p0, p1]);
+    return now;
   });
 }
 

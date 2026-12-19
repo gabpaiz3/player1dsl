@@ -1,0 +1,27 @@
+{
+  "rom": "rally",
+  "settleFrames": 2,
+  "phases": [
+    {
+      "frames": 88,
+      "p0": ["down", "left"],
+      "p1": ["up", "right"],
+      "note": "paddle 0 to the bottom and paddle 1 to the top, both still pushed once there. The serve passes paddle 1 and p0 scores, then the puck bounces off the top. Left and right are held too, and must do nothing: the paddles move vertically."
+    },
+    {
+      "frames": 168,
+      "p0": ["up", "right"],
+      "p1": ["down", "left"],
+      "note": "across the field to the other two bounds, both still pushed once there. On the way down paddle 1 returns the puck, a contact of one frame. The puck bounces off the bottom."
+    },
+    {
+      "frames": 63,
+      "p0": ["down"],
+      "note": "paddle 0 goes to where the puck will be. The puck passes the empty left side before it gets there, so p1 scores."
+    },
+    {
+      "frames": 21,
+      "note": "paddle 0 waits. The puck rises into it from underneath, already inside the paddle's columns, so they touch for three frames and the debounce has to turn it round exactly once. Then it leaves."
+    }
+  ]
+}
