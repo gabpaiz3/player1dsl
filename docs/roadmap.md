@@ -119,8 +119,10 @@ loop's *counter* (larger is higher, origin two lines below the bottom wall) and 
 `x + 3`. A reference written today would have to document those, and they are things to fix
 rather than describe. Coordinate semantics first, then a second game, then the reference.
 
-Everything from here is widening the language. The plan for that, with what makes a genre count as
-working, is [superpowers/specs/2026-12-19-five-genres-design.md](superpowers/specs/2026-12-19-five-genres-design.md).
+Everything from here is widening the language. A proposal for the order,
+with what would make a genre count as working, is in
+[superpowers/specs/2026-12-19-five-genres-design.md](superpowers/specs/2026-12-19-five-genres-design.md).
+The user has not yet confirmed the genres or their order.
 
 ## Toolchain
 

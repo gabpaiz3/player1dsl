@@ -594,9 +594,10 @@ deliberately.
 5. **Visual beginner editor:** a browser-based, compiler-backed scene/art/score editor with live feasibility preview. The text DSL remains the canonical source format.
 6. **Advanced kernels:** scrolling/room templates, PAL/PAL60, advanced examples, hardware test guidance.
 
-The order in which the example games are built, and the checks that make a genre count as working,
-are in [the five-genres design](superpowers/specs/2026-12-19-five-genres-design.md). It proposes
-`frog-crossing` and `space-swarm` before `brick-breaker`, and says why.
+[The five-genres design](superpowers/specs/2026-12-19-five-genres-design.md) **proposes** a
+different order for the example games, with `frog-crossing` and `space-swarm` before
+`brick-breaker`, and checks for when a genre works. Until the user confirms it, the phases above
+stand.
 
 ## 13. Confirmed implementation decisions
 
