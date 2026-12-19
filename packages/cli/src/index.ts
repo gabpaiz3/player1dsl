@@ -12,7 +12,7 @@ import {
   build,
   buildLedger,
   check,
-  checkBallKernelHeights,
+  checkLayout,
   formatLedger,
   kernelObjects,
   layout,
@@ -164,7 +164,7 @@ export async function run(argv: readonly string[]): Promise<number> {
     // below already reports P1Error diagnostics and returns 1, so nothing new
     // is needed here.
     const ledger = buildLedger(ir_layout);
-    checkBallKernelHeights(ir, ledger);
+    checkLayout(ir, ir_layout, ledger);
     console.log('');
     console.log(formatLedger(ledger));
 

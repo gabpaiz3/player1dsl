@@ -1,0 +1,86 @@
+/**
+ * Whether a `hits` rule can trust the collision latch it is lowered to.
+ *
+ * A latch records that two TIA objects touched ANYWHERE in the frame (SPEC
+ * 4.3). P0, P1 and the ball are reused by every band, so a rule about two
+ * actors of one band also fires for whatever else those two objects draw: the
+ * score digits, or another band's actors. `bindObjects` gives a band's actors
+ * one object each, so within their own band a latch does mean these two.
+ *
+ * ALL of that is decided here, from the binding and never from names. Reading
+ * the latches band by band would narrow this function and nothing else.
+ */
+
+import type { Diagnostic } from '@player1dsl/parser';
+import { DIGIT_FONT, DIGIT_HEIGHT, type TiaObject } from '@player1dsl/runtime';
+import type { GameIr, ScoreIr } from './ir.ts';
+import type { LayoutIr } from './layout.ts';
+
+/** The columns any digit lights on each glyph row: a score may come to show any of the ten. */
+const DIGIT_COLUMNS: readonly number[] = Array.from({ length: DIGIT_HEIGHT }, (_, row) =>
+  DIGIT_FONT.reduce((columns, glyph) => columns | (glyph[row] ?? 0), 0),
+);
+
+/** Whether some two digits, `gap` pixels apart on the same lines, share a pixel. */
+export function digitsCanTouch(gap: number): boolean {
+  // Divided, not shifted: `>>` takes its count modulo 32, and tank-arena's digits
+  // are 32 pixels apart.
+  const moved = (columns: number) => Math.floor(columns / 2 ** Math.abs(gap));
+  return DIGIT_COLUMNS.some((columns) => (columns & moved(columns)) !== 0);
+}
+
+/** The gap from which no two digits ever share a pixel. */
+function clearGap(): number {
+  let gap = 0;
+  while (digitsCanTouch(gap)) gap += 1;
+  return gap;
+}
+
+/**
+ * E514: a `hits` rule whose two TIA objects can touch in some other band.
+ *
+ * Another band that draws both objects is refused, unless all it draws is two
+ * scores whose digits cannot share a pixel: a score never moves, so that is
+ * settled here. Actors move, and no bound on where is taken into account.
+ */
+export function sharedLatches(game: GameIr, ir: LayoutIr): Diagnostic[] {
+  const { scene } = game;
+  const boundTo = (holder: string) => ir.bindings.find((b) => b.holder === holder);
+
+  return game.collisions.flatMap((rule): Diagnostic[] => {
+    const a = boundTo(rule.a);
+    const b = boundTo(rule.b);
+    // `when tank0 hits tank0`: one object, no pair. `collisionLatch` refuses it.
+    if (!a || !b || a.object === b.object) return [];
+
+    return scene.bands.flatMap((band): Diagnostic[] => {
+      if (band.name === a.band) return [];
+      const drawnBy = (object: TiaObject) =>
+        ir.bindings.find((other) => other.band === band.name && other.object === object)?.holder;
+      const [first, second] = [drawnBy(a.object), drawnBy(b.object)];
+      if (!first || !second) return [];
+
+      const scoreOf = (holder: string): ScoreIr | undefined =>
+        scene.scores.find((score) => score.band === band.name && `score ${score.name}` === holder);
+      const [one, other] = [scoreOf(first), scoreOf(second)];
+      const digits = one && other;
+      if (digits && !digitsCanTouch(one.x - other.x)) return [];
+
+      return [
+        {
+          code: 'E514',
+          message:
+            `"when ${rule.a} hits ${rule.b}" would also fire when "${first}" and "${second}" ` +
+            `touch in band "${band.name}"`,
+          span: rule.span,
+          hint:
+            `both pairs are drawn by ${a.object} and ${b.object}, and the hardware records only ` +
+            'that those two touched somewhere in the frame. ' +
+            (digits
+              ? `Put the two scores at least ${clearGap()} pixels apart.`
+              : `Leave at most one of the two objects in band "${band.name}", or drop the rule.`),
+        },
+      ];
+    });
+  });
+}

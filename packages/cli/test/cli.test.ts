@@ -166,3 +166,42 @@ describe('p1 check: the line ledger', () => {
     expect(errors).toContain('1 short');
   });
 });
+
+/**
+ * A game `p1 check` passes and `p1 build` refuses is a false green. Two of these
+ * are the checker's, and two need the layout, so `check` has to ask for them.
+ */
+describe('p1 check and p1 build refuse the same games', () => {
+  it.each([
+    ['E224', 'mode reflect', 'mode asymmetric'],
+    ['E513', 'at (40, 120)', 'at (40, 185)'],
+    ['E514', 'at (92, 2)', 'at (64, 2)'],
+    [
+      'E223',
+      '  # No height',
+      '  band top height 20:\n    actor lone uses tank at (40, 9) color red\n\n  # No height',
+    ],
+  ])('%s, at the line that caused it', async (code, from, to) => {
+    const text = readFileSync(example, 'utf8');
+    expect(text).toContain(from);
+    const folder = mkdtempSync(join(tmpdir(), 'p1-'));
+    const path = join(folder, 'refused.p1');
+    const source = text.replace(from, to);
+    const rule = 'when tank0 hits tank1';
+    writeFileSync(path, code === 'E223' ? source.replace(rule, 'when tank0 hits lone') : source);
+
+    for (const command of [['check'], ['build', '-o', join(folder, 'out.bin')]]) {
+      const io = capture();
+      const exit = await run([command[0] ?? '', path, ...command.slice(1)]);
+      const errors = io.errors();
+      io.restore();
+      expect(exit).toBe(1);
+      expect(errors).toContain(code);
+      // Its own source line is quoted, so the span is a real one.
+      expect(errors).toContain(
+        { E224: 'mode asymmetric', E513: 'at (40, 185)', E514: rule }[code] ?? 'tank0 hits lone',
+      );
+      expect(errors).toContain('1 error');
+    }
+  });
+});

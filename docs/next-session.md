@@ -320,9 +320,11 @@ that provably executed" was false until the compiler began refusing such a fragm
 **Coordinate semantics are kernel internals wearing game-layer clothes.** An actor's `y` is
 the field loop's counter — larger is higher, origin at `fieldLastLine + 2` — a score's `y` is
 blank lines above the glyph, and `x` renders at `x + 3` (`x + 2` for the ball). The checker
-accepts `y` in 0..191 for all four, while the counter's renderable range is 9..157 (158 before
-the 2026-12-17 top-row fix, 159 before #14 shortened the field by a line), so `at (40, 185)` passes and draws
-nothing. The `.p1`'s claim to state game-layer intent only is untrue for `(x, y)`. Fix before
+accepts `y` in 0..191 for all four, while tank-arena's counter can render 9..157 (158 before
+the 2026-12-17 top-row fix, 159 before #14 shortened the field by a line). Since 2026-12-19 an
+actor outside its own band's range is refused (`E513`, by `p1 check` too, with the range in the
+message), where `at (40, 185)` used to build and draw nothing. The meaning of `y` is unchanged,
+and the message has to explain it. The `.p1`'s claim to state game-layer intent only is untrue for `(x, y)`. Fix before
 documenting; every test pinning 120/9/157 changes with it.
 
 ~~**`p1 check` and `p1 build` disagree about RAM.**~~ FIXED 2026-09-08. `p1 check` reported 10

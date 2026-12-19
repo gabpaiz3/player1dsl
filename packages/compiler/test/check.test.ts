@@ -384,3 +384,56 @@ describe('checker: the forms rally adds', () => {
     }
   });
 });
+
+describe('checker: forms that used to build something else', () => {
+  const pair = (second: string) =>
+    'scene sc:\n  background c\n\n  band upper height 80:\n    actor a uses s at (1, 2) color c\n' +
+    `${second}    actor b uses s at (9, 2) color c\n\n`;
+  const ONE_BAND = pair('');
+  const TWO_BANDS = pair('\n  band lower:\n');
+
+  /**
+   * The latch a pair is read from belongs to two TIA objects, and every band
+   * reuses them: `a hits b` across two bands fired when `a` met its band-mate.
+   */
+  it('refuses a hit between actors of two bands with E223, at the rule', () => {
+    const rule = 'when a hits b:\n  a.x = 20\n';
+    expect(codes(ONE_BAND + rule)).toEqual([]);
+    try {
+      checkSource(TWO_BANDS + rule);
+      throw new Error('should have thrown');
+    } catch (error) {
+      const found = (error as P1Error).diagnostics;
+      expect(found.map((d) => d.code)).toEqual(['E223']);
+      expect(found[0]?.message).toContain('"a" lives in band "upper" and "b" in band "lower"');
+      const line = `${HEADER}\n${TWO_BANDS}${rule}`.split('\n').indexOf('when a hits b:') + 1;
+      expect(found[0]?.span.line).toBe(line);
+    }
+  });
+
+  it('says only that an actor is missing when one is', () => {
+    expect(codes(`${TWO_BANDS}when a hits ghost:\n  a.x = 20\n`)).toEqual(['E204']);
+  });
+
+  it('carries where a hits rule was written into the IR, for the layout to point at', () => {
+    const [rule] = ir().collisions;
+    const line = readFileSync(path, 'utf8').split(/\r?\n/).indexOf('when tank0 hits tank1:') + 1;
+    expect(line).toBeGreaterThan(0);
+    expect(rule?.span.line).toBe(line);
+  });
+
+  /** It was mapped to the same CTRLPF bit as `repeat`, and built the same ROM. */
+  it('refuses an asymmetric playfield with E224, and still takes the other two modes', () => {
+    const walled = (mode: string) =>
+      ONE_BAND.replace(
+        'height 80:\n',
+        `height 80:\n    playfield border thickness 8, mode ${mode}, color c\n`,
+      );
+    expect(walled('reflect')).toContain('mode reflect');
+    expect(['reflect', 'repeat', 'asymmetric'].map((mode) => codes(walled(mode)))).toEqual([
+      [],
+      [],
+      ['E224'],
+    ]);
+  });
+});

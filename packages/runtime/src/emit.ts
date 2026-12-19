@@ -75,7 +75,8 @@ export interface EmitContext {
  * nothing in the model constrains, one scene edit away from mattering. The
  * previous group's setup line has blank to spare, so they go there.
  *
- * The composer emits, for each group i: `setup[i]`, `hoist[i+1]`, `body[i]`.
+ * The composer emits, for each group i: `setup[i]`, `hoist[i+1]`, `body[i]`. The
+ * first group's hoist has no group before it and goes in vertical blank.
  */
 export interface RowGroupCode {
   readonly hoist: readonly string[];
