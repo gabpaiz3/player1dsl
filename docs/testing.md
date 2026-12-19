@@ -108,6 +108,29 @@ layer they need.
 | `build.test.ts` | 19 | `build` refusing, with `E708`, the rule forms it still does not lower, and lowering the four phase D did, each of which it refused; the per-action switch throwing on a kind it has no case for, in `every frame` and in `hits`; `E203` for an assigned position outside the movement bounds (x = 150 on the rally surface); an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary |
 | `budget.test.ts` | 7 | The vertical-blank cycle budget, and the 48-cycle premise that the deletion of E704 rests on |
 
+### Playtester — `packages/playtest/test/`
+
+Plays a compiled ROM and, every frame, holds its RAM, picture, colours and frame length to an
+independent interpretation of the same `.p1`. What it checks, what it shares with the compiler and
+what it does not check are in [`packages/playtest/README.md`](../packages/playtest/README.md).
+Whether two objects OVERLAP comes from the emulator, so it checks the response to a collision and
+not the collision. A disagreement is a finding: settle it from the spec, and never tune the
+interpreter to a ROM.
+
+| File | Tests | Covers |
+|---|---|---|
+| `playtest-tank-soak.test.ts` | 1 | 2,000 frames of tank-arena from one seed, with every bound reached by both tanks, contact begun, held and ended, and a score wrapped |
+| `playtest-rally-soak.test.ts` | 1 | The same for the rally surface: every bound, every edge event and both paddle hits fired and ended, both scores wrapped |
+| `playtest-known-positives.test.ts` | 42 | ROMs it must reject, made by editing the emitted assembly: the eight bugs it was built to catch, then one or more for each other thing it compares. The score wrap, a rule firing again on a held edge, and a reflected sprite are caught on edited copies of the corpus games, since neither can show them, and each copy is checked clean first. Border and band sizes the `.p1` did not give; and a failure reporting its seed, plan, frame, start, input and both values |
+| `playtest-known-disagreements.test.ts` | 4 | Unedited games the COMPILER gets wrong today: overlapping score digits, above or below the field, counted as a hit; a `hits` rule across bands; a bottom wall too thick above a HUD. Each fails when the compiler is fixed |
+| `playtest-cli.test.ts` | 8 | `npm run playtest`'s exit code and output: frame counts that would compare nothing refused, and a failure never followed by "frames agree" |
+| `playtest-interpreter.test.ts` | 9 | The interpreter against the written semantics, with no ROM: clamps, axes, edge events on the frame the edge is reached, once per contact, never across two bands, and the wrap |
+| `playtest-geometry.test.ts` | 9 | Its movement bounds against published numbers, and the lines an actor can be drawn on measured on both games: whole at each rest, a row short one step past; and a recorder that saw nothing refusing to compare |
+| `playtest-input.test.ts` | 19 | The joystick bits; a plan the same for the same seed, with holds that cross the field, no opposite directions, and a start on every bound; and its dependence on the number of frames asked for |
+| `playtest-independence.test.ts` | 10 | Its source importing only an allowlist of names, so nothing that decides a bound or a rule for the compiler; nine imports it must refuse |
+
+`npm run playtest -- --frames 200000` runs longer ones locally.
+
 ### CLI — `packages/cli/test/`
 
 | File | Tests | Covers |

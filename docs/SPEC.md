@@ -510,6 +510,8 @@ player1dsl/
 │   │                             #          line ledger, static build; rule lowering to come
 │   ├── runtime/                  # (exists) kernel template catalog, selector, emitter,
 │   │                             #          frame driver -- everything MEASURED lives here
+│   ├── playtest/                 # (exists) plays a compiled ROM against an independent
+│   │                             #          interpretation of its .p1, every frame
 │   ├── rom-analysis/             # disassembly, tracing, evidence extraction
 │   ├── llm-assist/               # bounded prompts/schemas for recovery proposals
 │   └── vscode/                   # syntax, diagnostics, template commands
