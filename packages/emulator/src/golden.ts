@@ -189,8 +189,9 @@ export function serialiseGolden(frames: readonly GoldenFrame[], header: GoldenHe
     // whose frames are unchanged keeps its committed text, header and all.
     "# Compared, in order: each write's register; its value, unless the hardware ignores",
     '# it (a strobe); and its line, from line 40 on. The pixel is recorded for visible',
-    '# writes. A strobe that places an object must land on the same pixel, and every',
-    "# other write must beat its register's deadline. SPEC 11.1 says which is which.",
+    '# writes. A strobe that places an object must land on the same pixel; HMOVE and',
+    '# RSYNC in horizontal blank; PF0-PF2, GRP0, GRP1 and ENABL before the beam reads',
+    '# them. Nothing else is held to a pixel: a late COLUxx or ENAMx write still passes.',
   ];
   for (const frame of frames) {
     out.push(

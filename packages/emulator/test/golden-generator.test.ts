@@ -1,9 +1,18 @@
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   type GateReport,
+  GOLDEN_DEFAULTS,
   type GoldenOptions,
   gateVerdict,
   runGolden,
@@ -31,6 +40,9 @@ const changed: readonly GoldenFrame[] = frames.map((frame, i) =>
 );
 
 const passing = (paths: readonly string[]): GateReport => ({
+  exitStatus: 0,
+  success: true,
+  numFailedTestSuites: 0,
   numTotalTests: paths.length,
   numPassedTests: paths.length,
   testResults: paths.map((name) => ({
@@ -135,31 +147,99 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     expect(written).not.toBe(committed('rally.trace'));
     expect(written).toContain('NOT YET REVIEWED');
     expect(written).not.toContain('Equality is asserted on (line, register, value)');
+    expect(said.join('\n')).toContain('NOT YET REVIEWED');
+    expect(said.join('\n')).toContain('--record-rally --stella-review "who, when, what"');
+  });
+
+  /** Without its own refusal it would reach `parseGolden(null)` and crash instead. */
+  it('refuses, rather than crashing, when there is no trace to check', () => {
+    unlinkSync(join(dir, 'rally.trace'));
+    expect(run([])).toBe(1);
+    expect(said.join('\n')).toMatch(/REFUSED[\s\S]*It does not exist/);
+  });
+
+  it('will not record frames that fail against themselves', () => {
+    // PF0 is read at a fixed pixel, so a write to it at pixel 150 is late on any line.
+    const [first, ...rest] = frames;
+    if (!first) throw new Error('no frames');
+    const pf0 = { line: 100, endLine: 100, register: 0x0d, value: 0, pixel: 150 };
+    const late = [{ ...first, records: [...first.records, pf0] }, ...rest];
+    expect(() => run(['--record-rally'], { rallyFrames: late })).toThrow(/fails against itself/);
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
   });
 });
 
 /**
  * Real vitest runs, small ones, so that what the verdict reads is what vitest
- * writes. `-t` filters the rest of a file out, which vitest reports as skipped.
+ * writes. `gate-fixture.test.ts` fails on request in the ways a gating file has
+ * failed without failing a test.
  */
 describe("the gate's verdict", { timeout: 60_000 }, () => {
   const file = 'packages/emulator/test/rally-recording.test.ts';
+  const fixture = 'packages/emulator/test/gate-fixture.test.ts';
+  const failing = (how: string, fn: () => void) => {
+    process.env.P1_GATE_FIXTURE = how;
+    try {
+      fn();
+    } finally {
+      delete process.env.P1_GATE_FIXTURE;
+    }
+  };
 
   it('passes a run in which every test ran and passed', () => {
-    const report = runVitest([file]);
+    const report = runVitest([file, fixture], { quiet: true });
     expect(report.numTotalTests).toBeGreaterThan(5);
-    expect(gateVerdict(report, [file])).toBeNull();
+    expect(gateVerdict(report, [file, fixture])).toBeNull();
   });
 
   it('refuses a run that passed with tests filtered out', () => {
-    const report = runVitest([file], ['-t', 'refuses']);
+    const report = runVitest([file], { extra: ['-t', 'refuses'], quiet: true });
     expect(report.numPassedTests).toBeGreaterThan(0);
-    expect(gateVerdict(report, [file])).toMatch(/not every test ran and passed[\s\S]*skipped/);
+    expect(gateVerdict(report, [file])).toMatch(/not everything ran and passed[\s\S]*skipped/);
+  });
+
+  it.each([
+    ['throw', 'at import'],
+    ['afterAll', 'after its tests'],
+    ['empty', 'No test suite found'],
+    ['skip', 'skipped: runs'],
+  ])('refuses a gating file made to fail by %s, and names it', (how, why) => {
+    failing(how, () => {
+      const report = runVitest([file, fixture], { quiet: true });
+      const verdict = gateVerdict(report, [file, fixture]) ?? '';
+      expect(verdict).toContain(why);
+      if (how !== 'skip') expect(verdict).toContain(`${fixture} failed`);
+    });
+  });
+
+  it('is what a real recording runs, and it refuses one of those files', () => {
+    expect(GOLDEN_DEFAULTS.runGate).toBe(runVitest);
+    failing('throw', () => {
+      const code = runGolden({
+        argv: ['--record-rally'],
+        dir,
+        rallyFrames: changed,
+        gate: [fixture],
+        log: (line) => said.push(line),
+        error: (line) => said.push(line),
+      });
+      expect(code).toBe(1);
+    });
+    expect(said.join('\n')).toContain(`${fixture} failed`);
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
   });
 
   it('refuses a file that ran nothing, and a report with nothing in it', () => {
     expect(gateVerdict(passing([file]), [file, 'packages/x.test.ts'])).toMatch(/packages\/x/);
     expect(gateVerdict(passing([]), [])).toMatch(/0 of 0/);
+  });
+
+  it.each([
+    ['exits non-zero', { exitStatus: 1 }, 'vitest exited 1'],
+    ['says it failed', { success: false }, 'failed files'],
+    ['counts a failed file', { numFailedTestSuites: 1 }, '1 failed files'],
+  ] as const)('refuses a run that %s, whatever else it says', (_what, over, why) => {
+    expect(gateVerdict({ ...passing([file]), ...over }, [file])).toContain(why);
   });
 
   it.each(['todo', 'pending', 'failed'])('refuses a test that is %s', (status) => {
@@ -171,5 +251,25 @@ describe("the gate's verdict", { timeout: 60_000 }, () => {
       testResults: [{ ...one, assertionResults: [{ fullName: 'it', status }] }],
     };
     expect(gateVerdict(marked, [file])).toContain(`${status}: it`);
+  });
+});
+
+/** The script, as `npm run golden` starts it, so its exit code is what is seen. */
+describe('tools/gen-golden.ts', { timeout: 60_000 }, () => {
+  const script = (...argv: string[]) =>
+    spawnSync(
+      process.execPath,
+      ['node_modules/tsx/dist/cli.mjs', 'tools/gen-golden.ts', '--golden-dir', dir, ...argv],
+      { encoding: 'utf8' },
+    );
+
+  it('exits 1 on a refusal and 0 otherwise, in the directory it is given', () => {
+    const refused = script('--stella-review', 'six captures');
+    expect(refused.stderr).toContain('needs --record-rally');
+    expect(refused.status).toBe(1);
+    const fine = script();
+    expect(fine.stdout).toContain(join(dir, 'rally.trace'));
+    expect(fine.status).toBe(0);
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
   });
 });

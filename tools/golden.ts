@@ -35,13 +35,18 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const TANK_SOURCE = 'examples/tank-arena/reference/tank-arena.asm';
 const TANK_INPUT = 'tests/goldens/tank-arena.input.json';
 
-/** What vitest's JSON reporter says of a run, as far as the gate reads it. */
+/** What vitest's JSON reporter says of a run, and how the process ended. */
 export interface GateReport {
+  /** The vitest process's exit status, or null when it did not exit normally. */
+  readonly exitStatus: number | null;
+  readonly success: boolean;
+  readonly numFailedTestSuites: number;
   readonly numTotalTests: number;
   readonly numPassedTests: number;
   readonly testResults: readonly {
     readonly name: string;
     readonly status: string;
+    readonly message?: string;
     readonly assertionResults: readonly { readonly fullName: string; readonly status: string }[];
   }[];
 }
@@ -49,34 +54,63 @@ export interface GateReport {
 /**
  * Why a gate run does not count, or null when it does.
  *
- * Passing is not enough. Vitest passes a run in which a test was skipped,
- * marked todo or filtered out, and reports it as "4 passed | 2 skipped" with an
- * exit code of 0. A recording was once made that way, past a compiler that never
- * set a debounce. So every test in every gating file has to have run and passed.
+ * Each check below has let a bad run through on its own, so none stands in for
+ * another:
+ *   - per-test statuses miss a FILE that failed outside any test: one that
+ *     throws at import, an `afterAll` that throws, a file with no tests. Rally's
+ *     coverage test builds its frames at module scope, so a compiler that tears a
+ *     paddle fails exactly that way. Vitest then reports "81 passed" beside
+ *     "1 failed" file, and a recording was made past it;
+ *   - the exit status misses a test skipped, marked todo or filtered out: vitest
+ *     calls "4 passed | 2 skipped" a success and exits 0. A recording was made
+ *     past that too, with a compiler that never set a debounce.
+ * So: the process exited 0, the report says it succeeded, every gating file
+ * appears in it and passed as a file, and every test in it ran and passed.
  */
 export function gateVerdict(report: GateReport, paths: readonly string[]): string | null {
   const normal = (path: string) => path.replaceAll('\\', '/').toLowerCase();
-  const ran = report.testResults.map((file) => normal(file.name));
-  const absent = paths.filter((path) => !ran.some((name) => name.endsWith(normal(path))));
-  if (absent.length > 0) return `these ran no tests at all: ${absent.join(', ')}`;
-  const notPassed = report.testResults.flatMap((file) =>
-    file.assertionResults
-      .filter((test) => test.status !== 'passed')
-      .map((test) => `${test.status}: ${test.fullName}`),
-  );
-  if (notPassed.length > 0) return `not every test ran and passed:\n  ${notPassed.join('\n  ')}`;
-  if (report.numTotalTests === 0 || report.numPassedTests !== report.numTotalTests) {
-    return `${report.numPassedTests} of ${report.numTotalTests} tests passed`;
+  const problems: string[] = [];
+  if (report.exitStatus !== 0) problems.push(`vitest exited ${report.exitStatus}`);
+  if (!report.success || report.numFailedTestSuites !== 0) {
+    problems.push(`vitest reports ${report.numFailedTestSuites} failed files`);
   }
-  return null;
+  for (const path of paths) {
+    const file = report.testResults.find((f) => normal(f.name).endsWith(normal(path)));
+    if (!file) problems.push(`${path} ran no tests at all`);
+    else if (file.status !== 'passed') {
+      const why = (file.message ?? '').split('\n')[0];
+      problems.push(`${path} ${file.status}${why ? `: ${why}` : ''}`);
+    }
+  }
+  for (const file of report.testResults) {
+    for (const test of file.assertionResults) {
+      if (test.status !== 'passed') problems.push(`${test.status}: ${test.fullName}`);
+    }
+  }
+  if (report.numTotalTests === 0 || report.numPassedTests !== report.numTotalTests) {
+    problems.push(`${report.numPassedTests} of ${report.numTotalTests} tests passed`);
+  }
+  return problems.length === 0
+    ? null
+    : `not everything ran and passed:\n  ${problems.join('\n  ')}`;
 }
 
-/** Run test files through vitest and read back its JSON report. */
-export function runVitest(paths: readonly string[], extra: readonly string[] = []): GateReport {
+export interface VitestOptions {
+  /** Arguments after the file filters. */
+  readonly extra?: readonly string[];
+  /** The directory vitest runs in, and finds its config from. The repository by default. */
+  readonly cwd?: string;
+  /** Keep vitest's own output off the caller's: for tests. */
+  readonly quiet?: boolean;
+}
+
+/** Run test files through vitest and read back its JSON report and exit status. */
+export function runVitest(paths: readonly string[], options: VitestOptions = {}): GateReport {
+  const { extra = [], cwd = root, quiet = false } = options;
   const scratch = mkdtempSync(join(tmpdir(), 'p1-gate-'));
   const out = join(scratch, 'report.json');
   try {
-    spawnSync(
+    const run = spawnSync(
       process.execPath,
       [
         `${root}node_modules/vitest/vitest.mjs`,
@@ -87,14 +121,32 @@ export function runVitest(paths: readonly string[], extra: readonly string[] = [
         '--reporter=json',
         `--outputFile.json=${out}`,
       ],
-      { cwd: root, stdio: 'inherit' },
+      { cwd, stdio: quiet ? 'pipe' : 'inherit' },
     );
-    if (!existsSync(out)) return { numTotalTests: 0, numPassedTests: 0, testResults: [] };
-    return JSON.parse(readFileSync(out, 'utf8')) as GateReport;
+    const nothing = {
+      success: false,
+      numFailedTestSuites: 0,
+      numTotalTests: 0,
+      numPassedTests: 0,
+      testResults: [],
+    };
+    const report = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : nothing;
+    return { ...report, exitStatus: run.status };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
+
+/**
+ * What a run uses when it is not told otherwise, named so that a test can hold
+ * it to the real thing: a default that always passed would be the one path a
+ * real recording takes, and no injected runner would notice.
+ */
+export const GOLDEN_DEFAULTS = {
+  dir: `${root}tests/goldens`,
+  gate: RALLY_RESTS_ON,
+  runGate: runVitest as (paths: readonly string[]) => GateReport,
+} as const;
 
 export interface GoldenOptions {
   readonly argv: readonly string[];
@@ -116,13 +168,22 @@ function keepCommitted(fresh: string, committed: string | null): string {
 
 const readIfThere = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 
-/** `npm run golden`. Returns the exit code. */
+/** The word after a flag: '' when the flag ends the line, undefined when it is absent. */
+function argValue(argv: readonly string[], flag: string): string | undefined {
+  const at = argv.indexOf(flag);
+  return at < 0 ? undefined : (argv[at + 1] ?? '');
+}
+
+/**
+ * `npm run golden`. Returns the exit code. `--golden-dir <dir>` reads and writes
+ * the traces somewhere else, which is how the script itself is tested.
+ */
 export function runGolden(options: GoldenOptions): number {
   const {
     argv,
-    dir = `${root}tests/goldens`,
-    gate = RALLY_RESTS_ON,
-    runGate = runVitest,
+    dir = argValue(argv, '--golden-dir') ?? GOLDEN_DEFAULTS.dir,
+    gate = GOLDEN_DEFAULTS.gate,
+    runGate = GOLDEN_DEFAULTS.runGate,
     log = console.log,
     error = console.error,
   } = options;
@@ -159,8 +220,7 @@ export function runGolden(options: GoldenOptions): number {
   const rallyPath = join(dir, 'rally.trace');
   const committed = readIfThere(rallyPath);
   const record = argv.includes('--record-rally');
-  const reviewAt = argv.indexOf('--stella-review');
-  const review = reviewAt < 0 ? undefined : (argv[reviewAt + 1] ?? '');
+  const review = argValue(argv, '--stella-review');
 
   const refuse = (...why: string[]): number => {
     error([`REFUSED to replace ${rallyPath}`, ...why].join('\n'));
@@ -182,9 +242,10 @@ export function runGolden(options: GoldenOptions): number {
     const [first] = found;
     if (!first) {
       log(`${rallyPath}: equivalent, so left as it is. What differs is only what the`);
-      log('comparison allows: the clock of a write in horizontal blank, the line of one in');
-      log('vertical blank, the pixel of a visible write that still beats its deadline, and');
-      log('what a strobe was left holding.');
+      log('comparison allows (SPEC 11.1): the line of a write in vertical sync or blank;');
+      log('what a strobe was left holding; and the clock of a write, except a strobe that');
+      log('places an object, so long as PF0-PF2, GRP0, GRP1 and ENABL still beat their');
+      log('deadlines and HMOVE and RSYNC stay in horizontal blank.');
       return 0;
     }
     return refuse(
