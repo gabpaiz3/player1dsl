@@ -1,10 +1,10 @@
 # Five genres — how the language widens, and how we know it worked
 
 **Status: approved, partly done.** On 2026-12-19 the user approved rally's phase E (#24), the
-playtester (its first half, #25) and an even court for rally (in #24), all merged. The same day the
-user approved the four checks, simulated players as a fifth, and genres 3 to 5 in this order: lane
-crossing, then fixed shooter, then brick breaker. The build process below is recommended and not yet
-confirmed. Statements about what will fit or cost are estimates unless marked measured.
+playtester (its first half, #25) and an even court for rally (in #24), all merged. Later the same
+day ("yes go") the user approved the four checks; simulated players as the fifth check; genres 3 to 5 in the order lane crossing, fixed shooter, brick breaker; and building them the same way as before: a separate builder for each, an independent review of each pull request, and a merge only on green CI. The build process below is that process. The
+lane-crossing design was approved separately, on 2026-12-20. Statements about what will fit or cost
+are estimates unless marked measured.
 
 ## Goal
 

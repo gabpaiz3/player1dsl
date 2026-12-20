@@ -124,7 +124,7 @@ after that.
 Everything from here is widening the language. The order, and the five checks that make a genre
 count as working, are in
 [superpowers/specs/2026-12-19-five-genres-design.md](superpowers/specs/2026-12-19-five-genres-design.md).
-The user approved them on 2026-12-19: lane crossing, then fixed shooter, then brick breaker.
+On 2026-12-19 the user approved the four checks; simulated players as the fifth check; genres 3 to 5 in the order lane crossing, fixed shooter, brick breaker; and building them the same way as before: a separate builder for each, an independent review of each pull request, and a merge only on green CI. The lane-crossing design was approved on 2026-12-20.
 
 ## Toolchain
 

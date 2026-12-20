@@ -31,8 +31,11 @@ wants more detail than the prompt carries.
 > the `rally` design: phases A to F are done and G is next. See its section below.
 >
 > Beyond `rally`, `docs/superpowers/specs/2026-12-19-five-genres-design.md` says what makes a genre
-> count as working and which three come next. **The user approved all of it on 2026-12-19:** the
-> five checks, and lane crossing, then fixed shooter, then brick breaker. The first half of the
+> count as working and which three come next. **On 2026-12-19 the user approved** the four checks;
+> simulated players as the fifth check; genres 3 to 5 in the order lane crossing, fixed shooter,
+> brick breaker; and building them the same way as before: a separate builder for each, an
+> independent review of each pull request, and a merge only on green CI. The lane-crossing design
+> was approved on 2026-12-20. The first half of the
 > playtester it describes is merged (#25); the variant generator is not built. The fifth check,
 > simulated players, is `npm run simulate -- <game.p1>`. `npm run playtest`
 > plays a `.p1` beside an independent interpreter and stops at the first frame they disagree on. It
