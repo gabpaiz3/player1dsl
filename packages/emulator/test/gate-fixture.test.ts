@@ -10,6 +10,7 @@ import { afterAll, it } from 'vitest';
  *   afterAll  -- in a hook, after every test passed
  *   empty     -- no tests at all
  *   skip      -- its one test skipped
+ *   unhandled -- a promise rejected after its test returned
  */
 const how = process.env.P1_GATE_FIXTURE;
 if (how === 'throw') throw new Error('the gating file failed at import');
@@ -19,4 +20,10 @@ if (how === 'afterAll') {
   });
 }
 // Skipped only when asked to be, so that the gate can be seen refusing a skip.
-if (how !== 'empty') it.skipIf(how === 'skip')('runs', () => {});
+if (how !== 'empty') {
+  it.skipIf(how === 'skip')('runs', () => {
+    // Rejected after the test has returned: every test passes, and only the exit
+    // status says anything went wrong.
+    if (how === 'unhandled') setTimeout(() => Promise.reject(new Error('rejected unhandled')), 0);
+  });
+}

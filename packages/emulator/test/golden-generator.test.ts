@@ -113,6 +113,14 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     expect(said.join('\n')).toContain('needs --record-rally');
   });
 
+  it.each([[['--golden-dir']], [['--golden-dir', '--record-rally']]])(
+    'refuses %j, which names no directory',
+    (argv) => {
+      expect(runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) })).toBe(1);
+      expect(said.join('\n')).toContain('--golden-dir needs a directory');
+    },
+  );
+
   it('refuses to record past a gating test that is gone, without running the rest', () => {
     const gate = [...RALLY_RESTS_ON, 'packages/emulator/test/rally-rules-renamed.test.ts'];
     expect(run(['--record-rally'], { rallyFrames: changed, gate })).toBe(1);
@@ -175,8 +183,9 @@ describe('npm run golden', { timeout: 30_000 }, () => {
  * failed without failing a test.
  */
 describe("the gate's verdict", { timeout: 60_000 }, () => {
-  const file = 'packages/emulator/test/rally-recording.test.ts';
-  const fixture = 'packages/emulator/test/gate-fixture.test.ts';
+  // Each real run costs a vitest start, about three seconds, so they are as
+  // few as the guards allow, and on the fixture alone.
+  const file = 'packages/emulator/test/gate-fixture.test.ts';
   const failing = (how: string, fn: () => void) => {
     process.env.P1_GATE_FIXTURE = how;
     try {
@@ -187,45 +196,47 @@ describe("the gate's verdict", { timeout: 60_000 }, () => {
   };
 
   it('passes a run in which every test ran and passed', () => {
-    const report = runVitest([file, fixture], { quiet: true });
-    expect(report.numTotalTests).toBeGreaterThan(5);
-    expect(gateVerdict(report, [file, fixture])).toBeNull();
+    const report = runVitest([file], { quiet: true });
+    expect(report.numPassedTests).toBe(1);
+    expect(gateVerdict(report, [file])).toBeNull();
   });
 
   it('refuses a run that passed with tests filtered out', () => {
-    const report = runVitest([file], { extra: ['-t', 'refuses'], quiet: true });
-    expect(report.numPassedTests).toBeGreaterThan(0);
+    const report = runVitest([file], { extra: ['-t', 'nothing by this name'], quiet: true });
+    expect(report.exitStatus).toBe(0);
     expect(gateVerdict(report, [file])).toMatch(/not everything ran and passed[\s\S]*skipped/);
   });
 
+  // `throw` is run below, through a real recording.
   it.each([
-    ['throw', 'at import'],
-    ['afterAll', 'after its tests'],
-    ['empty', 'No test suite found'],
-    ['skip', 'skipped: runs'],
-  ])('refuses a gating file made to fail by %s, and names it', (how, why) => {
+    ['afterAll', `${file} failed`, 'after its tests'],
+    ['empty', `${file} failed`, 'No test suite found'],
+    ['skip', 'skipped: runs', 'skipped: runs'],
+    // Every test passed and vitest says success: only the exit status is left.
+    ['unhandled', 'vitest exited 1', 'vitest exited 1'],
+  ])('refuses a gating file made to fail by %s, and says why', (how, what, why) => {
     failing(how, () => {
-      const report = runVitest([file, fixture], { quiet: true });
-      const verdict = gateVerdict(report, [file, fixture]) ?? '';
+      const verdict = gateVerdict(runVitest([file], { quiet: true }), [file]) ?? '';
+      expect(verdict).toContain(what);
       expect(verdict).toContain(why);
-      if (how !== 'skip') expect(verdict).toContain(`${fixture} failed`);
     });
   });
 
-  it('is what a real recording runs, and it refuses one of those files', () => {
+  it('is what a real recording runs, and it refuses a file that throws at import', () => {
     expect(GOLDEN_DEFAULTS.runGate).toBe(runVitest);
     failing('throw', () => {
       const code = runGolden({
         argv: ['--record-rally'],
         dir,
         rallyFrames: changed,
-        gate: [fixture],
+        gate: [file],
         log: (line) => said.push(line),
         error: (line) => said.push(line),
       });
       expect(code).toBe(1);
     });
-    expect(said.join('\n')).toContain(`${fixture} failed`);
+    expect(said.join('\n')).toContain(`${file} failed`);
+    expect(said.join('\n')).toContain('the gating file failed at import');
     expect(inDir('rally.trace')).toBe(committed('rally.trace'));
   });
 
@@ -236,8 +247,8 @@ describe("the gate's verdict", { timeout: 60_000 }, () => {
 
   it.each([
     ['exits non-zero', { exitStatus: 1 }, 'vitest exited 1'],
-    ['says it failed', { success: false }, 'failed files'],
-    ['counts a failed file', { numFailedTestSuites: 1 }, '1 failed files'],
+    ['says it failed', { success: false }, 'failed suites'],
+    ['counts a failed suite', { numFailedTestSuites: 1 }, '1 failed suites'],
   ] as const)('refuses a run that %s, whatever else it says', (_what, over, why) => {
     expect(gateVerdict({ ...passing([file]), ...over }, [file])).toContain(why);
   });

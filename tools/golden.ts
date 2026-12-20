@@ -72,7 +72,7 @@ export function gateVerdict(report: GateReport, paths: readonly string[]): strin
   const problems: string[] = [];
   if (report.exitStatus !== 0) problems.push(`vitest exited ${report.exitStatus}`);
   if (!report.success || report.numFailedTestSuites !== 0) {
-    problems.push(`vitest reports ${report.numFailedTestSuites} failed files`);
+    problems.push(`vitest counts ${report.numFailedTestSuites} failed suites`);
   }
   for (const path of paths) {
     const file = report.testResults.find((f) => normal(f.name).endsWith(normal(path)));
@@ -183,14 +183,32 @@ function argValue(argv: readonly string[], flag: string): string | undefined {
  * the traces somewhere else, which is how the script itself is tested.
  */
 export function runGolden(options: GoldenOptions): number {
+  const dirArg = argValue(options.argv, '--golden-dir');
   const {
     argv,
-    dir = argValue(argv, '--golden-dir') ?? GOLDEN_DEFAULTS.dir,
+    dir = dirArg ?? GOLDEN_DEFAULTS.dir,
     gate = GOLDEN_DEFAULTS.gate,
     runGate = GOLDEN_DEFAULTS.runGate,
     log = console.log,
     error = console.error,
   } = options;
+  const rallyPath = join(dir, 'rally.trace');
+  const record = argv.includes('--record-rally');
+  const review = argValue(argv, '--stella-review');
+  const refuse = (...why: string[]): number => {
+    error([`REFUSED to replace ${rallyPath}`, ...why].join('\n'));
+    return 1;
+  };
+
+  // The arguments first, before minutes of work. An empty directory would be
+  // the current one, wherever that is.
+  if (dirArg !== undefined && !/^\s*[^\s-]/.test(dirArg)) {
+    error('REFUSED: --golden-dir needs a directory after it.');
+    return 1;
+  }
+  if (review !== undefined && !record) {
+    return refuse('--stella-review names a review in a recording, so it needs --record-rally too.');
+  }
 
   // tank-arena's, from the hand-written reference. Nothing a compiler does can
   // change it, so it is simply written.
@@ -221,19 +239,7 @@ export function runGolden(options: GoldenOptions): number {
   const self = compareGolden(rallyFrames, rallyFrames);
   if (self.length > 0) throw new Error(`rally fails against itself: ${self[0]?.detail}`);
 
-  const rallyPath = join(dir, 'rally.trace');
   const committed = readIfThere(rallyPath);
-  const record = argv.includes('--record-rally');
-  const review = argValue(argv, '--stella-review');
-
-  const refuse = (...why: string[]): number => {
-    error([`REFUSED to replace ${rallyPath}`, ...why].join('\n'));
-    return 1;
-  };
-
-  if (review !== undefined && !record) {
-    return refuse('--stella-review names a review in a recording, so it needs --record-rally too.');
-  }
   const recorded = rallyTraceText(rallyFrames, committed, review);
   if (committed === recorded) {
     log(`${rallyPath}: unchanged`);
