@@ -16,7 +16,7 @@ already provides everything used here.
 | `tsx` | Runs one-off TypeScript scripts (`npm run golden`) |
 | `biome` | Lint and format, gated in pre-commit |
 | `tsc --build` | Typecheck, gated in pre-commit |
-| DASM | **Dev-only** cross-check for assembler byte parity. Never a runtime or CI dependency; the parity test skips loudly without it. Its output goes to `build/reference/`, kept apart from `build/<name>.bin` where `p1 build` writes the compiler's own ROM — one shared name meant a compiler run silently replaced the baseline. |
+| DASM | Cross-check for assembler byte parity. Never a runtime dependency, and not needed locally: the parity test skips loudly without it. CI's `dasm-parity` job installs it, so that is where parity is held. Its output goes to `build/reference/`, kept apart from `build/<name>.bin` where `p1 build` writes the compiler's own ROM — one shared name meant a compiler run silently replaced the baseline. |
 | Stella | **Dev-only** reference emulator, used to validate our own emulator by agreement |
 
 Config is `vitest.config.ts` at the repository root; tests are discovered at
@@ -64,6 +64,8 @@ layer they need.
 | `rally-behaviour.test.ts` | 13 | `examples/rally/` played by joystick script and read from the trace, with no RAM read or written: the puck reversing whole at the top and bottom; one reversal over a three-frame contact with paddle 1, and one from paddle 0; a long rally that turns on paddle 1, paddle 0 and paddle 1 again; a miss on each side scoring once for the other and serving from the middle; the same room for the puck behind each paddle, and a serve within a column of their midpoint; both paddles stopping whole at both bounds and never moving sideways; each beside a test that the thing moves at all; the example and the surface fixture compiling to the same assembly |
 | `rally-golden.test.ts` | 12 | Rally against its golden, recorded from the COMPILER (see "Goldens" below): the frames and inputs are the committed script's; today's ROM matches all 340; every GRP0, GRP1 and ENABL write is in horizontal blank, so none can miss a deadline; the header says whose output it is. Seven faults edited into the emitted assembly, each rejected on the frame it first matters, and a field loop that overruns its line. One cycle more in that loop is not seen, which is asserted too |
 | `rally-golden-coverage.test.ts` | 13 | That golden's input script, read from the drawn frames and not from its notes: each paddle held at each bound with the joystick still pushing, left and right held and doing nothing, a top and a bottom bounce, a one-frame return from paddle 1, a three-frame contact with paddle 0 that turns the puck once, and a miss on each side scored and served. Its frame numbers are pinned here |
+| `golden-strobes.test.ts` | 57 | The ten registers whose value the hardware ignores, held to what the emulator does with all 256 values of every TIA register. On both goldens: three edits that only change what a strobe is left holding are accepted; a strobe missing, doubled or a line late is rejected, and so is a wrong value in each register that carries one |
+| `rally-recording.test.ts` | 9 | The guards on `--record-rally`: every test it rests on exists, and a renamed one is noticed; new frames are marked NOT YET REVIEWED until a review is named, and the committed frames keep the committed text byte for byte |
 | `tank-arena-rows.test.ts` | 3 | tank-arena's vertical bounds held to what the tank kernel draws: both clamps read from the compiled source, a whole tank mid-field, whole at yMin and yMax and a row short one step past either |
 | `scene-shapes.test.ts` | 7 | Scenes one edit away from the example, compiled and run: actors in the first band, and one of them drawn where its rule moved it; fewer scores than objects, a named movement bound, actors drawn from different sprites |
 | `later-band-scores.test.ts` | 7 | A score band after the first: it builds, positions its scores at their declared x and draws its own digits; three and four scores hold 262 lines, static and with rules; the glyph-pointer line it costs is charged under `E705`, in a scene that binds only P0 so the flip stays constructible |
@@ -74,6 +76,7 @@ layer they need.
 |---|---|---|
 | `dasm-parity.test.ts` | 6 | Byte-identical output to DASM on all six ROMs |
 | `source.test.ts` | 3 | `assembleSource` reaches the same bytes as assembling the same text from a file |
+| `assemble.test.ts` | 32 | Checks that depend on an address wait until a pass moves nothing, and are then raised at the line that failed, the first such line if there are several. A branch: in range only once forward zero-page operands shrink, forward and backward; out of range once settled, with the settled distance; and at +127/+128 and -128/-129, with and without operands shrinking. `STX zp,Y` and `STY zp,X` naming a symbol defined below, refused once settled outside 0 to $FF, $FF accepted where an early pass saw $100. One-byte operands held to DASM v2.20.17's limits, read from its source: an immediate or `.byte` from -255 to 255 (`and #~$80` is $7F), an indirect pointer up to 255 with no lower limit; `lda #label` refused and `<`/`>` kept. A name defined again accepted with the same value and refused with another, at the second definition, citing the first, in another file too. An operand not known yet sized right on the first pass, an unknown `ds` count given no room as DASM does, a chain needing 10 passes settled, and a source that never settles refused rather than returned. One local label under two global labels is accepted, which DASM, scoping only at `SUBROUTINE`, would not |
 
 ### Kernel catalog and emitter — `packages/runtime/test/`
 
@@ -108,7 +111,7 @@ layer they need.
 | `layout.test.ts` | 14 | Binding objects to bands and decomposing a scene into row groups; a block bound to the ball, `E508` for a second block in one band, `E509` for a block that disagrees with the playfield or another block, `E601` for a ball over a playfield, and `E511` for a band holding scores and actors, walled or not |
 | `ledger.test.ts` | 9 | The line ledger: the derived field height, frame-line placement, the E503 gate measured against a balance point it asserts, and `formatLedger` |
 | `rules.test.ts` | 39 | Lowering moves, score additions and collision rules to assembly, and no control found on Object.prototype; rally's phase D forms: only the chosen axis's directions, the velocity sign branch with one WSYNC an axis (41 cycles), assignment (5) and negation (12), and the edge compare holding the clamp's own constants (32 cycles for one edge, 9 a further edge) |
-| `build.test.ts` | 26 | `build` refusing, with `E708`, the rule forms it still does not lower, and lowering the four phase D did, each of which it refused; the per-action switch throwing on a kind it has no case for, in `every frame` and in `hits`; `E203` for an assigned position outside the movement bounds (x = 150 on the rally surface); an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary; `E513` one step past each bound the emitted clamp rests on, for a sprite and the ball, and for an actor taller than its band; a borderless first band's colours written in vertical blank and charged; a wall cleared before the next band's repositioning and nowhere else |
+| `build.test.ts` | 27 | `build` refusing, with `E708`, the rule forms it still does not lower, and lowering the four phase D did, each of which it refused; the per-action switch throwing on a kind it has no case for, in `every frame` and in `hits`; `E203` for an assigned position outside the movement bounds (x = 150 on the rally surface); an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary; `E513` one step past each bound the emitted clamp rests on, for a sprite and the ball, and for an actor taller than its band; a borderless first band's colours written in vertical blank and charged; a wall cleared before the next band's repositioning and nowhere else; a three-band scene with a ball, which the assembler once refused for a branch it measured before addresses settled |
 | `budget.test.ts` | 7 | The vertical-blank cycle budget, and the 48-cycle premise that the deletion of E704 rests on |
 
 ### Playtester — `packages/playtest/test/`
@@ -223,6 +226,28 @@ from a timer error, because the kernel exercises both. Two fixtures — `wsync-o
 out of RAM, because the trace is what the compiler's output is judged on. Reach into
 internals only when the constant itself is the subject, and say so in a comment.
 
+### 8. A changed test is audited, not only reviewed
+
+Changing an existing test until it passes is also how a test stops testing anything. On
+2026-12-19 an old test's scene had to change, because a new refusal correctly caught a tank
+it had placed off the screen. That was legitimate, and it was known to be only because the
+change was flagged and its author showed the test still failing on the bug it guards. On
+2026-12-20 a gate was rewritten to catch skipped tests and, in the same change, stopped
+catching a file that fails to load. So:
+
+- **Never skip, focus or delete a test to get a green run.** `it.skip`, `describe.only` and
+  the like are lint errors (`noSkippedTests`, `noFocusedTests`). A test that steps aside
+  for a missing tool, such as DASM, uses `skipIf` and says why.
+- **Every pull request lists its changes to existing tests** under a heading *Changes to
+  existing tests*: each changed line in a test file that existed before the branch, or
+  "none". Count assertions, expected values, scenes, timeouts and helpers as test changes.
+- **When that list is not "none", an independent test audit runs beside the review.** It
+  reads only those changes and asks, for each: does the test still fail on the bug its
+  comments say it guards? The auditor reintroduces that bug, or the closest fault it can,
+  and watches the changed test go red. It also flags any assertion made weaker, any check
+  replaced rather than added to, and any expected value updated to match new output without
+  an independent reason. A finding there blocks the merge like a review finding.
+
 ## What a Stella run proves
 
 `sh scripts/stella.sh` builds `examples/tank-arena` from its `.p1` and opens the
@@ -266,25 +291,34 @@ silently. That is the worst failure mode a golden has, and it is the reason
 
 `rally.trace` is worth comparing against only because of what held that output to account:
 `rally-field-emitted.test.ts` against the hand-written `examples/rally/reference/field.asm`, the
-behaviour and rule tests, and a review in Stella. Never cite it as independent proof that
-something is right.
+behaviour and rule tests, the playtester's soak, and a review in Stella. Never cite it as
+independent proof that something is right.
+
+**Neither trace can see `COLUBK`, `COLUPF` or `CTRLPF`**, because they are written once at reset,
+before recording starts: `playtest-tank-soak.test.ts` holds tank-arena's, and
+`rally-field-emitted.test.ts` holds rally's.
+
+A strobe's recorded value is not compared, because the hardware ignores it and it is only what A,
+X or Y was left holding ([SPEC §11.1](SPEC.md)).
 
 **Never regenerate a golden to make a test pass.** Find why the two disagree first. `npm run
 golden` writes tank-arena's, which no compiler change can alter. It only *checks* rally's: if the
-output differs it prints the first difference, leaves the file alone and exits 1.
+two are not equivalent it prints the first difference, leaves the file alone and exits 1.
 
 Recording rally's again is legitimate when all of these hold:
 
 1. The difference is explained, and it is the change you meant to make: the game or its input
    script changed on purpose, or the compiler now emits something different on purpose.
-2. The field band still matches the reference, and the behaviour, rule and coverage tests pass
-   without having been loosened for it. If the field kernel itself is meant to change, change
+2. The field band still matches the reference, and the behaviour, rule, coverage and soak tests
+   pass without having been loosened for it. If the field kernel itself is meant to change, change
    `field.asm` by hand first.
 3. If the picture changed, somebody has looked at it in Stella.
 
 Then run `npm run golden -- --record-rally`. It runs the tests in point 2 and refuses if one
-fails. It cannot check points 1 and 3, so say in the commit why the recording changed. A
-difference nobody can explain is a finding, not a reason to record.
+fails or is missing. It cannot check points 1 and 3. So say in the commit why the recording
+changed; and the new header says the picture is NOT YET REVIEWED, until somebody has looked and
+runs `npm run golden -- --record-rally --stella-review "who, when, what"`. A difference nobody can explain is a
+finding, not a reason to record.
 
 Input scripts are committed alongside their goldens and must exercise the rules they claim
 to cover. An idle script produces a green golden that proves almost nothing.
@@ -298,7 +332,7 @@ while the branch is still in progress. Two jobs:
 
 | Job | Runs |
 |---|---|
-| `check` | `npm run lint`, `npm run typecheck`, `npm test` |
+| `check` | `npm run lint` (`packages/` and `tools/`), `npm run typecheck`, `npm test` |
 | `dasm-parity` | Installs DASM, assembles every ROM with it, then reruns the suite so the parity tests compare against real DASM output instead of skipping |
 
 ### Test results in GitHub

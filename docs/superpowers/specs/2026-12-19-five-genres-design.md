@@ -164,6 +164,15 @@ needs the latches read and cleared band by band. The check is one function, `sha
 
 SPEC §4 already shows syntax for several of these. That syntax is a sketch, not a commitment.
 
+**These valid games stopped the build with an internal error, not a diagnostic.** They are not
+the silent kind above, so the playtester does not hold them. `packages/assembler/test/assemble.test.ts`
+holds the cause, and `packages/compiler/test/build.test.ts` builds one of the six scenes. The other
+five were built and played once, on 2026-12-20, and are not committed:
+
+| Game | What was wrong | Now |
+|---|---|---|
+| Three bands with a ball, such as a borderless field with two tanks and a ball over two 2-tank bands, heights 24, 24 and the rest. Six such scenes were found on 2026-12-20 | The assembler threw `branch out of range (142 bytes)` at a branch that settles 7 bytes away. It measured the branch on a pass whose addresses a later pass moved, once operands shrank to zero page | **Fixed**: a branch's range, and a zero-page-only operand's value, are judged only on a pass where nothing moved. A source whose addresses never settle is refused instead of returned. `packages/assembler/test/assemble.test.ts` |
+
 ## How each genre is built
 
 1. Write the game's `.p1` first, as it should read.

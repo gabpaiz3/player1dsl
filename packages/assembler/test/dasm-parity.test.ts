@@ -7,9 +7,9 @@ import { assembleFile } from '../src/index.ts';
  * The assembler's acceptance criterion, per docs/roadmap.md step 2: it must
  * produce THE SAME BYTES DASM produces.
  *
- * DASM stays a dev-only cross-check and never becomes a runtime or CI
- * dependency -- the build scripts leave its output in build/reference/ and
- * these tests compare against it.
+ * DASM stays a cross-check and never becomes a runtime dependency. The build
+ * scripts leave its output in build/reference/ and these tests compare against
+ * it. Locally it is optional; CI's `dasm-parity` job installs it.
  *
  * build/reference/ rather than build/, because `p1 build` writes the ROM the
  * COMPILER produced to build/<name>.bin. Sharing one name meant a compiler run
@@ -52,8 +52,8 @@ describe('DASM parity', () => {
     it(`assembles ${name} to the same 4096 bytes as DASM`, (context) => {
       const reference = dasmOutput(name);
       if (!reference) {
-        // DASM is a dev-only cross-check, not a CI dependency. Where it has not
-        // been run, skip loudly rather than passing vacuously.
+        // DASM is optional locally; CI's dasm-parity job runs it. Where it has
+        // not been run, skip loudly rather than passing vacuously.
         context.skip(`build/reference/${name}.bin absent -- run sh tools/build-asm.sh first`);
         return;
       }

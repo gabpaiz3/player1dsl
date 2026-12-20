@@ -9,8 +9,8 @@
   "scripts": {
     "build": "tsc --build",
     "typecheck": "tsc --build",
-    "lint": "biome check packages/",
-    "lint:fix": "biome check --write packages/",
+    "lint": "biome check packages/ tools/",
+    "lint:fix": "biome check --write packages/ tools/",
     "test": "vitest run",
     "golden": "tsx tools/gen-golden.ts",
     "playtest": "tsx packages/playtest/src/main.ts",

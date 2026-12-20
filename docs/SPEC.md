@@ -580,11 +580,16 @@ that was never committed.
 
 **Equivalence is judged on the trace, not on the bytes.** Two ROMs are equivalent when,
 driven by the same committed input script, they produce the same sequence of TIA writes:
-identical register, identical value, identical scanline, and a colour clock that meets
-that register's deadline — the pixel at which the beam first reads it. The clock itself is
-recorded for diffing but not asserted, because clock position is a function of instruction
-cycle counts, and demanding exact clocks would forbid the compiler from ever choosing a
-different-but-correct instruction sequence. That is the freedom §6.1's catalog exists to
+identical register, identical scanline, identical value where the hardware reads one, and a
+colour clock that meets that register's deadline — the pixel at which the beam first reads it.
+A strobe has no value to agree on. `RESP0`, `RESP1`, `RESM0`, `RESM1`, `RESBL`, `HMOVE`,
+`HMCLR`, `CXCLR`, `WSYNC` and `RSYNC` act on being written and ignore the data, so what a trace
+records there is only what A, X or Y was left holding. Their order and scanline are compared like
+any other write's, and so is where the beam was for the five that place an object. `RESMP0` and
+`RESMP1` are not strobes: D1 is read. The clock itself is recorded for diffing but not asserted
+for an ordinary write, because clock position is a function of instruction cycle counts, and
+demanding exact clocks would forbid the compiler from ever choosing a different-but-correct
+instruction sequence. That is the freedom §6.1's catalog exists to
 preserve; the deadline is the part that determines what appears on screen.
 
 Input scripts are committed alongside their goldens and must exercise the rules they
