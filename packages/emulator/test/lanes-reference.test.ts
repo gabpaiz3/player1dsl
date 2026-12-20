@@ -134,6 +134,7 @@ const lane = (index: number): Lane => {
 
 /** Visible lines that are neither in a lane nor in the HUD. */
 const AFTER_HUD = [12, 13, 14];
+const FIRST_AFTER_HUD = 12;
 const BOUNDARIES = TRAFFIC.flatMap((l) => [l.first - 2, l.first - 1]);
 const HUD_LINES = 12;
 const DIGIT_LINES = [3, 4, 5, 6, 7, 8, 9, 10]; // the compiler's score band
@@ -424,7 +425,7 @@ function inBlank(frame: FrameResult): string[] {
   const writes = frame.writes ?? [];
   const late = writes.filter((w) => {
     const line = w.line - first;
-    if (line < AFTER_HUD[0] || line >= 192) return false;
+    if (line < FIRST_AFTER_HUD || line >= 192) return false;
     const watched =
       HBLANK_ONLY.has(registerName(w.register)) || timingClass(w.register) === 'blank';
     return watched && w.pixel >= 0;
