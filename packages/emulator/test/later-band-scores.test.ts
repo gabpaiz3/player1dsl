@@ -57,13 +57,17 @@ const fourScores = () =>
  * vertical blank, positioning became positionLines(2) = 5, and the flip this
  * test pins stopped being constructible from whole rules (37 is not below 37).
  * Binding only P0 restores the scene's point under the new rule.
+ *
+ * CHANGED 2026-12-19. The tank was left at tank-arena's y 120, far above what
+ * the nine bands leave of the field, so it was never on screen: E513 now.
  */
 function oneFirstBandScore(): string {
   const p1 = '    score p1 at (92, 2) digits 1 start 5 color hud\n';
   const tank1 = '    actor tank1 uses tank at (110, 60) color blue controls joystick2\n';
   const move1 = '  tank1 moves with joystick2 speed 1 within field\n';
+  const tank0At = 'at (40, 120)';
   const text = base();
-  for (const line of [p1, tank1, move1]) {
+  for (const line of [p1, tank1, move1, tank0At]) {
     expect(text, 'the substitution found nothing').toContain(line);
   }
   const later = (
@@ -88,6 +92,7 @@ function oneFirstBandScore(): string {
     .replace(p1, '')
     .replace(tank1, '')
     .replace(move1, '')
+    .replace(tank0At, 'at (40, 20)')
     .replace(/\nwhen tank0 hits tank1:[\s\S]*$/, '\n')
     .replace('\nevery frame:', `\n${later}every frame:`);
 }

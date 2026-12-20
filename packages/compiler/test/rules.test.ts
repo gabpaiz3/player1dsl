@@ -346,6 +346,7 @@ describe('lowerCollision', () => {
     b: 'tank1',
     debounce: 'tank0_tank1_hit',
     actions: [{ kind: 'add' as const, variable: 'p0_score', amount: 1 }],
+    span: { file: 't.p1', offset: 0, length: 0, line: 1, column: 1 },
   };
   const LATCH = { register: 'CXPPMM', bit: 0x80 };
   const ACTIONS = lowerAdd({ kind: 'add', variable: 'p0_score', amount: 1 }, 10, '.s0');

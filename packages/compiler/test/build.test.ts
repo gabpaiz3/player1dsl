@@ -257,3 +257,117 @@ describe('an assigned position is held to the movement bounds', () => {
     ]);
   });
 });
+
+/**
+ * E513: an authored y its band does not draw. The checker takes 0 to 191, and
+ * tank0 at y 185 built a ROM with one tank in it. The limits are read from the
+ * emitted clamp, so they are the ones its movement stops at.
+ */
+describe('an actor is placed where its band draws all of it', () => {
+  const SURFACE = 'tests/fixtures/p1/rally-surface.p1';
+  const PUCK = 'actor puck is block 2x4 at (75, 96)';
+
+  function at(file: string, from: string, y: number): string | undefined {
+    const source = readFileSync(file, 'utf8');
+    expect(source).toContain(from);
+    const to = from.replace(/, \d+\)/, `, ${y})`);
+    return buildCode(check(parse(source.replace(from, to), file)));
+  }
+
+  /** Where the emitted clamp lets `<actor>_y` rest: one below `bcc`'s constant, and on `bcs`'s. */
+  function rests(file: string, actor: string): readonly [number, number] {
+    const { source } = build(check(parse(readFileSync(file, 'utf8'), file)));
+    const constant = (branch: string) =>
+      Number(new RegExp(`ldx ${actor}_y\\n +cpx #(\\d+)\\n +${branch} `).exec(source)?.[1]);
+    return [constant('bcc') - 1, constant('bcs')];
+  }
+
+  it.each([
+    ['a sprite', SOURCE, 'actor tank0 uses tank at (40, 120)', 'tank0', [9, 157]],
+    ['the ball', SURFACE, PUCK, 'puck', [5, 173]],
+  ] as const)('holds %s to the bounds its clamp rests on', (_, file, from, actor, expected) => {
+    const [yMin, yMax] = rests(file, actor);
+    expect([yMin, yMax]).toEqual(expected);
+    expect([yMin - 1, yMin, yMax, yMax + 1].map((y) => at(file, from, y))).toEqual([
+      'E513',
+      undefined,
+      undefined,
+      'E513',
+    ]);
+  });
+
+  it('gives the range, and points at the actor', () => {
+    const ir = variant('at (40, 120)', 'at (40, 185)');
+    try {
+      build(ir);
+      throw new Error('should have thrown');
+    } catch (error) {
+      const found = (error as P1Error).diagnostics;
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ code: 'E513', span: ir.scene.actors[0]?.span });
+      expect(found[0]?.message).toContain('"tank0" is at y 185');
+      expect(found[0]?.hint).toContain('9 to 157');
+    }
+  });
+
+  // `movementBounds` throws a plain Error for one of these, and only a rule used
+  // to ask it: a still actor taller than its band built, and was cut off.
+  it('refuses an actor taller than the lines its band draws, whether or not it moves', () => {
+    const strip = (height: number) =>
+      variant(
+        '  # One digit',
+        `  band strip height ${height}:\n    actor still uses tank at (20, 9) color red\n\n  # One digit`,
+      );
+    expect([buildCode(strip(8)), buildCode(strip(9))]).toEqual(['E513', undefined]);
+  });
+});
+
+/**
+ * What a band inherits from the one drawn before it. The picture is held by
+ * playtest-known-disagreements.test.ts; these hold where the code goes.
+ */
+describe('registers at the edge of a band', () => {
+  const HUD = /\n {2}# One digit[\s\S]*?start 5 color hud\n/;
+  const RULES = /\n# The TIA collision latches[\s\S]*$/;
+  const WALLS = / {4}playfield border.*\n/;
+
+  function source(edit: (text: string) => string, options = {}) {
+    return build(check(parse(edit(readFileSync(SOURCE, 'utf8')), SOURCE)), options);
+  }
+
+  it('writes a borderless first band its colours in vertical blank, and charges for them', () => {
+    const open = (text: string) => text.replace(HUD, '\n').replace(RULES, '\n').replace(WALLS, '');
+    const { source: text, budget } = source(open, { static: true });
+    const blank = text.slice(text.indexOf('MainLoop'), text.indexOf('; --- visible'));
+    expect(blank).toContain('lda #$46\n    sta COLUP0\n    lda #$86\n    sta COLUP1');
+    expect(text.split('sta COLUP0')).toHaveLength(2);
+    // Nothing else is charged to vertical blank here: no rules and no scores.
+    expect(budget.spent).toBe(10);
+  });
+
+  it('leaves the colours of every other first band where they were', () => {
+    const { source: text } = source((s) => s, { static: true });
+    const blank = text.slice(text.indexOf('MainLoop'), text.indexOf('; --- visible'));
+    expect(blank).not.toContain('COLUP');
+    expect(blank).not.toContain('PF0');
+  });
+
+  it('clears a wall before the lines that reposition the band below, and nowhere else', () => {
+    const CLEAR = 'lda #$00\n    sta PF0\n    sta PF1\n    sta PF2\n';
+    const hud = HUD.exec(readFileSync(SOURCE, 'utf8'))?.[0] ?? '';
+    expect(hud).toContain('score p1');
+    const { source: text } = source((s) =>
+      s.replace(HUD, '\n').replace('every frame:', `${hud.trimStart()}\nevery frame:`),
+    );
+    const boundary = text.indexOf('; hud transition');
+    expect(boundary).toBeGreaterThan(0);
+    const next = text.indexOf('; hud glyphs', boundary);
+    expect(text.slice(boundary, text.indexOf('jsr PosObjectX', boundary))).toContain(CLEAR);
+    expect(text.slice(boundary, next).split('sta PF0')).toHaveLength(2);
+
+    const { source: original } = source((s) => s);
+    const plain = original.indexOf('; field transition');
+    expect(plain).toBeGreaterThan(0);
+    expect(original.slice(plain, original.indexOf('; field run', plain))).not.toContain('sta PF');
+  });
+});

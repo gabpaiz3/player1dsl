@@ -78,7 +78,8 @@ export interface PlayfieldIr {
   readonly shape: 'border';
   /** Border thickness in scanlines, as authored. */
   readonly thickness: number;
-  readonly mode: 'reflect' | 'repeat' | 'asymmetric';
+  /** `asymmetric` parses and the checker refuses it (E224), so it never gets here. */
+  readonly mode: 'reflect' | 'repeat';
   readonly color: number;
   readonly band: string;
   /** Where this was written. See the note on ActorIr.span. */
@@ -162,6 +163,8 @@ export interface WhenHitsIr {
   readonly b: string;
   readonly debounce: string;
   readonly actions: readonly RuleAction[];
+  /** Where this was written. See the note on ActorIr.span. */
+  readonly span: Span;
 }
 
 /**

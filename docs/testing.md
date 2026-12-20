@@ -102,12 +102,13 @@ layer they need.
 | `parser.test.ts` | 31 | Every declaration and rule form, plus error recovery, including rally's block actor, velocity, axis adverbs, `moves by velocity`, `when ... touches`, unary minus and dotted targets; no adverb found on Object.prototype, and `E110` for a repeated actor attribute |
 | `format.test.ts` | 10 | Idempotency and byte-for-byte round-trip of both examples and of `tests/fixtures/p1/rally-surface.p1`, the joystick-pong design's whole example |
 | `tank-arena.test.ts` | 6 | The example parses and matches the reference ROM's constants |
-| `check.test.ts` | 52 | Name resolution, range checks, and that no hardware detail leaks into the game IR; rally's forms reaching the IR, and every phase A code (`E220`, `E221`, `E222`, `E707`) with the reused ones it raises; a `+=` amount range-checked, and the compiler's debounce flags out of a rule's reach |
+| `check.test.ts` | 56 | Name resolution, range checks, and that no hardware detail leaks into the game IR; rally's forms reaching the IR, and every phase A code (`E220`, `E221`, `E222`, `E707`) with the reused ones it raises; a `+=` amount range-checked, and the compiler's debounce flags out of a rule's reach; `E223` for a hit between two bands and `E224` for `mode asymmetric` |
+| `latches.test.ts` | 7 | `E514`: which gaps let two digits share a pixel, held to drawing every pair at 0 to 70 pixels; both corpus games accepted; a pair bound in another band refused, read from the binding, the ball's included |
 | `ram.test.ts` | 12 | Allocation, the stack reservation, and determinism |
 | `layout.test.ts` | 14 | Binding objects to bands and decomposing a scene into row groups; a block bound to the ball, `E508` for a second block in one band, `E509` for a block that disagrees with the playfield or another block, `E601` for a ball over a playfield, and `E511` for a band holding scores and actors, walled or not |
 | `ledger.test.ts` | 9 | The line ledger: the derived field height, frame-line placement, the E503 gate measured against a balance point it asserts, and `formatLedger` |
 | `rules.test.ts` | 39 | Lowering moves, score additions and collision rules to assembly, and no control found on Object.prototype; rally's phase D forms: only the chosen axis's directions, the velocity sign branch with one WSYNC an axis (41 cycles), assignment (5) and negation (12), and the edge compare holding the clamp's own constants (32 cycles for one edge, 9 a further edge) |
-| `build.test.ts` | 19 | `build` refusing, with `E708`, the rule forms it still does not lower, and lowering the four phase D did, each of which it refused; the per-action switch throwing on a kind it has no case for, in `every frame` and in `hits`; `E203` for an assigned position outside the movement bounds (x = 150 on the rally surface); an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary |
+| `build.test.ts` | 26 | `build` refusing, with `E708`, the rule forms it still does not lower, and lowering the four phase D did, each of which it refused; the per-action switch throwing on a kind it has no case for, in `every frame` and in `hits`; `E203` for an assigned position outside the movement bounds (x = 150 on the rally surface); an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary; `E513` one step past each bound the emitted clamp rests on, for a sprite and the ball, and for an actor taller than its band; a borderless first band's colours written in vertical blank and charged; a wall cleared before the next band's repositioning and nowhere else |
 | `budget.test.ts` | 7 | The vertical-blank cycle budget, and the 48-cycle premise that the deletion of E704 rests on |
 
 ### Playtester — `packages/playtest/test/`
@@ -124,7 +125,7 @@ interpreter to a ROM.
 | `playtest-tank-soak.test.ts` | 1 | 2,000 frames of tank-arena from one seed, with every bound reached by both tanks, contact begun, held and ended, and a score wrapped |
 | `playtest-rally-soak.test.ts` | 1 | The same for the rally surface: every bound, every edge event and both paddle hits fired and ended, both scores wrapped |
 | `playtest-known-positives.test.ts` | 42 | ROMs it must reject, made by editing the emitted assembly: the eight bugs it was built to catch, then one or more for each other thing it compares. The score wrap, a rule firing again on a held edge, and a reflected sprite are caught on edited copies of the corpus games, since neither can show them, and each copy is checked clean first. Border and band sizes the `.p1` did not give; and a failure reporting its seed, plan, frame, start, input and both values |
-| `playtest-known-disagreements.test.ts` | 4 | Unedited games the COMPILER gets wrong today: overlapping score digits, above or below the field, counted as a hit; a `hits` rule across bands; a bottom wall too thick above a HUD. Each fails when the compiler is fixed |
+| `playtest-known-disagreements.test.ts` | 19 | Unedited games the COMPILER once got wrong in silence. Six now build and agree with the interpreter: a band below a walled field, or a ball band that inherited its wall, and a borderless field first. Eight are refused, by code: `E223`, `E224`, `E513`, `E514`. Five near them, the 2026-09-07 scenes included, are not refused and agree |
 | `playtest-cli.test.ts` | 8 | `npm run playtest`'s exit code and output: frame counts that would compare nothing refused, and a failure never followed by "frames agree" |
 | `playtest-interpreter.test.ts` | 9 | The interpreter against the written semantics, with no ROM: clamps, axes, edge events on the frame the edge is reached, once per contact, never across two bands, and the wrap |
 | `playtest-geometry.test.ts` | 9 | Its movement bounds against published numbers, and the lines an actor can be drawn on measured on both games: whole at each rest, a row short one step past; and a recorder that saw nothing refusing to compare |
@@ -137,7 +138,7 @@ interpreter to a ROM.
 
 | File | Tests | Covers |
 |---|---|---|
-| `cli.test.ts` | 10 | `p1 check` and `p1 fmt` exit codes and output, including E503 on a frame that does not balance, and the rally fixture's report with its puck drawn by the ball |
+| `cli.test.ts` | 14 | `p1 check` and `p1 fmt` exit codes and output, including E503 on a frame that does not balance, and the rally fixture's report with its puck drawn by the ball; `check` refusing what `build` refuses, at the source line, for `E223`, `E224`, `E513` and `E514` |
 | `build.test.ts` | 9 | `p1 build --static`, and its ledger agreeing with `p1 check`'s |
 
 `run()` returns an exit code and never calls `process.exit`, so the CLI is tested without

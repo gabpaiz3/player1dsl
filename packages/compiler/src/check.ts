@@ -192,6 +192,7 @@ class Checker {
           this.report('E204', `no actor named "${name}"`, decl.span);
         }
       }
+      this.checkSameBand(decl, scope);
       const debounce = `${decl.a}_${decl.b}_hit`;
       debounceFlag(debounce);
       return {
@@ -199,6 +200,7 @@ class Checker {
         b: decl.b,
         debounce,
         actions: body.flatMap((stmt) => this.lowerStmt(stmt, scope)),
+        span: decl.span,
       };
     });
 
@@ -230,6 +232,24 @@ class Checker {
       touches,
       variables,
     };
+  }
+
+  /**
+   * E223: two actors that can never meet. A band is a strip of scanlines and an
+   * actor is drawn only on its own band's, so a pair in two bands shares none.
+   * The rule used to build, and fired for whatever else its two TIA objects
+   * drew: an actor and its own band-mate.
+   */
+  private checkSameBand(rule: { a: string; b: string; span: Span }, scope: Scope): void {
+    const a = scope.actors.get(rule.a);
+    const b = scope.actors.get(rule.b);
+    if (!a || !b || a.band === b.band) return;
+    this.report(
+      'E223',
+      `"${rule.a}" lives in band "${a.band}" and "${rule.b}" in band "${b.band}", so they never hit`,
+      rule.span,
+      'an actor is drawn only on the lines of its own band: put both in one band, or drop the rule',
+    );
   }
 
   /**
@@ -452,10 +472,23 @@ class Checker {
     if (decl.thickness <= 0) {
       this.report('E218', 'playfield border thickness must be at least 1 scanline', decl.span);
     }
+    let mode: PlayfieldIr['mode'] = 'reflect';
+    if (decl.mode === 'asymmetric') {
+      // It built until now, as `repeat`: the same bytes, and not a word about it.
+      this.report(
+        'E224',
+        'playfield mode "asymmetric" is not supported yet',
+        decl.span,
+        'the right half of each line would need its own playfield writes while the beam is ' +
+          'drawing it, and no kernel does that. Use "mode reflect".',
+      );
+    } else {
+      mode = decl.mode;
+    }
     return {
       shape: decl.shape,
       thickness: decl.thickness,
-      mode: decl.mode,
+      mode,
       color: this.colour(decl.color, palette, decl.span),
       band,
       span: decl.span,
