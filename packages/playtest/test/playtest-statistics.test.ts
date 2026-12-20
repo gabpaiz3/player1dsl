@@ -3,6 +3,7 @@ import {
   type Block,
   binomial,
   EVEN_WITHIN,
+  effectiveBlocks,
   estimate,
   judgeEven,
   judgeSkill,
@@ -104,6 +105,18 @@ describe('the interval', () => {
     const few = (n: number) => Array.from({ length: n }, () => ({ won: 1, of: 2 }));
     expect(estimate(few(LEAST_POINTS / 2 - 1))).toBeNull();
     expect(estimate(few(LEAST_POINTS / 2))).not.toBeNull();
+  });
+
+  it('says nothing where one block holds nearly all the points', () => {
+    const small = Array.from({ length: 9 }, () => ({ won: 1, of: 2 }));
+    // The review's case: an even pair of 2,000-point games and nine pairs of a point each.
+    expect(effectiveBlocks([{ won: 2000, of: 4000 }, ...small])).toBeLessThan(1.1);
+    expect(estimate([{ won: 2000, of: 4000 }, ...small])).toBeNull();
+    // Kish's number is the number of blocks where they are alike.
+    expect(effectiveBlocks(Array.from({ length: 12 }, () => ({ won: 3, of: 40 })))).toBeCloseTo(
+      12,
+      9,
+    );
   });
 
   it('is never narrower than the interval for that many separate points', () => {

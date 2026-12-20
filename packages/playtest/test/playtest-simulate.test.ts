@@ -304,6 +304,37 @@ describe('the command line', () => {
     expect(code).toBe(3);
   });
 
+  /** One pair of each question holding nearly all the points, and a point a game after. */
+  const lopsided: PlayAll = async (_, all) => {
+    const seen = new Map<string, number>();
+    return all.map((fixture): Score => {
+      const key = fixture.skills
+        .map(({ name }) => name)
+        .sort()
+        .join();
+      const played = seen.get(key) ?? 0;
+      seen.set(key, played + 1);
+      const first = played < 2;
+      const taken: Seat[] = apart(fixture)
+        ? Array.from({ length: first ? 91 : 1 }, () => stronger(fixture))
+        : first
+          ? Array.from({ length: 2000 }, (_, i) => (i % 2) as Seat)
+          : [(played % 2) as Seat];
+      return { taken, returns: [1, 1], frames: 600 };
+    });
+  };
+
+  it('judges neither question where one pair of games holds nearly all the points', async () => {
+    // The review's cases: an even pair of 2,000-point games and nine pairs of a point
+    // each was EVEN, 50.0% (48.2% to 51.8%); a 91-point game and nine of one point
+    // each, SKILL DECIDES. Ten blocks and 100 points, and one block's worth of either.
+    const flags = ['--pairs', '10', '--skill-pairs', '10', '--points', '2000'];
+    const { code, text } = await run([...flags, RALLY], lopsided);
+    expect(text).not.toMatch(/NaN| EVEN|SKILL DECIDES/);
+    expect(text.match(/NOT ENOUGH DATA TO TELL/g)).toHaveLength(3);
+    expect(code).toBe(3);
+  });
+
   it('judges neither question from points in one pair of games only', async () => {
     // The reviewer's case: every game reaches its limit without a point but the first
     // pair of each question. Blocks without points once counted, and two that agree

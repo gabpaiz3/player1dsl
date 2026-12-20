@@ -165,7 +165,7 @@ function percent(share: number, digits = 1): string {
 
 function shown(e: Estimate | null, blocks: string): string {
   if (!e)
-    return `a share nobody can know from this: it takes ${LEAST_BLOCKS} ${blocks} with a point in them, and ${LEAST_POINTS} points`;
+    return `a share nobody can know from this: it takes ${LEAST_BLOCKS} ${blocks} with a point in them, and ${LEAST_POINTS} points spread over them, not most in a few`;
   const interval = `${percent(e.low)} to ${percent(e.high)}`;
   return `${percent(e.share)} of ${e.points} points (95% interval ${interval}, ${e.blocks} ${blocks} with points)`;
 }

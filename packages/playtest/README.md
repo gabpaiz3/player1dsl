@@ -130,8 +130,9 @@ streaky points whose true share is known: it contains it 93 to 97 times in 100, 
 tosses would manage under 85.
 
 **It judges nothing from scarce points.** Only games or pairs in which a point was played count, and
-it takes 10 of them and 100 points between them; and the interval is never narrower than the one
-for that many separate points. Fewer than 100 points cannot tell 60% from 50% even if every point
+it takes 10 of them and 100 points between them, spread so that they count as 10 (Kish's effective
+number, (sum of points)^2 / sum of points^2: one game holding nearly all of them counts as about
+one); and the interval is never narrower than the one for that many separate points. Fewer than 100 points cannot tell 60% from 50% even if every point
 were a separate toss. Before this (fixed 2026-12-20), forty pairs of games that ran out of time with
 no point, and one pair with two, were called EVEN, and SKILL DECIDES, from two points.
 

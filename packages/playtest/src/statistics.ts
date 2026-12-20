@@ -70,6 +70,20 @@ export const LEAST_BLOCKS = 10;
 export const LEAST_POINTS = 100;
 
 /**
+ * How many blocks the estimate really rests on: Kish's effective number,
+ * (sum of w)^2 / (sum of w^2), where w is a block's points. Blocks of equal size give
+ * their number; one block holding nearly all the points gives about one. Ten blocks
+ * of which one has 4,000 points and nine have 2 are one block's worth, and its
+ * scatter can say nothing. Chosen over a cap on any one block's share because it
+ * needs no second threshold: it asks for `LEAST_BLOCKS` again, of blocks that count.
+ */
+export function effectiveBlocks(blocks: readonly Block[]): number {
+  const sum = blocks.reduce((total, { of }) => total + of, 0);
+  const squares = blocks.reduce((total, { of }) => total + of * of, 0);
+  return squares === 0 ? 0 : (sum * sum) / squares;
+}
+
+/**
  * Wilson's 95% interval for `won` of `of` independent points: the narrowest an
  * interval may be. Blocks that happen to agree scatter by nothing, and their own
  * interval would be no width at all; streaks make points say less than tosses, never
@@ -85,7 +99,7 @@ export function binomial(won: number, of: number): { low: number; high: number }
 
 /**
  * The share over all blocks, or null where nothing can be said: too few blocks with
- * points, or too few points. A ratio estimate, because a game stopped by its time
+ * points, too few points, or points so unevenly spread that too few blocks carry them. A ratio estimate, because a game stopped by its time
  * limit has fewer points than the rest and should weigh less. The interval is the
  * t interval over blocks, widened where needed to the binomial one for the points.
  */
@@ -93,7 +107,9 @@ export function estimate(all: readonly Block[]): Estimate | null {
   const blocks = all.filter(({ of }) => of > 0);
   const points = blocks.reduce((sum, { of }) => sum + of, 0);
   const n = blocks.length;
-  if (n < LEAST_BLOCKS || points < LEAST_POINTS) return null;
+  if (n < LEAST_BLOCKS || points < LEAST_POINTS || effectiveBlocks(blocks) < LEAST_BLOCKS) {
+    return null;
+  }
   const won = blocks.reduce((sum, { won }) => sum + won, 0);
   const share = won / points;
   const squares = blocks.reduce((sum, { won, of }) => sum + (won - share * of) ** 2, 0);
