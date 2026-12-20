@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parse } from '../src/index.ts';
+import { P1Error, parse } from '../src/index.ts';
 
 const header = 'game "Tank Arena"\ntarget ntsc\ncartridge 4k\n';
 
@@ -284,5 +286,195 @@ describe('parser', () => {
       const diagnostics = (error as { diagnostics?: unknown[] }).diagnostics ?? [];
       expect(diagnostics.length).toBeGreaterThan(1);
     }
+  });
+});
+
+/**
+ * Lane crossing, phase A: the `lanes` block and its rule forms
+ * (docs/superpowers/specs/2026-12-19-lane-crossing-design.md).
+ */
+describe('parser: the lanes block', () => {
+  const FROG = readFileSync(
+    fileURLToPath(new URL('../../../tests/fixtures/p1/frog-crossing-surface.p1', import.meta.url)),
+    'utf8',
+  );
+
+  /** The design's example with one edit, after asserting the text it edits is there. */
+  function edited(from: string, to: string): string {
+    expect(FROG).toContain(from); // testing.md 3: a missed edit would test the fixture
+    return FROG.replace(from, to);
+  }
+
+  /** Every diagnostic code the parser raises, in order; [] when it parses. */
+  function parseCodes(src: string): string[] {
+    try {
+      parse(src, 't.p1');
+    } catch (error) {
+      if (error instanceof P1Error) return error.diagnostics.map((d) => d.code);
+      throw error;
+    }
+    return [];
+  }
+
+  function sceneOf(src: string) {
+    const scene = parse(src, 't.p1').decls.find((d) => d.kind === 'scene');
+    if (scene?.kind !== 'scene') throw new Error('no scene');
+    return scene;
+  }
+
+  /** A scene whose only lanes block holds `lines`, each at the lanes block's indent. */
+  const lanes = (...lines: string[]) =>
+    `${header}\nscene s:\n  background b\n\n  lanes road:\n${lines.map((l) => `    ${l}\n`).join('')}`;
+
+  it('parses a lanes block', () => {
+    const scene = sceneOf(FROG);
+    expect(scene.bands.map((b) => b.name)).toEqual(['hud']);
+    expect(scene.lanes).toHaveLength(1);
+    const [road] = scene.lanes;
+    expect(road?.name).toBe('road');
+    expect(road?.bandsAbove).toBe(1);
+    expect(road?.items).toHaveLength(11);
+    expect(road?.items.map((i) => i.kind)).toEqual([...Array(10).fill('lane'), 'crosser']);
+    expect(road?.items[0]).toMatchObject({
+      kind: 'lane',
+      name: 'goal',
+      height: null,
+      color: 'grass',
+      traffic: null,
+    });
+    expect(road?.items[2]).toMatchObject({
+      kind: 'lane',
+      name: null,
+      color: 'asphalt',
+      traffic: {
+        shape: { kind: 'sprite', sprite: 'car' },
+        x: 20,
+        color: 'yellow',
+        direction: 'left',
+        speed: 1,
+        copies: { count: 2, spacing: 'close' },
+      },
+    });
+    expect(road?.items[1]).toMatchObject({ traffic: { direction: 'right', copies: null } });
+    expect(road?.leading).toEqual([
+      'Top to bottom, as they are drawn. No heights: the lanes share what the HUD leaves.',
+    ]);
+  });
+
+  it('reads height, color and with as keywords, never as a lane name', () => {
+    const [road] = sceneOf(lanes('lane height 20 color grass', 'lane color asphalt')).lanes;
+    expect(road?.items[0]).toMatchObject({ kind: 'lane', name: null, height: 20 });
+    expect(road?.items[1]).toMatchObject({ kind: 'lane', name: null, height: null });
+    const [named] = sceneOf(lanes('lane top height 16 color grass')).lanes;
+    expect(named?.items[0]).toMatchObject({ name: 'top', height: 16, color: 'grass' });
+  });
+
+  it('reads `with block WxH` as block traffic, for the checker to refuse', () => {
+    const [road] = sceneOf(
+      lanes('lane color asphalt with block 8x6 at 4 color red moving left speed 1'),
+    ).lanes;
+    expect(road?.items[0]).toMatchObject({
+      traffic: { shape: { kind: 'block', width: 8, height: 6 } },
+    });
+  });
+
+  it('parses the crosser', () => {
+    const [road] = sceneOf(FROG).lanes;
+    expect(road?.items.at(-1)).toMatchObject({
+      kind: 'crosser',
+      name: 'frog',
+      shape: { kind: 'sprite', sprite: 'frog' },
+      x: 76,
+      lane: 'start',
+      color: 'green',
+      controls: 'joystick1',
+      velocity: null,
+    });
+  });
+
+  it('parses the rule forms', () => {
+    const decls = parse(FROG, 't.p1').decls;
+    const every = decls.find((d) => d.kind === 'everyFrame');
+    if (every?.kind !== 'everyFrame') throw new Error('no every frame');
+    expect(every.body[0]).toMatchObject({
+      kind: 'move',
+      actor: 'traffic',
+      axes: 'both',
+      by: { kind: 'own' },
+      within: 'road',
+    });
+    expect(every.body[1]).toMatchObject({
+      kind: 'hop',
+      actor: 'frog',
+      control: 'joystick1',
+      within: 'road',
+    });
+    const hits = decls.find((d) => d.kind === 'whenHits');
+    expect(hits).toMatchObject({ a: 'frog', b: 'traffic' });
+    expect(hits?.kind === 'whenHits' && hits.body[1]).toMatchObject({
+      kind: 'return',
+      actor: 'frog',
+      lane: 'start',
+    });
+    const reaches = decls.find((d) => d.kind === 'whenReaches');
+    expect(reaches).toMatchObject({ kind: 'whenReaches', actor: 'frog', lane: 'goal' });
+    expect(reaches?.kind === 'whenReaches' && reaches.body.map((s) => s.kind)).toEqual([
+      'addAssign',
+      'return',
+    ]);
+  });
+
+  it('E137 for a playfield, or anything else but a lane or the crosser, in a lanes block', () => {
+    expect(parseCodes(lanes('lane color grass'))).toEqual([]);
+    expect(
+      parseCodes(lanes('lane color grass', 'playfield border thickness 8, mode reflect, color c')),
+    ).toContain('E137');
+    expect(parseCodes(lanes('lane color grass', 'score p0 at (60, 2) color c'))).toContain('E137');
+  });
+
+  it.each([
+    ['moving up', 'moving right', 'moving up'],
+    ['copies 2 sideways', 'copies 2 close', 'copies 2 sideways'],
+    ['a lane without color', 'lane goal color grass', 'lane goal'],
+    ['a lane with only a height', 'lane goal color grass', 'lane goal height 16'],
+    ['traffic without a speed', 'moving right speed 1\n', 'moving right\n'],
+  ])('E138 for %s', (_, from, to) => {
+    expect(parseCodes(FROG)).toEqual([]);
+    expect(parseCodes(edited(from, to))).toContain('E138');
+  });
+
+  it('E117 for a crosser at (76, 100), with a hint that a crosser has a lane', () => {
+    try {
+      parse(edited('at 76 in start', 'at (76, 100)'), 't.p1');
+      throw new Error('should have thrown');
+    } catch (error) {
+      const [found] = (error as P1Error).diagnostics;
+      expect(found?.code).toBe('E117');
+      expect(found?.hint).toContain('a crosser has a lane, not a y: `at X in LANE`');
+    }
+  });
+
+  it('E110 for color twice on the crosser', () => {
+    expect(parseCodes(edited('color green', 'color green color red'))).toEqual(['E110']);
+  });
+
+  it('still parses a block crosser and a crosser velocity, for the checker to refuse', () => {
+    const src = edited('actor frog uses frog at 76', 'actor frog is block 8x8 at 76');
+    expect(sceneOf(src).lanes[0]?.items.at(-1)).toMatchObject({
+      kind: 'crosser',
+      shape: { kind: 'block', width: 8, height: 8 },
+    });
+    const fast = edited('controls joystick1\n', 'controls joystick1 velocity (1, 1)\n');
+    expect(sceneOf(fast).lanes[0]?.items.at(-1)).toMatchObject({ velocity: { vx: 1, vy: 1 } });
+  });
+
+  it('E133 for hops or returns missing with, within or to', () => {
+    // The fixture parses clean, so the E133 is the edit's. Before the lanes
+    // forms existed, `traffic moves within road` raised E133 by itself.
+    expect(parseCodes(FROG)).toEqual([]);
+    const first = (from: string, to: string) => parseCodes(edited(from, to))[0];
+    expect(first('frog hops with joystick1', 'frog hops joystick1')).toBe('E133');
+    expect(first('joystick1 within road', 'joystick1 road')).toBe('E133');
+    expect(first('frog returns to start\n\nwhen', 'frog returns start\n\nwhen')).toBe('E133');
   });
 });

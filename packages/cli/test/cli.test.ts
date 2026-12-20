@@ -205,3 +205,29 @@ describe('p1 check and p1 build refuse the same games', () => {
     }
   });
 });
+
+/**
+ * Lane crossing, phase A: the design's example parses and checks, and both
+ * commands refuse it at the layout until phase C draws lanes.
+ */
+describe('p1 check and p1 build refuse a lanes block until phase C', () => {
+  const FROG = 'tests/fixtures/p1/frog-crossing-surface.p1';
+
+  it.each([
+    ['check', ['check']],
+    ['build --static', ['build', '--static']],
+    ['build', ['build']],
+  ])('p1 %s refuses the fixture with E515, and exits 1', async (_, command) => {
+    expect(readFileSync(FROG, 'utf8')).toContain('lanes road:');
+    const folder = mkdtempSync(join(tmpdir(), 'p1-'));
+    const io = capture();
+    const extra = command[0] === 'build' ? ['-o', join(folder, 'out.bin')] : [];
+    const exit = await run([command[0] ?? '', FROG, ...command.slice(1), ...extra]);
+    const errors = io.errors();
+    io.restore();
+    expect(exit).toBe(1);
+    expect(errors).toContain('E515');
+    expect(errors).toContain('lanes block "road"');
+    expect(errors).toContain('1 error');
+  });
+});

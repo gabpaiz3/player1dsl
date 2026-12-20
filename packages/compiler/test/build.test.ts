@@ -448,3 +448,44 @@ when ball0 touches b0 left or right:
     expect(build(check(parse(SCENE, 'lab.p1'))).rom.byteLength).toBe(4096);
   });
 });
+
+/**
+ * Lane crossing, phase A: the three lanes rule kinds reach no lowering until
+ * phase D. Each is refused in every context, with E708, rather than dropped.
+ * The layout refuses every lanes block first (E515), so the IR is tank-arena's
+ * with the action added by hand, as the exhaustive-switch tests above do.
+ */
+describe('build refuses the lanes rule forms with E708, until phase D', () => {
+  const lanesActions: readonly (readonly [string, RuleAction])[] = [
+    ['a hop', { kind: 'hop', actor: 'tank0', control: 'joystick1', within: 'road' }],
+    ['a traffic move', { kind: 'traffic', within: 'road' }],
+    ['a return', { kind: 'return', actor: 'tank0', lane: 9 }],
+  ];
+
+  it.each(lanesActions)('%s in every frame', (_, action) => {
+    const ir = variant(MOVE, MOVE);
+    expect(buildCode(ir)).toBeUndefined(); // the edit is what is refused
+    const edited = { ...ir, everyFrame: { actions: [...ir.everyFrame.actions, action] } };
+    expect(buildCode(edited)).toBe('E708');
+  });
+
+  it.each(lanesActions)('%s in a hits rule', (_, action) => {
+    const ir = variant(MOVE, MOVE);
+    const [hit] = ir.collisions;
+    expect(hit).toBeDefined();
+    const edited = {
+      ...ir,
+      collisions: [{ ...(hit as WhenHitsIr), actions: [...(hit as WhenHitsIr).actions, action] }],
+    };
+    expect(buildCode(edited)).toBe('E708');
+  });
+
+  it('a reaches rule, which nothing lowers and nothing else reads', () => {
+    const ir = variant(MOVE, MOVE);
+    const reach = { actor: 'tank0', lane: 0, actions: [], span: ir.collisions[0]?.span };
+    expect(reach.span).toBeDefined();
+    expect(buildCode({ ...ir, reaches: [reach as ReturnType<typeof check>['reaches'][0]] })).toBe(
+      'E708',
+    );
+  });
+});
