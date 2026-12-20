@@ -50,6 +50,23 @@ export function sharedLatches(game: GameIr, ir: LayoutIr): Diagnostic[] {
   return game.collisions.flatMap((rule): Diagnostic[] => {
     const a = boundTo(rule.a);
     const b = boundTo(rule.b);
+    // A holder with no binding used to return [] here, and the rule passed
+    // this check without being checked. The checker refuses a rule about a
+    // name nothing declares, and bindObjects raises its own diagnostics (E501,
+    // E508, E510, E511) before this runs, so an unbound holder is the
+    // compiler's bug: an Error, not a P1Error. It makes a missed `traffic`
+    // binding loud when lane crossing's phase C binds the lanes.
+    for (const [holder, binding] of [
+      [rule.a, a],
+      [rule.b, b],
+    ] as const) {
+      if (!binding) {
+        throw new Error(
+          `"when ${rule.a} hits ${rule.b}": "${holder}" has no TIA object bound to it, so ` +
+            'whether another band can set its latch cannot be checked',
+        );
+      }
+    }
     // `when tank0 hits tank0`: one object, no pair. `collisionLatch` refuses it.
     if (!a || !b || a.object === b.object) return [];
 
