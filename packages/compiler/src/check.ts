@@ -9,9 +9,11 @@
 import {
   type ActorDecl,
   type Assign,
+  type CrosserDecl,
   type Diagnostic,
   type Expr,
   type MemberRef,
+  type MoveStmt,
   type NameRef,
   P1Error,
   type PaletteDecl,
@@ -22,6 +24,8 @@ import {
   type Span,
   type SpriteDecl,
   type Stmt,
+  type TrafficDecl,
+  type WhenReachesDecl,
   type WhenTouchesDecl,
 } from '@player1dsl/parser';
 import { NTSC_VISIBLE_LINES } from '@player1dsl/runtime';
@@ -30,13 +34,18 @@ import type {
   ActorShape,
   AssignValue,
   BandIr,
+  CrosserIr,
   GameIr,
+  LaneIr,
+  LanesIr,
   PlayfieldIr,
   RuleAction,
   ScoreIr,
   SpriteIr,
+  TrafficIr,
   Variable,
   WhenHitsIr,
+  WhenReachesIr,
   WhenTouchesIr,
 } from './ir.ts';
 
@@ -56,6 +65,31 @@ const BYTE_MAX = 255;
 /** The widths CTRLPF's D4-D5 can give the ball. SPEC 3. */
 const BLOCK_WIDTHS: readonly number[] = [1, 2, 4, 8];
 
+/** Every car of a lanes block. Reserved: no actor or crosser may be named it (E238). */
+const TRAFFIC = 'traffic';
+/** A car's speed, in pixels a frame (E234). */
+const TRAFFIC_SPEEDS: readonly number[] = [1, 2, 3];
+/** E231's hint: what may stand beside a lanes block. */
+const BESIDE_LANES =
+  'beside a lanes block, a scene has at most one band, above the lanes, holding only scores';
+/** What hops and returns are for, in E236's hints. */
+const LANE_STATE_HINT =
+  'the crosser moves only by `hops` and `returns`, and the cars only by `traffic moves within`';
+
+/**
+ * What a rule needs to know of the lanes block: its lanes by name, and the
+ * crosser, if one was declared (E232 when not). `start` is the crosser's lane
+ * when it named a lane that exists, so E240 is not raised against a lane E239
+ * already refused.
+ */
+interface LanesScope {
+  readonly name: string;
+  readonly named: ReadonlyMap<string, number>;
+  readonly lanes: readonly LaneIr[];
+  readonly crosser: CrosserIr | null;
+  readonly start: number | null;
+}
+
 /**
  * What a rule may see: every actor by name, every band, and every piece of
  * state with its type. `velocity` names the state that holds a velocity
@@ -67,6 +101,13 @@ interface Scope {
   readonly variables: ReadonlyMap<string, Variable>;
   readonly velocity: ReadonlySet<string>;
   readonly scores: ReadonlySet<string>;
+  /** Null in a scene without lanes, where every lanes form is E239. */
+  readonly lanes: LanesScope | null;
+  /**
+   * The lanes block's state, allocated but out of every rule's reach (E236):
+   * each name, with what it holds for the message.
+   */
+  readonly laneState: ReadonlyMap<string, string>;
 }
 
 /** A literal, through any number of unary minuses; null for anything else. */
@@ -89,6 +130,7 @@ function unreachable(node: never): never {
 
 class Checker {
   readonly diagnostics: Diagnostic[] = [];
+  private lanes: LanesScope | null = null;
 
   private report(code: string, message: string, span: Span, hint?: string): void {
     this.diagnostics.push(hint ? { code, message, span, hint } : { code, message, span });
@@ -103,6 +145,7 @@ class Checker {
     const everyFrameStmts: Stmt[] = [];
     const whenHits: { decl: { a: string; b: string; span: Span }; body: readonly Stmt[] }[] = [];
     const whenTouches: WhenTouchesDecl[] = [];
+    const whenReaches: WhenReachesDecl[] = [];
 
     for (const decl of program.decls) {
       switch (decl.kind) {
@@ -149,7 +192,8 @@ class Checker {
           whenTouches.push(decl);
           break;
         case 'whenReaches':
-          throw new Error('the checker cannot check "reaches" yet');
+          whenReaches.push(decl);
+          break;
         default:
           unreachable(decl);
       }
@@ -165,6 +209,10 @@ class Checker {
     const sceneIr = this.collectScene(scene, palette, spriteNames);
     const variables = this.collectVariables(sceneIr);
     const known = new Map(variables.map((v) => [v.name, v]));
+    // Allocated after `known` is built, as the debounce flags are, so no rule
+    // can write them: `hops`, `returns` and `traffic moves` are the only
+    // writers. A rule that names one gets E236, which says so, not E208.
+    const laneState = this.laneState(sceneIr.lanes, variables);
     const scope: Scope = {
       actors: new Map(sceneIr.actors.map((a) => [a.name, a])),
       bands: new Set(sceneIr.bands.map((b) => b.name)),
@@ -175,6 +223,8 @@ class Checker {
           .flatMap((a) => [`${a.name}_vx`, `${a.name}_vy`]),
       ),
       scores: new Set(sceneIr.scores.map((s) => `${s.name}_score`)),
+      lanes: this.lanes,
+      laneState,
     };
     // A debounce flag is allocated but NOT put in `known`. It is the
     // compiler's, and a rule that could write it -- `puck_paddle_hit = 1` --
@@ -189,12 +239,17 @@ class Checker {
     };
 
     const collisions: WhenHitsIr[] = whenHits.map(({ decl, body }) => {
-      for (const name of [decl.a, decl.b]) {
-        if (!scope.actors.has(name)) {
-          this.report('E204', `no actor named "${name}"`, decl.span);
+      // A rule about the crosser or the traffic takes its own branch, before
+      // the actor lookup: neither is an actor, and the pair never shares a
+      // band, so E204 and E223 would both be wrong about it.
+      if (!this.checkLaneHits(decl, scope)) {
+        for (const name of [decl.a, decl.b]) {
+          if (!scope.actors.has(name)) {
+            this.report('E204', `no actor named "${name}"`, decl.span);
+          }
         }
+        this.checkSameBand(decl, scope);
       }
-      this.checkSameBand(decl, scope);
       const debounce = `${decl.a}_${decl.b}_hit`;
       debounceFlag(debounce);
       return {
@@ -207,7 +262,17 @@ class Checker {
     });
 
     const touches: WhenTouchesIr[] = whenTouches.map((decl) => {
-      this.checkTouches(decl, scope);
+      const crosser = scope.lanes?.crosser;
+      if (crosser && decl.actor === crosser.name) {
+        this.report(
+          'E236',
+          `"${decl.actor}" is the crosser, which touches no edge`,
+          decl.span,
+          `${LANE_STATE_HINT}. A rule about where it got to is "when ${decl.actor} reaches LANE"`,
+        );
+      } else {
+        this.checkTouches(decl, scope);
+      }
       // Named from the actor and its SORTED edges, so `top or bottom` and
       // `bottom or top` are one rule to the allocator (E302 if both exist),
       // while `left` and `right` are two.
@@ -222,6 +287,23 @@ class Checker {
       };
     });
 
+    // No debounce: it fires on the frame a hop enters the lane, and a hop
+    // cannot enter the lane it is already in.
+    const reaches: WhenReachesIr[] = whenReaches.map((decl) => {
+      let lane = 0;
+      if (this.laneSubject(decl.actor, 'reaches', decl.span, scope)) {
+        const index = scope.lanes?.named.get(decl.lane);
+        if (index === undefined) this.noLane(decl.lane, decl.span, scope);
+        else lane = index;
+      }
+      return {
+        actor: decl.actor,
+        lane,
+        actions: decl.body.flatMap((stmt) => this.lowerStmt(stmt, scope)),
+        span: decl.span,
+      };
+    });
+
     if (this.diagnostics.length > 0) throw new P1Error(this.diagnostics);
     return {
       title,
@@ -232,8 +314,84 @@ class Checker {
       everyFrame,
       collisions,
       touches,
+      reaches,
       variables,
     };
+  }
+
+  /**
+   * `when CROSSER hits traffic`, and every other `hits` rule naming the crosser
+   * or `traffic`. True when the rule is about the lanes, which then gets E241,
+   * E239 or nothing, and never E204 or E223: the crosser and the cars are not
+   * actors, and are not in a band.
+   */
+  private checkLaneHits(rule: { a: string; b: string; span: Span }, scope: Scope): boolean {
+    const crosser = scope.lanes?.crosser?.name;
+    const names = [rule.a, rule.b];
+    if (!names.includes(TRAFFIC) && (crosser === undefined || !names.includes(crosser))) {
+      return false;
+    }
+    const lanes = scope.lanes;
+    if (!lanes) {
+      this.report(
+        'E239',
+        `"when ${rule.a} hits ${rule.b}" names the traffic, and this scene has no lanes block`,
+        rule.span,
+        '`traffic` is every car of a lanes block',
+      );
+      return true;
+    }
+    // No crosser is E232's, said once at the block.
+    if (!lanes.crosser || (rule.a === lanes.crosser.name && rule.b === TRAFFIC)) return true;
+    this.report(
+      'E241',
+      `"when ${rule.a} hits ${rule.b}": only the crosser hits traffic`,
+      rule.span,
+      `write it "when ${lanes.crosser.name} hits traffic", the crosser first`,
+    );
+    return true;
+  }
+
+  /**
+   * Whether `actor` may hop, reach or return: only the crosser does. Raises
+   * E239 with no lanes block, E241 for the traffic or a band's actor, and E204
+   * for a name that is neither. False also when the block has no crosser,
+   * which E232 has already said.
+   */
+  private laneSubject(actor: string, verb: string, span: Span, scope: Scope): boolean {
+    const lanes = scope.lanes;
+    if (!lanes) {
+      this.report(
+        'E239',
+        `"${actor} ${verb}" is a lanes form, and this scene has no lanes block`,
+        span,
+        'only the crosser of a lanes block hops, reaches and returns',
+      );
+      return false;
+    }
+    const crosser = lanes.crosser;
+    if (!crosser) return false;
+    if (actor === crosser.name) return true;
+    if (actor === TRAFFIC || scope.actors.has(actor)) {
+      this.report(
+        'E241',
+        `"${actor} ${verb}": only the crosser ${verb}`,
+        span,
+        `the crosser of lanes block "${lanes.name}" is "${crosser.name}"`,
+      );
+    } else {
+      this.report('E204', `no actor named "${actor}"`, span);
+    }
+    return false;
+  }
+
+  private noLane(lane: string, span: Span, scope: Scope): void {
+    this.report(
+      'E239',
+      `no lane named "${lane}" in lanes block "${scope.lanes?.name}"`,
+      span,
+      'a lane is named on its own line: `lane NAME color C`',
+    );
   }
 
   /**
@@ -339,6 +497,7 @@ class Checker {
     for (const band of decl.bands) {
       bands.push({ name: band.name, height: band.height, span: band.span });
       for (const item of band.items) {
+        if (item.kind === 'actor' && item.name === TRAFFIC) this.reserved(item.span);
         if (item.kind === 'actor')
           actors.push(this.collectActor(item, band.name, palette, spriteNames));
         else if (item.kind === 'score') scores.push(this.collectScore(item, band.name, palette));
@@ -365,7 +524,274 @@ class Checker {
       actors,
       scores,
       playfields,
+      lanes: this.collectLanes(decl, palette, spriteNames),
     };
+  }
+
+  /** E238: `traffic` means every car of a lanes block, so nothing else may be called it. */
+  private reserved(span: Span): void {
+    this.report(
+      'E238',
+      `"${TRAFFIC}" is reserved: it means every car of a lanes block`,
+      span,
+      'give this one another name',
+    );
+  }
+
+  /**
+   * The scene's lanes block, its lanes and its crosser, with every structural
+   * refusal: E231 for what stands beside it, E232 for the crosser count, E233
+   * for traffic where two objects would be placed at once, E242 for a lane
+   * name used twice, and the per-lane codes. Null with no lanes block, and
+   * also with no crosser, which is E232 and so never reaches the IR.
+   */
+  private collectLanes(
+    decl: SceneDecl,
+    palette: Map<string, number>,
+    spriteNames: Set<string>,
+  ): LanesIr | null {
+    const [block, ...extra] = decl.lanes;
+    if (!block) return null;
+
+    for (const more of extra) {
+      this.report(
+        'E231',
+        `scene "${decl.name}" has a second lanes block, "${more.name}"`,
+        more.span,
+        `${BESIDE_LANES}, and one lanes block`,
+      );
+    }
+    decl.bands.forEach((band, index) => {
+      if (index >= block.bandsAbove) {
+        this.report('E231', `band "${band.name}" is below the lanes`, band.span, BESIDE_LANES);
+      } else if (index > 0) {
+        this.report(
+          'E231',
+          `band "${band.name}" is a second band beside lanes block "${block.name}"`,
+          band.span,
+          BESIDE_LANES,
+        );
+      } else {
+        const other = band.items.find((item) => item.kind !== 'score');
+        if (other) {
+          this.report(
+            'E231',
+            `band "${band.name}" holds ${other.kind === 'actor' ? `actor "${other.name}"` : 'a playfield'}, beside lanes block "${block.name}"`,
+            other.span,
+            BESIDE_LANES,
+          );
+        }
+      }
+    });
+
+    const lanes: LaneIr[] = [];
+    const named = new Map<string, number>();
+    const crossers: CrosserDecl[] = [];
+    for (const item of block.items) {
+      if (item.kind === 'crosser') {
+        crossers.push(item);
+        continue;
+      }
+      const index = lanes.length;
+      if (item.name !== null) {
+        if (named.has(item.name)) {
+          this.report(
+            'E242',
+            `two lanes are named "${item.name}"`,
+            item.span,
+            'a rule or the crosser names a lane, so a name must mean one lane',
+          );
+        } else {
+          named.set(item.name, index);
+        }
+      }
+      lanes.push({
+        name: item.name,
+        index,
+        height: item.height,
+        color: this.colour(item.color, palette, item.span),
+        traffic: item.traffic && this.collectTraffic(item.traffic, index, palette, spriteNames),
+        span: item.span,
+      });
+    }
+
+    if (crossers.length === 0) {
+      this.report(
+        'E232',
+        `lanes block "${block.name}" has no crosser`,
+        block.span,
+        'add one: `actor NAME uses ART at X in LANE color C controls joystick1`',
+      );
+    }
+    for (const more of crossers.slice(1)) {
+      this.report(
+        'E232',
+        `lanes block "${block.name}" has a second crosser, "${more.name}"`,
+        more.span,
+        'a lanes block has exactly one crosser',
+      );
+    }
+    const [first] = crossers;
+    const start = first ? (named.get(first.lane) ?? null) : null;
+    const crosser = first
+      ? this.collectCrosser(first, block.name, start, palette, spriteNames)
+      : null;
+
+    for (const lane of lanes) {
+      if (!lane.traffic) continue;
+      if (lane.index === 0) {
+        this.report(
+          'E233',
+          `the top lane of "${block.name}" has traffic`,
+          lane.span,
+          'the top lane takes no traffic: its car and the crosser would be placed at once under ' +
+            'the HUD, which nobody has measured',
+        );
+      } else if (start !== null && lane.index === start) {
+        this.report(
+          'E233',
+          `the crosser's starting lane, "${lane.name}", has traffic`,
+          lane.span,
+          '`returns` puts the crosser back here, so it must be safe: the starting lane takes no ' +
+            'traffic',
+        );
+      }
+    }
+
+    this.lanes = { name: block.name, named, lanes, crosser, start };
+    return crosser ? { name: block.name, lanes, crosser, span: block.span } : null;
+  }
+
+  private collectTraffic(
+    decl: TrafficDecl,
+    index: number,
+    palette: Map<string, number>,
+    spriteNames: Set<string>,
+  ): TrafficIr {
+    let sprite = '';
+    if (decl.shape.kind === 'block') {
+      this.report(
+        'E235',
+        `lane ${index}'s traffic is a block`,
+        decl.span,
+        "a lane's cars are drawn by a player object from sprite art: `with car at X ...`",
+      );
+    } else {
+      sprite = decl.shape.sprite;
+      if (!spriteNames.has(sprite)) this.report('E202', `no sprite named "${sprite}"`, decl.span);
+    }
+    // 0 to 159, not E510's 149: a lane boundary has its own positioning path
+    // for 150 to 159 (design, "Why x of 150 to 159 works").
+    this.position(decl.x, 0, decl.span);
+    if (!TRAFFIC_SPEEDS.includes(decl.speed)) {
+      this.report(
+        'E234',
+        `lane ${index}'s traffic has speed ${decl.speed}`,
+        decl.span,
+        'a car moves 1, 2 or 3 pixels a frame',
+      );
+    }
+    const copies = decl.copies;
+    if (copies && copies.count !== 2 && copies.count !== 3) {
+      this.report(
+        'E237',
+        `lane ${index}'s traffic asks for ${copies.count} copies`,
+        decl.span,
+        'the hardware draws 2 or 3 copies; for one car, leave `copies` out',
+      );
+    } else if (copies?.count === 3 && copies.spacing === 'wide') {
+      this.report(
+        'E237',
+        `lane ${index}'s traffic asks for three wide copies`,
+        decl.span,
+        'the hardware has no three wide copies: three close or medium, or two wide',
+      );
+    }
+    return {
+      sprite,
+      x: decl.x,
+      color: this.colour(decl.color, palette, decl.span),
+      direction: decl.direction,
+      speed: decl.speed,
+      copies: (copies?.count ?? 1) as TrafficIr['copies'],
+      spacing: copies?.spacing ?? null,
+      variable: `traffic_x_${index}`,
+    };
+  }
+
+  private collectCrosser(
+    decl: CrosserDecl,
+    block: string,
+    start: number | null,
+    palette: Map<string, number>,
+    spriteNames: Set<string>,
+  ): CrosserIr {
+    if (decl.name === TRAFFIC) this.reserved(decl.span);
+    let sprite = '';
+    if (decl.shape.kind === 'block') {
+      this.report(
+        'E235',
+        `crosser "${decl.name}" is a block`,
+        decl.span,
+        'a crosser is drawn by a player object from sprite art: `actor NAME uses ART ...`',
+      );
+    } else {
+      sprite = decl.shape.sprite;
+      if (!spriteNames.has(sprite)) this.report('E202', `no sprite named "${sprite}"`, decl.span);
+    }
+    this.position(decl.x, 0, decl.span);
+    if (start === null) {
+      this.report(
+        'E239',
+        `no lane named "${decl.lane}" in lanes block "${block}"`,
+        decl.span,
+        'a lane is named on its own line: `lane NAME color C`',
+      );
+    }
+    if (decl.velocity) {
+      this.report(
+        'E236',
+        `crosser "${decl.name}" has a velocity`,
+        decl.span,
+        `${LANE_STATE_HINT}: drop \`velocity\``,
+      );
+    }
+    return {
+      name: decl.name,
+      sprite,
+      color: this.colour(decl.color, palette, decl.span),
+      x: decl.x,
+      lane: start ?? 0,
+      controls: decl.controls,
+      state: { x: `${decl.name}_x`, lane: `${decl.name}_lane`, held: `${decl.name}_held` },
+      span: decl.span,
+    };
+  }
+
+  /**
+   * The lanes block's state, pushed onto `variables`, and its names with what
+   * each holds. Lane i's cars share `traffic_x_<i>`; it ends in a digit, so it
+   * cannot collide with a generated `_x`, `_y`, `_vx`, `_vy`, `_score`, `_hit`
+   * or `_touch` name.
+   */
+  private laneState(lanes: LanesIr | null, variables: Variable[]): Map<string, string> {
+    const state = new Map<string, string>();
+    if (!lanes) return state;
+    for (const lane of lanes.lanes) {
+      if (!lane.traffic) continue;
+      variables.push({ name: lane.traffic.variable, type: 'byte', initial: lane.traffic.x });
+      state.set(lane.traffic.variable, `the x of lane ${lane.index}'s traffic`);
+    }
+    const { crosser } = lanes;
+    variables.push(
+      { name: crosser.state.x, type: 'byte', initial: crosser.x },
+      { name: crosser.state.lane, type: 'byte', initial: crosser.lane },
+      { name: crosser.state.held, type: 'bool', initial: 1 },
+    );
+    state.set(crosser.state.x, `the x of crosser "${crosser.name}"`);
+    state.set(crosser.state.lane, `the lane of crosser "${crosser.name}"`);
+    state.set(crosser.state.held, `whether crosser "${crosser.name}"'s stick is still held`);
+    return state;
   }
 
   private collectActor(
@@ -516,6 +942,17 @@ class Checker {
   private lowerStmt(stmt: Stmt, scope: Scope): RuleAction[] {
     switch (stmt.kind) {
       case 'move': {
+        const lanes = scope.lanes;
+        if (lanes?.crosser && stmt.actor === lanes.crosser.name) {
+          this.report(
+            'E236',
+            `"${stmt.actor}" is the crosser, which hops and does not move`,
+            stmt.span,
+            `write "${stmt.actor} hops with ${lanes.crosser.controls ?? 'joystick1'} within ${lanes.name}"`,
+          );
+          return [];
+        }
+        if (stmt.by.kind === 'own' || stmt.actor === TRAFFIC) return this.lowerTraffic(stmt, scope);
         const actor = scope.actors.get(stmt.actor);
         if (!actor) {
           this.report('E204', `no actor named "${stmt.actor}"`, stmt.span);
@@ -558,7 +995,6 @@ class Checker {
             },
           ];
         }
-        if (stmt.by.kind === 'own') throw new Error('the checker cannot check "moves within" yet');
         const speed = stmt.by.speed.kind === 'number' ? stmt.by.speed.value : 0;
         if (stmt.by.speed.kind !== 'number') {
           this.report('E207', 'movement speed must be a literal number', stmt.span);
@@ -573,8 +1009,39 @@ class Checker {
           },
         ];
       }
+      case 'hop': {
+        if (!this.laneSubject(stmt.actor, 'hops', stmt.span, scope)) return [];
+        if (stmt.within !== scope.lanes?.name) {
+          this.noLanes(stmt.within, stmt.span, scope);
+          return [];
+        }
+        return [{ kind: 'hop', actor: stmt.actor, control: stmt.control, within: stmt.within }];
+      }
+      case 'return': {
+        if (!this.laneSubject(stmt.actor, 'returns', stmt.span, scope)) return [];
+        const index = scope.lanes?.named.get(stmt.lane);
+        if (index === undefined) {
+          this.noLane(stmt.lane, stmt.span, scope);
+          return [];
+        }
+        const start = scope.lanes?.start ?? null;
+        if (start === null) return [];
+        if (index !== start) {
+          const name = scope.lanes?.lanes[start]?.name;
+          this.report(
+            'E240',
+            `"${stmt.actor}" can return only to its starting lane, "${name}"`,
+            stmt.span,
+            '`returns` puts the crosser back where it was declared, the one lane that is ' +
+              `kept free of traffic: "${stmt.actor} returns to ${name}"`,
+          );
+          return [];
+        }
+        return [{ kind: 'return', actor: stmt.actor, lane: index }];
+      }
       case 'addAssign': {
         const name = this.variableName(stmt.target);
+        if (this.writesLaneState(name, stmt.span, scope)) return [];
         if (!scope.variables.has(name)) {
           this.report('E208', `no state named "${name}"`, stmt.span);
         }
@@ -610,6 +1077,7 @@ class Checker {
       }
       case 'assign': {
         const name = this.variableName(stmt.target);
+        if (this.writesLaneState(name, stmt.span, scope)) return [];
         const target = scope.variables.get(name);
         if (!target) {
           this.report('E208', `no state named "${name}"`, stmt.span);
@@ -622,6 +1090,65 @@ class Checker {
         this.report('E209', `"${stmt.kind}" is not supported in phase 1 rules`, stmt.span);
         return [];
     }
+  }
+
+  /**
+   * `traffic moves within road`, and every other move that is a lanes form:
+   * one whose subject is `traffic`, or that has no control or velocity. Only
+   * the traffic moves by its own speed, and only that way (E241).
+   */
+  private lowerTraffic(stmt: MoveStmt, scope: Scope): RuleAction[] {
+    const lanes = scope.lanes;
+    if (!lanes) {
+      this.report(
+        'E239',
+        `"${stmt.actor} moves within ${stmt.within}" is a lanes form, and this scene has no lanes block`,
+        stmt.span,
+        'only the traffic of a lanes block moves by its own speed; an actor moves with a ' +
+          'control or by velocity',
+      );
+      return [];
+    }
+    if (stmt.actor !== TRAFFIC) {
+      this.report(
+        'E241',
+        `"${stmt.actor}" has no speed of its own: only the traffic moves without a control`,
+        stmt.span,
+        `"traffic moves within ${lanes.name}" moves every car by its own speed`,
+      );
+      return [];
+    }
+    if (stmt.by.kind !== 'own' || stmt.axes !== 'both') {
+      this.report(
+        'E241',
+        "the traffic moves by each car's own speed, with no control, velocity or adverb",
+        stmt.span,
+        `write "traffic moves within ${lanes.name}"`,
+      );
+      return [];
+    }
+    if (stmt.within !== lanes.name) {
+      this.noLanes(stmt.within, stmt.span, scope);
+      return [];
+    }
+    return [{ kind: 'traffic', within: stmt.within }];
+  }
+
+  private noLanes(name: string, span: Span, scope: Scope): void {
+    this.report(
+      'E239',
+      `no lanes block named "${name}"`,
+      span,
+      `this scene's lanes block is "${scope.lanes?.name}"`,
+    );
+  }
+
+  /** E236 for a rule that writes the lanes block's state, which is the compiler's. */
+  private writesLaneState(name: string, span: Span, scope: Scope): boolean {
+    const what = scope.laneState.get(name);
+    if (what === undefined) return false;
+    this.report('E236', `"${name}" is ${what}, and no rule may write it`, span, LANE_STATE_HINT);
+    return true;
   }
 
   /**
