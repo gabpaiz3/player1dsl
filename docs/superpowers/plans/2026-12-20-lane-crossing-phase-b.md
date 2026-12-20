@@ -89,7 +89,7 @@ The known-positive is `PosObjectX` at x 150: 263 lines, already measured (`docs/
 | `tests/fixtures/tia/lane-position.asm` | `PosLaneX` alone: one boundary, P1 at `CAR_X`, patched 0 to 159 |
 | `examples/frog-crossing/reference/lanes.asm` | the reference kernel, with the frame above. RAM sets every case |
 | `tests/fixtures/lanes/spare-above.asm` | known-positive: the reference with the spike's centring, so an odd spare row goes above. In lane 7 that lights the lane's last line |
-| `packages/emulator/test/support/lane-rows.ts` | `laneRows(frame: FrameResult): LaneRow[]`, one per visible line: `{ line, colubk, grp0, grp1, nusiz1 }`, held at the line's first visible pixel, replayed from the trace like `drawn()` |
+| `packages/emulator/test/support/lane-rows.ts` | `laneRows(frame: FrameResult): LaneRow[]`, one per visible line: `{ line, colubk, colup1, grp0, grp1, nusiz1 }`, held at the line's first visible pixel, replayed from the trace like `drawn()` |
 | `packages/emulator/test/lanes-reference.test.ts` | the tests in Task 3 |
 | `packages/emulator/test/positioning-gap.test.ts` | `lane-position` in the page-safety list, and the 0-159 sweep |
 | `packages/emulator/test/support/roms.ts` | the three ROMs in `ROM_SOURCES` |
@@ -130,6 +130,7 @@ Every test runs on two consecutive frames. The RAM cases are:
   - "colours every visible line as the frame table says". All 192 `colubk` values: boundary line 1 has the previous lane's colour, line 101 has lane 4's, and lines 14 and every boundary line 2 are $00.
   - "holds GRP0 and GRP1 at 0 on every boundary line and the three after the HUD". The known-positive is `spare-above`: lane 7's last row smears, so `grp1` (and `grp0`, with the frog in lane 7) is non-zero on lines 155 and 156.
   - "draws each car's top row first, at (traffic_x_i + 3) mod 160". It is on lane lines 4 to 11, and 0 to 7 in lane 7. `spare-above` is the known-positive, with lines 5 to 12 and 1 to 8.
+  - "draws each car in its own lane's colour". `colup1` on every row of each traffic lane is that lane's car colour, including lane 5 after the lane without traffic, and the HUD's digits are in the HUD colour. The known-positive is the reference patched to write lane 2's car colour one lane late, through `fixtureSource`.
   - "wraps copies 16, 32 and 64 pixels apart". A car at 150 with 2 close lights pixels at both edges. Use `Objects`' presence, not a screenshot.
   - "draws the frog only in its lane, at frog_x + 3". It is on lines 4 to 11, 0 to 7 in lane 7, and 5 to 12 in the start lane. P0's pixel is the same in lanes 1, 7 and 9, so no boundary `HMOVE` moved it.
   - "sets the P0/P1 latch exactly when the frog overlaps a car in its own lane". It reads RAM `hit`, with a comment saying why: the latch is the subject. The cases:
