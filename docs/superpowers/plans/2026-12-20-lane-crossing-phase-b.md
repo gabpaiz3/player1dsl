@@ -124,6 +124,13 @@ Every test runs on two consecutive frames. The RAM cases are:
 - the frog in lanes 0, 1, 4, 7, 8 and 9;
 - cars at x 0, 149, 150 and 159;
 - each `NUSIZ1` setting.
+- **Widened after review, 2026-12-20:** the frog in **every** lane, 0 to 9, under two traffic patterns with a **different x in every lane**: `{1:7, 2:150, 3:33, 5:159, 6:101, 7:149, 8:157}` and `{1:158, 2:3, 3:155, 5:60, 6:152, 7:0, 8:91}`. Each lane's car is checked against that lane's own x. The cases above put every car at one x and the frog in six lanes. With them, these mutations passed every test:
+  - a lane wired to another lane's x;
+  - a frog compare off by one, drawing the frog in two lanes;
+  - a lane's frog pointer left at `Blank`.
+- Also added after review:
+  - `COLUP0` in the HUD's colour on lines 0 to 11, and in the frog's from line 12;
+  - every `HMOVE` after the HUD at clock 6, in the reference's own copy of `PosLaneX`.
 
 - [ ] Write the failing tests in `lanes-reference.test.ts`:
   - "is 4096 bytes, 262 lines split 3/37/192/30, in every case".
@@ -163,6 +170,10 @@ Every test runs on two consecutive frames. The RAM cases are:
 
 - [ ] `docs/kernel-measurements.md`: a "Lane crossing's lane kernel" section with every prediction, its measurement, and a Stella verdict column, left blank for the orchestrator. `docs/testing.md`: the rows.
 - [ ] Run `npm run check` and confirm `git diff --stat origin/main -- packages/*/src` is empty. Push, run `git rev-parse HEAD origin/lane-crossing-phase-b`, and open the PR. It is not merged until the Stella column is filled.
+
+## For phase C
+
+- **Compare the full write trace case by case against the reference.** For each case, take every TIA write (register, value, line, clock) from the emitted ROM and from `lanes.asm`, using the wide cases above with the frog in every lane, and require them to match. A check of the picture alone missed per-lane wiring here. A check of blank alone missed a clock moved within blank.
 
 ## Left open on purpose
 
