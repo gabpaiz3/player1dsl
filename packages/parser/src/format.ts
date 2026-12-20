@@ -25,10 +25,14 @@
 
 import type {
   ActorDecl,
+  ActorShape,
   BandDecl,
   BandItem,
+  CrosserDecl,
   Decl,
   Expr,
+  LaneDecl,
+  LanesDecl,
   MoveAxes,
   Program,
   SpriteDecl,
@@ -72,19 +76,24 @@ function statement(stmt: Stmt, depth: number, out: string[]): void {
   comments(stmt.leading, depth, out);
   const pad = INDENT.repeat(depth);
   switch (stmt.kind) {
-    case 'hop':
-    case 'return':
-      throw new Error(`the formatter cannot write "${stmt.kind}" yet`);
     case 'move': {
-      if (stmt.by.kind === 'own') throw new Error('the formatter cannot write "moves within" yet');
       const adverb = ADVERBS[stmt.axes];
+      // `traffic moves within road` has no source: each car moves by its own speed.
       const by =
         stmt.by.kind === 'velocity'
-          ? 'by velocity'
-          : `with ${stmt.by.control} speed ${expr(stmt.by.speed)}`;
-      out.push(`${pad}${stmt.actor} moves ${adverb}${by} within ${stmt.within}`);
+          ? 'by velocity '
+          : stmt.by.kind === 'own'
+            ? ''
+            : `with ${stmt.by.control} speed ${expr(stmt.by.speed)} `;
+      out.push(`${pad}${stmt.actor} moves ${adverb}${by}within ${stmt.within}`);
       return;
     }
+    case 'hop':
+      out.push(`${pad}${stmt.actor} hops with ${stmt.control} within ${stmt.within}`);
+      return;
+    case 'return':
+      out.push(`${pad}${stmt.actor} returns to ${stmt.lane}`);
+      return;
     case 'assign':
       out.push(`${pad}${expr(stmt.target)} = ${expr(stmt.value)}`);
       return;
@@ -100,6 +109,10 @@ function statement(stmt: Stmt, depth: number, out: string[]): void {
       }
       return;
     }
+    // Until lane crossing's phase A this switch had no default, so a statement
+    // kind it did not know was written as nothing, and `p1 fmt` deleted it.
+    default:
+      unreachable(stmt);
   }
 }
 
@@ -132,6 +145,8 @@ function bandItem(item: BandItem, out: string[]): void {
     case 'actor':
       out.push(`${pad}${actor(item)}`);
       return;
+    default:
+      unreachable(item);
   }
 }
 
@@ -145,6 +160,52 @@ function actor(item: ActorDecl): string {
   const velocity =
     item.velocity === null ? '' : ` velocity (${item.velocity.vx}, ${item.velocity.vy})`;
   return `actor ${item.name} ${shape} at (${item.x}, ${item.y}) color ${item.color}${controls}${velocity}`;
+}
+
+/** The art of a crosser or of traffic: `uses frog` and `is block 8x8`, or `car` and `block 8x6`. */
+function art(shape: ActorShape): string {
+  return shape.kind === 'block' ? `block ${shape.width}x${shape.height}` : shape.sprite;
+}
+
+/** The design's order: `lane [NAME] [height N] color C[ with ART at X color C moving DIR speed N[ copies N SPACING]]`. */
+function lane(item: LaneDecl): string {
+  const name = item.name === null ? '' : ` ${item.name}`;
+  const height = item.height === null ? '' : ` height ${item.height}`;
+  const t = item.traffic;
+  const traffic =
+    t === null
+      ? ''
+      : ` with ${art(t.shape)} at ${t.x} color ${t.color} moving ${t.direction} speed ${t.speed}` +
+        (t.copies === null ? '' : ` copies ${t.copies.count} ${t.copies.spacing}`);
+  return `lane${name}${height} color ${item.color}${traffic}`;
+}
+
+/** `actor NAME uses ART at X in LANE color C[ controls J][ velocity (vx, vy)]` */
+function crosser(item: CrosserDecl): string {
+  const shape = item.shape.kind === 'block' ? `is ${art(item.shape)}` : `uses ${art(item.shape)}`;
+  const controls = item.controls === null ? '' : ` controls ${item.controls}`;
+  const velocity =
+    item.velocity === null ? '' : ` velocity (${item.velocity.vx}, ${item.velocity.vy})`;
+  return `actor ${item.name} ${shape} at ${item.x} in ${item.lane} color ${item.color}${controls}${velocity}`;
+}
+
+function lanes(decl: LanesDecl, out: string[]): void {
+  comments(decl.leading, 1, out);
+  out.push(`${INDENT}lanes ${decl.name}:`);
+  const pad = INDENT.repeat(2);
+  for (const item of decl.items) {
+    comments(item.leading, 2, out);
+    switch (item.kind) {
+      case 'lane':
+        out.push(`${pad}${lane(item)}`);
+        break;
+      case 'crosser':
+        out.push(`${pad}${crosser(item)}`);
+        break;
+      default:
+        unreachable(item);
+    }
+  }
 }
 
 function band(decl: BandDecl, out: string[]): void {
@@ -178,13 +239,24 @@ function declaration(decl: Decl, out: string[]): void {
       sprite(decl, out);
       return;
     case 'scene': {
-      if (decl.lanes.length > 0) throw new Error('the formatter cannot write "lanes" yet');
       out.push(`scene ${decl.name}:`);
       out.push(`${INDENT}background ${decl.background}`);
-      for (const b of decl.bands) {
+      // Each lanes block goes back where it was written, between the bands, so
+      // a band below the lanes stays below them for the checker to refuse.
+      const lanesAfter = (count: number) =>
+        decl.lanes.filter((block) => block.bandsAbove === count);
+      for (const block of lanesAfter(0)) {
+        out.push('');
+        lanes(block, out);
+      }
+      decl.bands.forEach((b, index) => {
         out.push('');
         band(b, out);
-      }
+        for (const block of lanesAfter(index + 1)) {
+          out.push('');
+          lanes(block, out);
+        }
+      });
       return;
     }
     case 'everyFrame': {
@@ -202,8 +274,11 @@ function declaration(decl: Decl, out: string[]): void {
       for (const stmt of decl.body) statement(stmt, 1, out);
       return;
     }
-    case 'whenReaches':
-      throw new Error('the formatter cannot write "reaches" yet');
+    case 'whenReaches': {
+      out.push(`when ${decl.actor} reaches ${decl.lane}:`);
+      for (const stmt of decl.body) statement(stmt, 1, out);
+      return;
+    }
     default:
       unreachable(decl);
   }
