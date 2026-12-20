@@ -612,18 +612,38 @@ otherwise swallow every golden silently, so a test would appear to pass against 
 that was never committed.
 
 **Equivalence is judged on the trace, not on the bytes.** Two ROMs are equivalent when,
-driven by the same committed input script, they produce the same sequence of TIA writes:
-identical register, identical scanline, identical value where the hardware reads one, and a
-colour clock that meets that register's deadline — the pixel at which the beam first reads it.
-A strobe has no value to agree on. `RESP0`, `RESP1`, `RESM0`, `RESM1`, `RESBL`, `HMOVE`,
-`HMCLR`, `CXCLR`, `WSYNC` and `RSYNC` act on being written and ignore the data, so what a trace
-records there is only what A, X or Y was left holding. Their order and scanline are compared like
-any other write's, and so is where the beam was for the five that place an object. `RESMP0` and
-`RESMP1` are not strobes: D1 is read. The clock itself is recorded for diffing but not asserted
-for an ordinary write, because clock position is a function of instruction cycle counts, and
-demanding exact clocks would forbid the compiler from ever choosing a different-but-correct
-instruction sequence. That is the freedom §6.1's catalog exists to
-preserve; the deadline is the part that determines what appears on screen.
+driven by the same committed input script, they produce the same sequence of TIA writes, in
+the same order. `WSYNC` is not part of it: it is never recorded, because the frame's structure
+(its length and region split, which are compared) already says where every line ends. For each
+write that is recorded:
+
+- **the register** must be the same;
+- **the value** must be the same where the hardware reads one. `RESP0`, `RESP1`, `RESM0`,
+  `RESM1`, `RESBL`, `HMOVE`, `HMCLR`, `CXCLR` and `RSYNC` act on being written and ignore the
+  data, so what is recorded for them is only what A, X or Y was left holding, and it is not
+  compared. `RESMP0` and `RESMP1` are not strobes: their D1 is read;
+- **the scanline** must be the same from line 40 on, the visible region and overscan. Above it,
+  in vertical sync and blank, no write's line is compared, only its place in the order, because
+  rules there branch and a compiler is free to lay them out differently;
+- **the beam position** is held only for some registers:
+  - the five strobes that place an object must land on the same pixel. One limitation: a
+    strobe in horizontal blank is recorded as pixel -1, so two such strobes compare equal
+    whatever their clocks. Whether the hardware places their object identically is not
+    checked here;
+  - `HMOVE` and `RSYNC` must land in horizontal blank;
+  - `PF0`, `PF1`, `PF2`, `GRP0`, `GRP1` and `ENABL`, written in the visible region, must
+    land before their deadline: the pixel at which the beam first reads them, fixed for
+    the playfield and at the object's position for the others (`readDeadline`);
+  - **no other write has a deadline**. A `COLUxx`, `ENAM0` or `ENAM1` write is held to its
+    line and nothing finer, so one that lands late, after the beam has drawn part of the
+    line with the old value, still compares equal. A defect of that kind has to be caught
+    by a picture or a focused test.
+
+The clock itself is recorded for diffing but not asserted for any other write, because
+clock position is a function of instruction cycle counts, and demanding exact clocks would
+forbid the compiler from ever choosing a different-but-correct instruction sequence. That
+is the freedom §6.1's catalog exists to preserve; the deadline is the part that determines
+what appears on screen.
 
 Input scripts are committed alongside their goldens and must exercise the rules they
 claim to cover. A script that idles produces a green golden proving little, so scripts

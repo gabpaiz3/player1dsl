@@ -606,6 +606,7 @@ comparison against extracted data first asserts that the extraction found someth
    | `ENABL` written after the paddles are computed | 0 |
    | three cycles more in the field loop (77 of 76) | 0, as 434 lines |
    | the `hits` debounce never cleared | **green**: each paddle is hit once. `rally-behaviour`'s long rally catches it |
+   | the `hits` debounce never set for paddle 1 only | **green**: its contact lasts one frame. Until the strobe fix it was red at 133, only through what `CXCLR` was left holding. `rally-behaviour` and the playtester's soak catch it |
    | the `touches` debounce never set | **green**: the puck is on an edge for one frame, then bounces or is served. `rally-rules` catches it |
    | the puck's colour | **green**: `COLUPF` is written once at reset, before recording starts. `rally-field-emitted` catches it |
    | one cycle more in the field loop (75) | **green**: nothing leaves horizontal blank. `rally-field-emitted` pins the 74 |

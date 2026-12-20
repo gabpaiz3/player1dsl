@@ -1,0 +1,286 @@
+import { spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  type GateReport,
+  GOLDEN_DEFAULTS,
+  type GoldenOptions,
+  gateVerdict,
+  runGolden,
+  runVitest,
+} from '../../../tools/golden.ts';
+import type { GoldenFrame } from '../src/index.ts';
+import { compileRally, playRally, RALLY_RESTS_ON, rallyScript } from './support/rally-golden.ts';
+
+/**
+ * `npm run golden` itself, run against copies of the committed traces in a
+ * temporary directory. Each refusal is a guard a person relies on without seeing
+ * it work, and a review once switched three of them off with the suite staying
+ * green. So each one is driven here, through the same function the script calls.
+ *
+ * The gate's test run is replaced by a report written here: the real one takes
+ * half a minute and is exercised in `the gate's verdict` below.
+ */
+
+const frames: readonly GoldenFrame[] = [...playRally(compileRally().rom, rallyScript())].map(
+  (f) => f.golden,
+);
+/** The same frames with one visible write gone from the first: not equivalent. */
+const changed: readonly GoldenFrame[] = frames.map((frame, i) =>
+  i === 0 ? { ...frame, records: frame.records.filter((r, j) => j !== 30 || r.line < 40) } : frame,
+);
+
+const passing = (paths: readonly string[]): GateReport => ({
+  exitStatus: 0,
+  success: true,
+  numFailedTestSuites: 0,
+  numTotalTests: paths.length,
+  numPassedTests: paths.length,
+  testResults: paths.map((name) => ({
+    name: `/repo/${name}`,
+    status: 'passed',
+    assertionResults: [{ fullName: `${name} works`, status: 'passed' }],
+  })),
+});
+
+let dir = '';
+let gateRuns = 0;
+let said: string[] = [];
+const committed = (name: string) => readFileSync(`tests/goldens/${name}`, 'utf8');
+const inDir = (name: string) => readFileSync(join(dir, name), 'utf8');
+
+function run(argv: readonly string[], over: Partial<GoldenOptions> = {}): number {
+  return runGolden({
+    argv,
+    dir,
+    rallyFrames: frames,
+    runGate: (paths) => {
+      gateRuns += 1;
+      return passing(paths);
+    },
+    log: (line) => said.push(line),
+    error: (line) => said.push(line),
+    ...over,
+  });
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'p1-golden-'));
+  for (const name of ['tank-arena.trace', 'rally.trace']) {
+    copyFileSync(`tests/goldens/${name}`, join(dir, name));
+  }
+  gateRuns = 0;
+  said = [];
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('npm run golden', { timeout: 30_000 }, () => {
+  it('leaves both committed traces byte for byte, and passes', () => {
+    expect(run([])).toBe(0);
+    expect(inDir('tank-arena.trace')).toBe(committed('tank-arena.trace'));
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
+    expect(said.join('\n')).toContain('unchanged');
+  });
+
+  it('refuses a change it is not asked to record, and touches nothing', () => {
+    expect(run([], { rallyFrames: changed })).toBe(1);
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
+    expect(said.join('\n')).toMatch(/REFUSED[\s\S]*no longer does what it recorded/);
+  });
+
+  it('leaves alone a change the comparison allows, and passes', () => {
+    // What CXCLR was left holding, in the first frame: compared by nobody.
+    const text = committed('rally.trace').replace(/ CXCLR \$01/, ' CXCLR $00');
+    expect(text).not.toBe(committed('rally.trace'));
+    writeFileSync(join(dir, 'rally.trace'), text);
+    expect(run([])).toBe(0);
+    expect(inDir('rally.trace')).toBe(text);
+    expect(said.join('\n')).toContain('equivalent, so left as it is');
+  });
+
+  it('refuses a review named outside a recording', () => {
+    expect(run(['--stella-review', 'six captures'])).toBe(1);
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
+    expect(said.join('\n')).toContain('needs --record-rally');
+  });
+
+  it.each([[['--golden-dir']], [['--golden-dir', '--record-rally']]])(
+    'refuses %j, which names no directory',
+    (argv) => {
+      expect(runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) })).toBe(1);
+      expect(said.join('\n')).toContain('--golden-dir needs a directory');
+    },
+  );
+
+  it('refuses to record past a gating test that is gone, without running the rest', () => {
+    const gate = [...RALLY_RESTS_ON, 'packages/emulator/test/rally-rules-renamed.test.ts'];
+    expect(run(['--record-rally'], { rallyFrames: changed, gate })).toBe(1);
+    expect(gateRuns).toBe(0);
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
+    expect(said.join('\n')).toContain('rally-rules-renamed');
+  });
+
+  it('refuses to record past a gate that skipped a test', () => {
+    const skipped = (paths: readonly string[]): GateReport => {
+      const report = passing(paths);
+      const [first, ...rest] = report.testResults;
+      if (!first) throw new Error('no gate');
+      return {
+        ...report,
+        numPassedTests: report.numPassedTests - 1,
+        testResults: [
+          { ...first, assertionResults: [{ fullName: 'a skipped one', status: 'skipped' }] },
+          ...rest,
+        ],
+      };
+    };
+    expect(run(['--record-rally'], { rallyFrames: changed, runGate: skipped })).toBe(1);
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
+    expect(said.join('\n')).toContain('skipped: a skipped one');
+  });
+
+  it('records past a gate that passed, and says nobody has looked at the picture', () => {
+    expect(run(['--record-rally'], { rallyFrames: changed })).toBe(0);
+    expect(gateRuns).toBe(1);
+    const written = inDir('rally.trace');
+    expect(written).not.toBe(committed('rally.trace'));
+    expect(written).toContain('NOT YET REVIEWED');
+    expect(written).not.toContain('Equality is asserted on (line, register, value)');
+    expect(said.join('\n')).toContain('NOT YET REVIEWED');
+    expect(said.join('\n')).toContain('--record-rally --stella-review "who, when, what"');
+  });
+
+  /** Without its own refusal it would reach `parseGolden(null)` and crash instead. */
+  it('refuses, rather than crashing, when there is no trace to check', () => {
+    unlinkSync(join(dir, 'rally.trace'));
+    expect(run([])).toBe(1);
+    expect(said.join('\n')).toMatch(/REFUSED[\s\S]*It does not exist/);
+  });
+
+  it('will not record frames that fail against themselves', () => {
+    // PF0 is read at a fixed pixel, so a write to it at pixel 150 is late on any line.
+    const [first, ...rest] = frames;
+    if (!first) throw new Error('no frames');
+    const pf0 = { line: 100, endLine: 100, register: 0x0d, value: 0, pixel: 150 };
+    const late = [{ ...first, records: [...first.records, pf0] }, ...rest];
+    expect(() => run(['--record-rally'], { rallyFrames: late })).toThrow(/fails against itself/);
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
+  });
+});
+
+/**
+ * Real vitest runs, small ones, so that what the verdict reads is what vitest
+ * writes. `gate-fixture.test.ts` fails on request in the ways a gating file has
+ * failed without failing a test.
+ */
+describe("the gate's verdict", { timeout: 60_000 }, () => {
+  // Each real run costs a vitest start, about three seconds, so they are as
+  // few as the guards allow, and on the fixture alone.
+  const file = 'packages/emulator/test/gate-fixture.test.ts';
+  const failing = (how: string, fn: () => void) => {
+    process.env.P1_GATE_FIXTURE = how;
+    try {
+      fn();
+    } finally {
+      delete process.env.P1_GATE_FIXTURE;
+    }
+  };
+
+  it('passes a run in which every test ran and passed', () => {
+    const report = runVitest([file], { quiet: true });
+    expect(report.numPassedTests).toBe(1);
+    expect(gateVerdict(report, [file])).toBeNull();
+  });
+
+  it('refuses a run that passed with tests filtered out', () => {
+    const report = runVitest([file], { extra: ['-t', 'nothing by this name'], quiet: true });
+    expect(report.exitStatus).toBe(0);
+    expect(gateVerdict(report, [file])).toMatch(/not everything ran and passed[\s\S]*skipped/);
+  });
+
+  // `throw` is run below, through a real recording.
+  it.each([
+    ['afterAll', `${file} failed`, 'after its tests'],
+    ['empty', `${file} failed`, 'No test suite found'],
+    ['skip', 'skipped: runs', 'skipped: runs'],
+    // Every test passed and vitest says success: only the exit status is left.
+    ['unhandled', 'vitest exited 1', 'vitest exited 1'],
+  ])('refuses a gating file made to fail by %s, and says why', (how, what, why) => {
+    failing(how, () => {
+      const verdict = gateVerdict(runVitest([file], { quiet: true }), [file]) ?? '';
+      expect(verdict).toContain(what);
+      expect(verdict).toContain(why);
+    });
+  });
+
+  it('is what a real recording runs, and it refuses a file that throws at import', () => {
+    expect(GOLDEN_DEFAULTS.runGate).toBe(runVitest);
+    failing('throw', () => {
+      const code = runGolden({
+        argv: ['--record-rally'],
+        dir,
+        rallyFrames: changed,
+        gate: [file],
+        log: (line) => said.push(line),
+        error: (line) => said.push(line),
+      });
+      expect(code).toBe(1);
+    });
+    expect(said.join('\n')).toContain(`${file} failed`);
+    expect(said.join('\n')).toContain('the gating file failed at import');
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
+  });
+
+  it('refuses a file that ran nothing, and a report with nothing in it', () => {
+    expect(gateVerdict(passing([file]), [file, 'packages/x.test.ts'])).toMatch(/packages\/x/);
+    expect(gateVerdict(passing([]), [])).toMatch(/0 of 0/);
+  });
+
+  it.each([
+    ['exits non-zero', { exitStatus: 1 }, 'vitest exited 1'],
+    ['says it failed', { success: false }, 'failed suites'],
+    ['counts a failed suite', { numFailedTestSuites: 1 }, '1 failed suites'],
+  ] as const)('refuses a run that %s, whatever else it says', (_what, over, why) => {
+    expect(gateVerdict({ ...passing([file]), ...over }, [file])).toContain(why);
+  });
+
+  it.each(['todo', 'pending', 'failed'])('refuses a test that is %s', (status) => {
+    const report = passing([file]);
+    const [one] = report.testResults;
+    if (!one) throw new Error('no file');
+    const marked = {
+      ...report,
+      testResults: [{ ...one, assertionResults: [{ fullName: 'it', status }] }],
+    };
+    expect(gateVerdict(marked, [file])).toContain(`${status}: it`);
+  });
+});
+
+/** The script, as `npm run golden` starts it, so its exit code is what is seen. */
+describe('tools/gen-golden.ts', { timeout: 60_000 }, () => {
+  const script = (...argv: string[]) =>
+    spawnSync(
+      process.execPath,
+      ['node_modules/tsx/dist/cli.mjs', 'tools/gen-golden.ts', '--golden-dir', dir, ...argv],
+      { encoding: 'utf8' },
+    );
+
+  it('exits 1 on a refusal and 0 otherwise, in the directory it is given', () => {
+    const refused = script('--stella-review', 'six captures');
+    expect(refused.stderr).toContain('needs --record-rally');
+    expect(refused.status).toBe(1);
+    const fine = script();
+    expect(fine.stdout).toContain(join(dir, 'rally.trace'));
+    expect(fine.status).toBe(0);
+    expect(inDir('rally.trace')).toBe(committed('rally.trace'));
+  });
+});
