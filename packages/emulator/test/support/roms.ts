@@ -37,6 +37,7 @@ export const ROM_SOURCES: Readonly<Record<string, string>> = {
   'landing-sweep-second': 'tests/fixtures/tia/landing-sweep-second.asm',
   'landing-sweep-second-zp': 'tests/fixtures/tia/landing-sweep-second-zp.asm',
   'landing-sweep-separated': 'tests/fixtures/tia/landing-sweep-separated.asm',
+  'lane-position': 'tests/fixtures/tia/lane-position.asm',
 };
 
 /**

@@ -1435,6 +1435,61 @@ last, every operand zero page. Its band matches the reference in all six cases.
   `FieldEnd >> 8` differs from `Field >> 8`.
 - Bounding x to 149 (above) is `movementBounds`' cap plus `E510` for an authored x.
 
+## Lane crossing's lane kernel
+
+MEASURED 2026-12-20, in our emulator. Phase B of
+[the lane-crossing design](superpowers/specs/2026-12-19-lane-crossing-design.md), planned in
+[`2026-12-20-lane-crossing-phase-b.md`](superpowers/plans/2026-12-20-lane-crossing-phase-b.md).
+Each fixture's predictions were committed before it was first assembled or run, so the commit
+order is the record that they came first. The design's numbers marked *spike* came from a
+throwaway ROM that is not in the repository. They said what to expect, and none of them is
+evidence here.
+
+The Stella column is filled by the orchestrator, who runs Stella. It is blank until then.
+
+### `PosLaneX` places a car at every x from 0 to 159 in two lines
+
+`tests/fixtures/tia/lane-position.asm` is one boundary between two flat lanes, built the way the
+lane kernel builds it. The lane above ends on line 95, and its last line loads the car's x and
+calls `PosLaneX`. Line 96 strobes `RESP1`. Line 97 strobes `HMOVE`, then writes `COLUBK` = $00,
+`COLUP1` and `NUSIZ1` in its blank. P0 stands in for the frog: it is placed once, in vertical
+blank, at x = 76.
+
+`PosLaneX` is `PosObjectX`'s divide loop, step for step, in a separate routine with `align 16`:
+- It opens with `HMCLR`, on the lane's last line, and chooses its path there, where there is time
+  to choose.
+- It stores `sta HMP1 / nop / sta RESP1`, which is 3 + 2 + 3 cycles against `PosObjectX`'s two
+  4-cycle indexed stores. So `RESP1` completes on the same cycle, 5k + 19, and X and Y stay free
+  for line 2.
+- For x of 150 or more, the strobe completes on cycle 74, and the `sta WSYNC` that would follow is
+  left out. One `nop` reaches the end of the line, and `HMOVE` falls on cycle 3 of the next, as it
+  does on the near path.
+
+| | predicted | measured (`observed`) | Stella |
+|---|---|---|---|
+| frame, every x from 0 to 159 | 262, 3/37/192/30 | **262, 3/37/192/30**, all 160 | |
+| boundary | 2 lines: lane A ends on 95, `RESP1` on 96, `HMOVE` on 97, lane B from 98 | **the same, all 160** | |
+| `RESP1`'s colour clock at x = 149 and 150 | 3(5k + 18): 204 and 219 | **204 and 219** | |
+| `HMOVE`, x = 149 and 150 | the line after the strobe, clock 6 (cycle 3), both | **line 97, clock 6, both** | |
+| P1's first pixel | (x + 3) mod 160; 157, 158, 159 at 0, 1, 2 | **(x + 3) mod 160 for all 160**, 94 rows each, read through `drawn()` | |
+| P0, placed in vertical blank at 76 | 79 on every lane-B line, not moved by line 97's `HMOVE` | **79, all 160** | |
+| known-positive: `PosObjectX` in `PosLaneX`'s place | 263 at x = 150 (visible 193); 262 at 149 | **263 / 193 and 262 / 192** | |
+
+Each known-positive is built in the suite from the fixture's own source, through
+`fixtureSource`, and each is rejected:
+- without the `nop` ahead of `RESP1`, the car lands 6 pixels left: 57 for x = 60, and 152 for
+  x = 155 on the far path;
+- without `HMCLR`, HMP0 still holds x = 76's "left 5", and the boundary's `HMOVE` moves P0 to
+  74;
+- with a second `nop` on the far path, `HMOVE` is at clock 12;
+- `PosLaneX` pushed 244 bytes into a page puts `.divide`'s `bcs` across it, and the page check
+  names it.
+
+Each test was also watched go red with the fixture edited. With `bcs .far` replaced by a `nop`,
+so every x takes the near path, the landing sweep, the two-line sweep and the `HMOVE` test fail.
+With the near path's `nop` deleted, the landing sweep and the `HMOVE` test fail, and the two-line
+sweep stays green, as it should: that edit moves the car and not the line count.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
