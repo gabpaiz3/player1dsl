@@ -222,6 +222,28 @@ from a timer error, because the kernel exercises both. Two fixtures — `wsync-o
 out of RAM, because the trace is what the compiler's output is judged on. Reach into
 internals only when the constant itself is the subject, and say so in a comment.
 
+### 8. A changed test is audited, not only reviewed
+
+Changing an existing test until it passes is also how a test stops testing anything. On
+2026-12-19 an old test's scene had to change, because a new refusal correctly caught a tank
+it had placed off the screen. That was legitimate, and it was known to be only because the
+change was flagged and its author showed the test still failing on the bug it guards. On
+2026-12-20 a gate was rewritten to catch skipped tests and, in the same change, stopped
+catching a file that fails to load. So:
+
+- **Never skip, focus or delete a test to get a green run.** `it.skip`, `describe.only` and
+  the like are lint errors (`noSkippedTests`, `noFocusedTests`). A test that steps aside
+  for a missing tool, such as DASM, uses `skipIf` and says why.
+- **Every pull request lists its changes to existing tests** under a heading *Changes to
+  existing tests*: each changed line in a test file that existed before the branch, or
+  "none". Count assertions, expected values, scenes, timeouts and helpers as test changes.
+- **When that list is not "none", an independent test audit runs beside the review.** It
+  reads only those changes and asks, for each: does the test still fail on the bug its
+  comments say it guards? The auditor reintroduces that bug, or the closest fault it can,
+  and watches the changed test go red. It also flags any assertion made weaker, any check
+  replaced rather than added to, and any expected value updated to match new output without
+  an independent reason. A finding there blocks the merge like a review finding.
+
 ## What a Stella run proves
 
 `sh scripts/stella.sh` builds `examples/tank-arena` from its `.p1` and opens the
@@ -306,7 +328,7 @@ while the branch is still in progress. Two jobs:
 
 | Job | Runs |
 |---|---|
-| `check` | `npm run lint`, `npm run typecheck`, `npm test` |
+| `check` | `npm run lint` (`packages/` and `tools/`), `npm run typecheck`, `npm test` |
 | `dasm-parity` | Installs DASM, assembles every ROM with it, then reruns the suite so the parity tests compare against real DASM output instead of skipping |
 
 ### Test results in GitHub
