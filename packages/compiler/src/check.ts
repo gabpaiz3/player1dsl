@@ -148,6 +148,8 @@ class Checker {
         case 'whenTouches':
           whenTouches.push(decl);
           break;
+        case 'whenReaches':
+          throw new Error('the checker cannot check "reaches" yet');
         default:
           unreachable(decl);
       }
@@ -556,6 +558,7 @@ class Checker {
             },
           ];
         }
+        if (stmt.by.kind === 'own') throw new Error('the checker cannot check "moves within" yet');
         const speed = stmt.by.speed.kind === 'number' ? stmt.by.speed.value : 0;
         if (stmt.by.speed.kind !== 'number') {
           this.report('E207', 'movement speed must be a literal number', stmt.span);
