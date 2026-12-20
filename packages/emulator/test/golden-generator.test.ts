@@ -118,6 +118,8 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     (argv) => {
       expect(runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) })).toBe(1);
       expect(said.join('\n')).toContain('--golden-dir needs a directory');
+      // Refused before any work: tank-arena's trace is the first thing written.
+      expect(said.join('\n')).not.toMatch(/wrote .*tank-arena\.trace/);
     },
   );
 
