@@ -1,9 +1,9 @@
-# The third game: lane crossing (`frog-crossing`) — draft design
+# The third game: lane crossing (`frog-crossing`) — design
 
-**Status: three choices decided, the document not yet approved.** On 2026-12-19 the user approved the
-genre and then chose: the frog **hops**, lanes are written as a **`lanes` block**, and the game
-**counts crossings and squashes with no ending** for now. Everything else here is a proposal. No
-compiler code should be written from it until the user approves the document.
+**Status: approved by the user on 2026-12-20.** On 2026-12-19 the user approved the genre and
+then chose: the frog **hops**, lanes are written as a **`lanes` block**, and the game
+**counts crossings and squashes with no ending** for now. On 2026-12-20 the user approved the
+whole document, including the calls this document made. Building follows its plan, phase by phase.
 
 Numbers marked *spike* were measured on 2026-12-19 with a throwaway ROM that is not in the
 repository. Numbers marked *derived* are arithmetic. Numbers marked *review* were measured by an
@@ -331,6 +331,6 @@ traffic one way, taller art, other speeds and copies, and no counters.
 2. Lanes are written as a `lanes` block, not as ordinary bands.
 3. The game counts crossings and squashes. An ending waits for the fixed shooter.
 
-Still to approve, with this document: the change to the fifth check for one-player games, and the
-calls listed under [What the new forms mean](#what-the-new-forms-mean) and
+Approved with this document on 2026-12-20: the change to the fifth check for one-player games, and
+the calls listed under [What the new forms mean](#what-the-new-forms-mean) and
 [The picture](#the-picture).
