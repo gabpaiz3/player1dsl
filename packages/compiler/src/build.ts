@@ -745,6 +745,12 @@ function lowerRules(
   boundsFor: (actor: string) => MovementBounds,
   bindingFor: (actor: string) => TiaObject,
 ): { readonly blank: string[]; readonly overscan: string[] } {
+  // Nothing below reads `reaches`, so one that got this far would be dropped.
+  // The layout refuses every lanes block today (E515), and a `reaches` rule
+  // needs one (E239), so only a hand-built IR reaches this.
+  for (const rule of game.reaches) {
+    throw unlowered(`"when ${rule.actor} reaches" lane ${rule.lane}`, LANES_UNLOWERED);
+  }
   const scoreVariables = new Set(game.scene.scores.map((score) => `${score.name}_score`));
   const assign = (action: AssignRule) => {
     checkAssignedPosition(action, game.scene, boundsFor);
@@ -760,6 +766,9 @@ function lowerRules(
       case 'assign':
         return [`; ${describe(action)}`, ...assign(action), '    sta WSYNC'];
       case 'add':
+      case 'traffic':
+      case 'hop':
+      case 'return':
         throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
       default:
         return noLowering(action);
@@ -780,6 +789,9 @@ function lowerRules(
       case 'assign':
         return assign(action);
       case 'move':
+      case 'traffic':
+      case 'hop':
+      case 'return':
         throw unlowered(`${describe(action)} in ${rule}`, unloweredHint(action));
       default:
         return noLowering(action);
@@ -885,12 +897,26 @@ function describe(action: RuleAction): string {
       return `adding to "${action.variable}"`;
     case 'assign':
       return `assigning "${action.variable}"`;
+    case 'traffic':
+      return `moving the traffic of "${action.within}"`;
+    case 'hop':
+      return `hopping "${action.actor}"`;
+    case 'return':
+      return `returning "${action.actor}" to lane ${action.lane}`;
   }
 }
+
+/** E708's hint for the lanes forms, until lane crossing's phase D lowers them. */
+const LANES_UNLOWERED =
+  'the lanes forms (`traffic moves`, `hops`, `returns` and `reaches`) are not lowered until ' +
+  "lane crossing's phase D";
 
 function unloweredHint(action: RuleAction): string {
   if (action.kind === 'add') {
     return 'only a one-digit score add is lowered, and only in a `when` rule: `score p0 += 1`';
+  }
+  if (action.kind === 'traffic' || action.kind === 'hop' || action.kind === 'return') {
+    return LANES_UNLOWERED;
   }
   return 'this context has no lowering for it; nothing was ever emitted for it here';
 }

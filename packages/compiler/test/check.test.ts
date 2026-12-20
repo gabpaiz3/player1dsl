@@ -437,3 +437,344 @@ describe('checker: forms that used to build something else', () => {
     ]);
   });
 });
+
+/**
+ * Lane crossing, phase A: the design's whole example reaches the game IR, and
+ * each structural refusal has its code. Every refusal is one edit of the
+ * fixture, which checks clean, so a code below is the edit's and nothing else's.
+ */
+describe('checker: the lanes block', () => {
+  const FROG_PATH = fileURLToPath(
+    new URL('../../../tests/fixtures/p1/frog-crossing-surface.p1', import.meta.url),
+  );
+  const FROG = readFileSync(FROG_PATH, 'utf8');
+  const frog = () => check(parse(FROG, 'frog-crossing-surface.p1'));
+
+  /** Every code the fixture raises with `from` replaced by `to`, after asserting `from` is there. */
+  function laneCodes(from: string, to: string, text = FROG): string[] {
+    expect(text).toContain(from); // testing.md 3: a missed edit would check the fixture
+    return diagnosticsOf(text.replace(from, to)).map((d) => d.code);
+  }
+
+  function diagnosticsOf(text: string): P1Error['diagnostics'] {
+    try {
+      check(parse(text, 'frog.p1'));
+    } catch (error) {
+      if (error instanceof P1Error) return error.diagnostics;
+      throw error;
+    }
+    return [];
+  }
+
+  const CROSSER = 'actor frog uses frog at 76 in start color green controls joystick1';
+  /** The fixture with `line` added as the last action of the `reaches` rule. */
+  const inReaches = (line: string) =>
+    laneCodes('when frog reaches goal:\n', `when frog reaches goal:\n  ${line}\n`);
+
+  it('checks the fixture clean: frog hits traffic gets neither E204 nor E223', () => {
+    expect(diagnosticsOf(FROG)).toEqual([]);
+  });
+
+  it('puts the lanes in the IR', () => {
+    const { scene } = frog();
+    const road = scene.lanes;
+    expect(road?.name).toBe('road');
+    expect(road?.lanes).toHaveLength(10);
+    expect(road?.lanes.map((l) => l.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(road?.lanes.map((l) => l.name)).toEqual(['goal', ...Array(8).fill(null), 'start']);
+    expect(road?.lanes[9]?.height).toBeNull();
+    expect(road?.lanes[0]).toMatchObject({ color: 0xd2, traffic: null });
+    expect(road?.lanes[2]?.traffic).toEqual({
+      sprite: 'car',
+      x: 20,
+      color: 0x1e,
+      direction: 'left',
+      speed: 1,
+      copies: 2,
+      spacing: 'close',
+      variable: 'traffic_x_2',
+    });
+    expect(road?.lanes[1]?.traffic).toMatchObject({ copies: 1, spacing: null });
+    expect(road?.crosser).toMatchObject({
+      name: 'frog',
+      sprite: 'frog',
+      color: 0xc8,
+      x: 76,
+      lane: 9,
+      controls: 'joystick1',
+    });
+    // The crosser and the traffic are not actors: five places assume an actor
+    // has an (x, y) in a band.
+    expect(scene.actors).toEqual([]);
+    expect(scene.bands.map((b) => b.name)).toEqual(['hud']);
+  });
+
+  it('gives a scene without lanes no lanes and no reaches rules', () => {
+    expect(ir().scene.lanes).toBeNull();
+    expect(ir().reaches).toEqual([]);
+    expect(rally().scene.lanes).toBeNull();
+  });
+
+  it('allocates the shared state, with the names C, D and F use', () => {
+    const game = frog();
+    const state = (name: string) => game.variables.find((v) => v.name === name);
+    const cars = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => state(`traffic_x_${i}`));
+    expect(cars.map((v) => [v?.type, v?.initial])).toEqual(
+      [0, 20, 40, 60, 80, 100, 120, 140].map((x) => ['byte', x]),
+    );
+    // Lanes without traffic have no car.
+    expect(state('traffic_x_0')).toBeUndefined();
+    expect(state('traffic_x_9')).toBeUndefined();
+    expect(state('frog_x')).toEqual({ name: 'frog_x', type: 'byte', initial: 76 });
+    expect(state('frog_lane')).toEqual({ name: 'frog_lane', type: 'byte', initial: 9 });
+    // The game starts as if the stick were held, so a stick held at power-on does not hop.
+    expect(state('frog_held')).toEqual({ name: 'frog_held', type: 'bool', initial: 1 });
+    expect(state('frog_traffic_hit')).toEqual({
+      name: 'frog_traffic_hit',
+      type: 'bool',
+      initial: 0,
+    });
+    expect(game.scene.lanes?.crosser.state).toEqual({
+      x: 'frog_x',
+      lane: 'frog_lane',
+      held: 'frog_held',
+    });
+    expect(game.scene.lanes?.lanes.flatMap((l) => (l.traffic ? [l.traffic.variable] : []))).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `traffic_x_${i}`),
+    );
+  });
+
+  it('keeps the shared state out of every rule: E236, and E208 for the contact flag', () => {
+    for (const name of ['frog_x', 'frog_lane', 'frog_held', 'traffic_x_1', 'traffic_x_8']) {
+      expect([name, inReaches(`${name} = 0`)]).toEqual([name, ['E236']]);
+    }
+    expect(inReaches('frog_traffic_hit = 0')).toEqual(['E208']);
+  });
+
+  it('lowers the rule forms', () => {
+    const game = frog();
+    expect(game.everyFrame.actions).toEqual([
+      { kind: 'traffic', within: 'road' },
+      { kind: 'hop', actor: 'frog', control: 'joystick1', within: 'road' },
+    ]);
+    expect(game.reaches).toHaveLength(1);
+    expect(game.reaches[0]).toMatchObject({ actor: 'frog', lane: 0 });
+    expect(game.reaches[0]?.actions).toEqual([
+      { kind: 'add', variable: 'p0_score', amount: 1 },
+      { kind: 'return', actor: 'frog', lane: 9 },
+    ]);
+    expect(game.collisions).toHaveLength(1);
+    expect(game.collisions[0]).toMatchObject({
+      a: 'frog',
+      b: 'traffic',
+      debounce: 'frog_traffic_hit',
+    });
+    expect(game.collisions[0]?.actions.at(-1)).toEqual({ kind: 'return', actor: 'frog', lane: 9 });
+  });
+
+  it('keeps no hardware detail in the lanes IR', () => {
+    const serialised = JSON.stringify(frog());
+    expect(serialised).toContain('traffic_x_2'); // the lanes are in what is searched
+    for (const leaked of ['NUSIZ', 'COLUBK', 'GRP', 'RESP', 'HMOVE', 'P0', 'P1', 'scanline']) {
+      expect(serialised).not.toContain(leaked);
+    }
+  });
+
+  const HUD =
+    '  band hud height 12:\n' +
+    '    score p0 at (60, 2) digits 1 start 0 color hud\n' +
+    '    score p1 at (92, 2) digits 1 start 0 color hud\n';
+
+  it.each([
+    [
+      'a second band',
+      '\n  # Top to bottom',
+      '\n  band more height 4:\n    score p2 at (20, 2) digits 1 start 0 color hud\n\n  # Top to bottom',
+    ],
+    [
+      'a HUD holding an actor',
+      '    score p1 at (92, 2) digits 1 start 0 color hud\n',
+      '    score p1 at (92, 2) digits 1 start 0 color hud\n    actor bug uses car at (9, 2) color red\n',
+    ],
+    ['a band below the lanes', `${HUD}\n`, ''],
+    [
+      'two lanes blocks',
+      `${CROSSER}\n`,
+      `${CROSSER}\n\n  lanes river:\n    lane bank color grass\n    actor toad uses frog at 9 in bank color green\n`,
+    ],
+  ])('E231 for %s', (what, from, to) => {
+    // The band below: the HUD moved under the lanes, so it is the only band.
+    const text =
+      what === 'a band below the lanes'
+        ? FROG.replace(`${CROSSER}\n`, `${CROSSER}\n\n${HUD}`)
+        : FROG;
+    expect(laneCodes(from, to, text)).toEqual(['E231']);
+  });
+
+  it('E231 says where the band is', () => {
+    expect(FROG).toContain(HUD);
+    const below = FROG.replace(`${HUD}\n`, '').replace(`${CROSSER}\n`, `${CROSSER}\n\n${HUD}`);
+    const [found] = diagnosticsOf(below);
+    expect(found?.message).toContain('"hud" is below the lanes');
+  });
+
+  it('E232 for no crosser, and for two', () => {
+    expect(laneCodes(`    ${CROSSER}\n`, '')).toEqual(['E232']);
+    expect(
+      laneCodes(`${CROSSER}\n`, `${CROSSER}\n    actor toad uses frog at 9 in start color green\n`),
+    ).toEqual(['E232']);
+  });
+
+  it("E233 for traffic in the top lane, and in the crosser's starting lane", () => {
+    const car = 'with car at 0 color red moving right speed 1';
+    expect(laneCodes('lane goal color grass', `lane goal color grass ${car}`)).toEqual(['E233']);
+    expect(laneCodes('lane start color grass', `lane start color grass ${car}`)).toEqual(['E233']);
+  });
+
+  it('E234 for speed 0 and speed 4, and speed 3 checks clean', () => {
+    const lane = 'at 0 color red moving right speed 1';
+    expect(laneCodes(lane, lane.replace('speed 1', 'speed 0'))).toEqual(['E234']);
+    expect(laneCodes(lane, lane.replace('speed 1', 'speed 4'))).toEqual(['E234']);
+    expect(laneCodes(lane, lane.replace('speed 1', 'speed 3'))).toEqual([]);
+  });
+
+  it('E235 for a block as crosser, and as traffic', () => {
+    expect(laneCodes('actor frog uses frog', 'actor frog is block 8x8')).toEqual(['E235']);
+    expect(laneCodes('with car at 0', 'with block 8x6 at 0')).toEqual(['E235']);
+  });
+
+  it.each([
+    [
+      'a move',
+      'frog hops with joystick1 within road',
+      'frog moves with joystick1 speed 1 within road',
+    ],
+    [
+      'an edge event',
+      'when frog reaches goal:',
+      'when frog touches road top:\n  score p0 += 1\n\nwhen frog reaches goal:',
+    ],
+    ['a velocity', 'controls joystick1\n', 'controls joystick1 velocity (1, 1)\n'],
+  ])('E236 for %s on the crosser', (_, from, to) => {
+    expect(laneCodes(from, to)).toEqual(['E236']);
+  });
+
+  it.each(['frog.x = 5', 'frog.x += 8', 'frog.lane = 0', 'frog_held = 0', 'traffic_x_1 = 3'])(
+    'E236, not E208, for %s',
+    (line) => {
+      expect(inReaches(line)).toEqual(['E236']);
+    },
+  );
+
+  it('E237 for copies 1, copies 4 and copies 3 wide, and copies 3 medium checks clean', () => {
+    expect(laneCodes('copies 2 close', 'copies 1 close')).toEqual(['E237']);
+    expect(laneCodes('copies 2 close', 'copies 4 close')).toEqual(['E237']);
+    expect(laneCodes('copies 2 wide', 'copies 3 wide')).toEqual(['E237']);
+    expect(laneCodes('copies 2 medium', 'copies 3 medium')).toEqual([]);
+  });
+
+  it('E238 for traffic as the name of the crosser, or of an actor', () => {
+    // The rules still name `frog`, so they add their own codes; E238 is the one
+    // that says why.
+    const crosser = diagnosticsOf(FROG.replace('actor frog uses', 'actor traffic uses'));
+    expect(crosser[0]?.code).toBe('E238');
+    expect(crosser[0]?.message).toContain('"traffic" is reserved');
+    const tank = TANK_ARENA();
+    expect(tank).toContain('actor tank1 uses');
+    expect(codesOfSource(tank.replace('actor tank1 uses', 'actor traffic uses'))).toContain('E238');
+  });
+
+  it.each([
+    ['the crosser in no such lane', 'at 76 in start', 'at 76 in river'],
+    ['reaching no such lane', 'when frog reaches goal:', 'when frog reaches river:'],
+    ['returning to no such lane', 'frog returns to start\n\nwhen', 'frog returns to river\n\nwhen'],
+    ['hopping within no such lanes block', 'joystick1 within road', 'joystick1 within field'],
+    [
+      'traffic moving within no such lanes block',
+      'traffic moves within road',
+      'traffic moves within field',
+    ],
+  ])('E239 for %s', (_, from, to) => {
+    expect(laneCodes(from, to)).toEqual(['E239']);
+  });
+
+  it('E239 for a lanes form in a scene without lanes', () => {
+    const MOVE = 'tank0 moves with joystick1 speed 1 within field';
+    const tank = TANK_ARENA();
+    expect(tank).toContain(MOVE);
+    for (const line of ['traffic moves within road', 'tank0 hops with joystick1 within field']) {
+      expect([line, codesOfSource(tank.replace(MOVE, `${MOVE}\n  ${line}`))]).toEqual([
+        line,
+        ['E239'],
+      ]);
+    }
+    expect(codesOfSource(tank.replace('when tank0 hits tank1', 'when tank0 hits traffic'))).toEqual(
+      ['E239'],
+    );
+  });
+
+  it("E240 for returns to a lane other than the crosser's start", () => {
+    expect(laneCodes('frog returns to start\n\nwhen', 'frog returns to goal\n\nwhen')).toEqual([
+      'E240',
+    ]);
+  });
+
+  it('E241 for when traffic hits frog, with the right order in the hint, and no E204', () => {
+    const found = diagnosticsOf(FROG.replace('when frog hits traffic', 'when traffic hits frog'));
+    expect(found.map((d) => d.code)).toEqual(['E241']);
+    expect(found[0]?.hint).toContain('when frog hits traffic');
+  });
+
+  it.each([
+    [
+      'traffic moved by a joystick',
+      'traffic moves within road',
+      'traffic moves with joystick1 speed 1 within road',
+    ],
+    [
+      'traffic moved by velocity',
+      'traffic moves within road',
+      'traffic moves by velocity within road',
+    ],
+    [
+      'traffic moved with an adverb',
+      'traffic moves within road',
+      'traffic moves vertically within road',
+    ],
+    ['traffic hopping', 'frog hops with', 'traffic hops with'],
+    ['traffic reaching a lane', 'when frog reaches goal:', 'when traffic reaches goal:'],
+    ['traffic returning', 'frog returns to start\n\nwhen', 'traffic returns to start\n\nwhen'],
+  ])('E241 for %s', (_, from, to) => {
+    expect(laneCodes(from, to)).toEqual(['E241']);
+  });
+
+  it('E242 for two lanes named goal', () => {
+    expect(
+      laneCodes('lane color asphalt with car at 0', 'lane goal color asphalt with car at 0'),
+    ).toEqual(['E242']);
+  });
+
+  it('E203 for a car, or the crosser, at x 160; traffic may stand at 159', () => {
+    expect(laneCodes('at 140 color yellow', 'at 160 color yellow')).toEqual(['E203']);
+    expect(laneCodes('at 140 color yellow', 'at 159 color yellow')).toEqual([]);
+    expect(laneCodes('at 76 in start', 'at 160 in start')).toEqual(['E203']);
+  });
+
+  it('E201 and E202 for a lane colour, a car and its colour, and the crosser art', () => {
+    expect(laneCodes('lane goal color grass', 'lane goal color sand')).toEqual(['E201']);
+    expect(laneCodes('with car at 0 color red', 'with truck at 0 color red')).toEqual(['E202']);
+    expect(laneCodes('with car at 0 color red', 'with car at 0 color pink')).toEqual(['E201']);
+    expect(laneCodes('actor frog uses frog', 'actor frog uses toad')).toEqual(['E202']);
+  });
+});
+
+const TANK_ARENA = () => readFileSync(path, 'utf8');
+function codesOfSource(text: string): string[] {
+  try {
+    check(parse(text, 'edited.p1'));
+  } catch (error) {
+    if (error instanceof P1Error) return error.diagnostics.map((d) => d.code);
+    throw error;
+  }
+  return [];
+}

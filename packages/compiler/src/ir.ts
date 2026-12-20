@@ -7,9 +7,9 @@
  * leaked in" is the kind of property that erodes one convenient field at a time.
  */
 
-import type { Edge, MoveAxes, Span } from '@player1dsl/parser';
+import type { Direction, Edge, MoveAxes, Spacing, Span } from '@player1dsl/parser';
 
-export type { Edge, MoveAxes } from '@player1dsl/parser';
+export type { Direction, Edge, MoveAxes, Spacing } from '@player1dsl/parser';
 
 /**
  * `int8` is two's complement in one byte, and its `initial` is the SIGNED value
@@ -94,6 +94,77 @@ export interface BandIr {
   readonly span: Span;
 }
 
+// --- lanes -----------------------------------------------------------------
+//
+// A lanes block is not a band, and its crosser and traffic are not actors:
+// bindObjects, E510, E513, actorBounds and the playtester all assume an actor
+// has an (x, y) in a band. Design:
+// docs/superpowers/specs/2026-12-19-lane-crossing-design.md.
+//
+// The shared state below is named here, once, and phases C, D and F read the
+// names from these fields rather than rebuilding them. A lane's index counts
+// every lane, with or without traffic, from 0 at the top; up is `lane - 1`.
+
+/**
+ * One lane's cars. Copies are the hardware's, in the source's words: no
+ * register is named, and the spacing stays `close`, `medium` or `wide`.
+ */
+export interface TrafficIr {
+  readonly sprite: string;
+  /** The first copy's authored x, 0 to 159: traffic is E510's one exception. */
+  readonly x: number;
+  readonly color: number;
+  readonly direction: Direction;
+  /** Pixels a frame: 1, 2 or 3 (E234). */
+  readonly speed: number;
+  readonly copies: 1 | 2 | 3;
+  /** Null for one copy. */
+  readonly spacing: Spacing | null;
+  /** The `byte` that holds the x its copies share: `traffic_x_<lane index>`. */
+  readonly variable: string;
+}
+
+export interface LaneIr {
+  /** Null for an unnamed lane: a name is needed only where something uses it. */
+  readonly name: string | null;
+  /** From 0 at the top, counting every lane. */
+  readonly index: number;
+  /** Authored height, or null to share what is left. */
+  readonly height: number | null;
+  readonly color: number;
+  readonly traffic: TrafficIr | null;
+  /** Where this was written. See the note on ActorIr.span. */
+  readonly span: Span;
+}
+
+export interface CrosserIr {
+  readonly name: string;
+  readonly sprite: string;
+  readonly color: number;
+  /** Authored x. */
+  readonly x: number;
+  /** The starting lane's index. */
+  readonly lane: number;
+  readonly controls: string | null;
+  /**
+   * The state that holds where it is: `<crosser>_x` and `<crosser>_lane`
+   * (bytes), and `<crosser>_held` (bool, starting at 1: the game starts as if
+   * the stick were held). No rule may write them (E236).
+   */
+  readonly state: { readonly x: string; readonly lane: string; readonly held: string };
+  /** Where this was written. See the note on ActorIr.span. */
+  readonly span: Span;
+}
+
+export interface LanesIr {
+  readonly name: string;
+  /** From the top down. */
+  readonly lanes: readonly LaneIr[];
+  readonly crosser: CrosserIr;
+  /** Where this was written. See the note on ActorIr.span. */
+  readonly span: Span;
+}
+
 export interface SceneIr {
   readonly name: string;
   readonly background: number;
@@ -101,6 +172,8 @@ export interface SceneIr {
   readonly actors: readonly ActorIr[];
   readonly scores: readonly ScoreIr[];
   readonly playfields: readonly PlayfieldIr[];
+  /** The scene's lanes block, or null. At most one, beside at most one band of scores (E231). */
+  readonly lanes: LanesIr | null;
 }
 
 /**
@@ -145,7 +218,35 @@ export interface AssignRule {
   readonly value: AssignValue;
 }
 
-export type RuleAction = MoveRule | AddRule | AssignRule;
+/** `traffic moves within road`: every car by its own speed, wrapping. */
+export interface TrafficRule {
+  readonly kind: 'traffic';
+  /** The lanes block. */
+  readonly within: string;
+}
+
+/** `frog hops with joystick1 within road`. */
+export interface HopRule {
+  readonly kind: 'hop';
+  readonly actor: string;
+  readonly control: string;
+  /** The lanes block. */
+  readonly within: string;
+}
+
+/**
+ * `frog returns to start`: back to the lane and x the crosser was declared
+ * with. It does not release the stick, and it ends a contact (design, "What
+ * the new forms mean").
+ */
+export interface ReturnRule {
+  readonly kind: 'return';
+  readonly actor: string;
+  /** The lane's index, which is always the crosser's own starting lane (E240). */
+  readonly lane: number;
+}
+
+export type RuleAction = MoveRule | AddRule | AssignRule | TrafficRule | HopRule | ReturnRule;
 
 export interface EveryFrameIr {
   readonly actions: readonly RuleAction[];
@@ -185,6 +286,19 @@ export interface WhenTouchesIr {
   readonly actions: readonly RuleAction[];
 }
 
+/**
+ * `when frog reaches goal`. Fires on the frame a hop takes the crosser into
+ * the lane, so it needs no debounce flag; `returns` never fires it.
+ */
+export interface WhenReachesIr {
+  readonly actor: string;
+  /** The lane's index. */
+  readonly lane: number;
+  readonly actions: readonly RuleAction[];
+  /** Where this was written. See the note on ActorIr.span. */
+  readonly span: Span;
+}
+
 export interface GameIr {
   readonly title: string;
   readonly target: 'ntsc';
@@ -195,5 +309,7 @@ export interface GameIr {
   readonly collisions: readonly WhenHitsIr[];
   /** Edge events. They run in vertical blank after `everyFrame`'s moves. */
   readonly touches: readonly WhenTouchesIr[];
+  /** Lane events: `when CROSSER reaches LANE`. */
+  readonly reaches: readonly WhenReachesIr[];
   readonly variables: readonly Variable[];
 }

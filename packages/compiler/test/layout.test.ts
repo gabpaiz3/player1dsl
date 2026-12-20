@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { parse } from '@player1dsl/parser';
+import { type P1Error, parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
 import { check } from '../src/check.ts';
 import { bindObjects, layout } from '../src/layout.ts';
@@ -196,5 +196,36 @@ describe('a band holding both scores and actors', () => {
     const mixed = { ...scene, scores: [p0, { ...p1, band: 'field' }], actors: [tank0] };
     expect(() => bindObjects(scene)).not.toThrow(); // the move is what is refused
     expect(() => bindObjects(mixed)).toThrow(/E511.*"field"/s);
+  });
+});
+
+/**
+ * Lane crossing, phase A: no kernel draws a lanes block yet, so the layout
+ * refuses every one, as E508 refused every block until rally's phase C. Phase
+ * C narrows E515 to "more lanes than fit".
+ */
+describe('layout: a lanes block', () => {
+  const FROG = 'tests/fixtures/p1/frog-crossing-surface.p1';
+
+  it("E515 from layout() for the fixture's lanes block, at the block", () => {
+    const text = readFileSync(FROG, 'utf8');
+    const game = check(parse(text, FROG));
+    expect(game.scene.lanes?.name).toBe('road'); // the checker let it through to here
+    try {
+      layout(game.scene);
+      throw new Error('should have thrown');
+    } catch (error) {
+      const found = (error as P1Error).diagnostics;
+      expect(found?.map((d) => d.code)).toEqual(['E515']);
+      expect(found?.[0]?.message).toContain('"road"');
+      const line = text.split(/\r?\n/).indexOf('  lanes road:') + 1;
+      expect(line).toBeGreaterThan(0);
+      expect(found?.[0]?.span).toMatchObject({ file: FROG, line });
+    }
+  });
+
+  it('lays out a scene without lanes as before', () => {
+    expect(tankArena().scene.lanes).toBeNull();
+    expect(layout(tankArena().scene).rowGroups.length).toBeGreaterThan(0);
   });
 });

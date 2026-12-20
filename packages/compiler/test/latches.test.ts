@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { type Diagnostic, parse } from '@player1dsl/parser';
+import { type Diagnostic, P1Error, parse } from '@player1dsl/parser';
 import { DIGIT_FONT } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { check, digitsCanTouch, layout, sharedLatches } from '../src/index.ts';
@@ -91,5 +91,35 @@ describe('a hits rule whose latch another band can set', () => {
     expect(refusals(two).map((d) => d.message)).toEqual([
       '"when tank0 hits tank1" would also fire when "a0" and "a1" touch in band "top"',
     ]);
+  });
+});
+
+/**
+ * Lane crossing, phase A, task 4. A `hits` rule whose holder has no binding
+ * used to return [] -- the rule passed this check without being checked. The
+ * checker should already have stopped such a rule, so it is the compiler's bug
+ * and throws an Error, not a P1Error. It makes a missed `traffic` binding in
+ * phase C loud.
+ */
+describe('a hits rule whose holder has no binding', () => {
+  it('throws, naming the holder, rather than passing the rule unchecked', () => {
+    const game = check(parse(TANK, 'latches.p1'));
+    const ir = layout(game.scene);
+    const unbound = { ...ir, bindings: ir.bindings.filter((b) => b.holder !== 'tank1') };
+    // tank1 was bound, so the edit removed something (testing.md 3).
+    expect(unbound.bindings).toHaveLength(ir.bindings.length - 1);
+    expect(() => sharedLatches(game, unbound)).toThrow(/"tank1"/);
+    try {
+      sharedLatches(game, unbound);
+    } catch (error) {
+      expect(error).not.toBeInstanceOf(P1Error);
+    }
+  });
+
+  it('still passes `when tank0 hits tank0`, one object with no pair, as before', () => {
+    const game = check(
+      parse(edited(TANK, 'when tank0 hits tank1', 'when tank0 hits tank0'), 'l.p1'),
+    );
+    expect(sharedLatches(game, layout(game.scene))).toEqual([]);
   });
 });
