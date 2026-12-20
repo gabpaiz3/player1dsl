@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { build, check } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import {
@@ -8,6 +8,7 @@ import {
   type InputScript,
   Machine,
   SWCHB_IDLE,
+  serialiseGolden,
   toGoldenFrame,
 } from '../../src/index.ts';
 
@@ -26,9 +27,12 @@ import {
  *     `examples/rally/reference/field.asm` (`rally-field-emitted.test.ts`);
  *   - the rules, held to what the game is meant to do, from the trace and from
  *     RAM (`rally-behaviour.test.ts`, `rally-rules.test.ts`);
+ *   - the whole picture, HUD included, against an interpreter of the source that
+ *     shares no code with the compiler (`playtest-rally-soak.test.ts`);
  *   - the picture, reviewed by hand in Stella (phase E, #24).
  *
- * The first two run again before the generator will replace the file.
+ * All but the last run again before the generator will replace the file. Nothing
+ * can run the last, so a new recording says it has not happened.
  */
 
 const root = new URL('../../../../', import.meta.url);
@@ -59,4 +63,83 @@ export function* playRally(rom: Uint8Array, script: InputScript): Generator<Play
     const frame = machine.runFrame({ swcha, trace: true });
     yield { frame, golden: toGoldenFrame(index, swcha, SWCHB_IDLE, frame) };
   }
+}
+
+/**
+ * The tests a recording rests on, run before the trace is replaced. The
+ * comparison with the golden is not among them, being the thing about to change.
+ *
+ * The soak is here for the HUD. The others read the digits only far enough to
+ * know which digit they are, so a digit in the wrong colour or the wrong place
+ * was accepted until 2026-12-19.
+ */
+export const RALLY_RESTS_ON: readonly string[] = [
+  'packages/emulator/test/rally-field-reference.test.ts',
+  'packages/emulator/test/rally-field-emitted.test.ts',
+  'packages/emulator/test/rally-behaviour.test.ts',
+  'packages/emulator/test/rally-rules.test.ts',
+  'packages/emulator/test/rally-golden-coverage.test.ts',
+  'packages/playtest/test/playtest-rally-soak.test.ts',
+];
+
+/**
+ * The paths that are not there. Vitest ignores a file filter that matches
+ * nothing as long as another one matches, so without this a renamed test would
+ * drop out of the gate and the gate would still pass.
+ */
+export const missingFiles = (paths: readonly string[]): string[] =>
+  paths.filter((path) => !existsSync(new URL(path, root)));
+
+const REGENERATE = '# regenerate: npm run golden\n';
+const BODY = '\nframe 0 ';
+/** Where a header says whether anybody has looked at the picture. */
+const REVIEW_LINE = /^# behaviour tests passed.*$/m;
+const NOT_REVIEWED = '# behaviour tests passed, but the picture is NOT YET REVIEWED in Stella.';
+
+const bodyOf = (text: string): string => {
+  const at = text.indexOf(BODY);
+  if (at < 0) throw new Error('the golden has no first frame');
+  return text.slice(at);
+};
+
+/**
+ * The trace's text for these frames.
+ *
+ * What it says of the Stella review is never assumed. While the frames are the
+ * ones already committed, the committed sentence still describes them and is
+ * kept. New frames have not been seen by anybody, so they say so, until a review
+ * is named.
+ */
+export function rallyTraceText(
+  frames: readonly GoldenFrame[],
+  committed: string | null,
+  review?: string,
+): string {
+  if (review !== undefined && !/^\s*[^\s-].*$/.test(review)) {
+    throw new Error('name the review on one line: who looked, when, at what');
+  }
+  const serialised = serialiseGolden(frames, {
+    rom: `${RALLY_SOURCE}, as the COMPILER builds it`,
+    input: RALLY_INPUT,
+    frames: frames.length,
+    settleFrames: rallyScript().settleFrames,
+  });
+  if (!serialised.includes(REGENERATE)) throw new Error('the golden header has changed shape');
+
+  let reviewLine = NOT_REVIEWED;
+  if (review !== undefined) {
+    reviewLine = `# behaviour tests passed, and the picture was reviewed in Stella: ${review.trim()}`;
+  } else if (committed !== null && bodyOf(committed) === bodyOf(serialised)) {
+    reviewLine = REVIEW_LINE.exec(committed)?.[0] ?? NOT_REVIEWED;
+  }
+  const provenance = [
+    '# regenerate: npm run golden -- --record-rally, after reading docs/testing.md, "Goldens"',
+    '#',
+    "# NOT INDEPENDENT EVIDENCE. This is the compiler's own output, so matching it",
+    '# means only that the compiler still does what it did. It was recorded after the',
+    '# field band matched the hand-written examples/rally/reference/field.asm, the',
+    reviewLine,
+    '# tank-arena.trace is different: that one records a hand-written ROM.',
+  ];
+  return serialised.replace(REGENERATE, () => `${provenance.join('\n')}\n`);
 }

@@ -580,7 +580,7 @@ comparison against extracted data first asserts that the extraction found someth
    | 333-335 | paddle 0 returns the puck once, over three frames of contact |
 
    **250 frames is not possible with this serve.** The bottom bounce alone is at 243, and a miss on
-   each side with a return between them takes 272. Reaching every bound with a held contact as well
+   each side with a return between them takes 270. Reaching every bound with a held contact as well
    takes 336. That is from an exhaustive search over the joystick choices on a model of the rules,
    which gave the emulator's frame numbers. Paddle 1 cannot take the held contact sooner: the puck
    is falling when it arrives, so the paddle has to be below it, and no route through a bound gets
@@ -599,10 +599,10 @@ comparison against extracted data first asserts that the extraction found someth
    | negation that does not invert | 76 |
    | `vertically` ignored | 0 |
    | the `touches` debounce never cleared | 244 |
-   | the `hits` debounce never set | 133 |
+   | the `hits` debounce never set | 335 |
    | edges tested before the moves | 72 |
    | a paddle's colour, a digit's colour | 0 |
-   | the puck's width, one pixel for two | 133, only because it misses a contact: `CTRLPF` itself is written at reset, like the colour below |
+   | the puck's width, one pixel for two | 134, only because it misses a contact: `CTRLPF` itself is written at reset, like the colour below |
    | `ENABL` written after the paddles are computed | 0 |
    | three cycles more in the field loop (77 of 76) | 0, as 434 lines |
    | the `hits` debounce never cleared | **green**: each paddle is hit once. `rally-behaviour`'s long rally catches it |
@@ -612,9 +612,10 @@ comparison against extracted data first asserts that the extraction found someth
    | the score's wrap at ten | **green**: no score passes 1. `rules-behaviour` catches it |
    | negation without its `+1` | **green**: 1 becomes -2, which moves the same way at the same speed. `rally-rules` catches it |
 
-   It is also stricter than the picture in one way. A strobe is recorded with whatever A held, and
-   that value is compared, so a correct change to the code before an `HMCLR` or `CXCLR` can turn it
-   red. The `hits` debounce row above is red at 133 for that reason, and wrong on screen from 335.
+   Until the strobe fix, later the same day, the golden also compared whatever A held when a strobe
+   such as `HMCLR` or `CXCLR` was written, which the hardware ignores. Correct changes turned it
+   red, and some faults showed early for that reason alone: the `hits` debounce at 133 and the
+   width at 133. The frames above are from after the fix (SPEC §11.1).
 10. **Stella,** for a human look and a second implementation. The paddles should land at
     x + 3, the ball at x + 2, and there should be no comb artefact inside the field. Capture
     with `scripts/stella-shot.ps1`.

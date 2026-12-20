@@ -162,6 +162,34 @@ export function timingClass(register: number): TimingClass {
 }
 
 /**
+ * Registers that do something when they are WRITTEN, whatever the value: the
+ * hardware ignores the data, so a ROM writes whatever A, X or Y happened to hold.
+ *
+ * A whitelist, and only of registers whose value provably does nothing.
+ * `golden-strobes.test.ts` writes every TIA register with different values and
+ * holds this list to what `Tia` does with them. RESMP0 and RESMP1 sound like
+ * strobes and are not (D1 locks the missile to its player); this emulator does
+ * not model them, so the test names them rather than discovering them.
+ */
+const VALUE_IGNORED: ReadonlySet<number> = new Set([
+  0x02, // WSYNC
+  0x03, // RSYNC
+  0x10, // RESP0
+  0x11, // RESP1
+  0x12, // RESM0
+  0x13, // RESM1
+  0x14, // RESBL
+  0x2a, // HMOVE
+  0x2b, // HMCLR
+  0x2c, // CXCLR
+]);
+
+/** Does the hardware ignore what is written here, and act on the write alone? */
+export function ignoresValue(register: number): boolean {
+  return VALUE_IGNORED.has(register & 0x3f);
+}
+
+/**
  * The registers read where an OBJECT sits, and which object.
  *
  * Their deadline moves with the object, so it is not a table of pixels: it is

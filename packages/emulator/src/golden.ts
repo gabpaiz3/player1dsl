@@ -3,8 +3,8 @@
  *
  * SPEC.md 11.1 defines equivalence: two ROMs match when, driven by the same
  * input script, they produce the same sequence of TIA writes -- identical
- * register, value and scanline, with a colour clock that meets that register's
- * deadline. The clock itself is NOT asserted, because clock position is a
+ * register, scanline, and value where the hardware reads one, with a colour
+ * clock that meets that register's deadline. The clock itself is NOT asserted, because clock position is a
  * function of instruction cycle counts, and demanding exact clocks would forbid
  * the compiler from ever choosing a different-but-correct instruction sequence.
  *
@@ -14,6 +14,7 @@
 import type { FrameResult } from './machine.ts';
 import { SWCHA_IDLE } from './riot.ts';
 import {
+  ignoresValue,
   readDeadline,
   registerName,
   TIA_WRITE_NAMES,
@@ -64,11 +65,24 @@ function hex2(value: number): string {
   return `$${(value & 0xff).toString(16).padStart(2, '0')}`;
 }
 
+/**
+ * A write's value as far as two ROMs must agree on it: nothing at all for a
+ * strobe, where it is only what the register used for the store was left holding.
+ * Recorded all the same, because the file says what happened.
+ */
+function comparedValue(write: { readonly register: number; readonly value: number }): string {
+  return ignoresValue(write.register) ? 'any' : `${write.value}`;
+}
+
 /** One scanline's writes, in the order they happened. */
 interface LineGroup {
   readonly line: number;
   readonly writes: TiaWrite[];
-  /** Identity for merging: the whole line's (register, value) sequence. */
+  /**
+   * Identity for merging: the whole line's (register, compared value) sequence.
+   * Compared, or a strobe's leftover value would decide where a run ends, and
+   * the comparison below would see it as a different line range.
+   */
   readonly signature: string;
   /** A line containing any visible write never merges -- its pixels matter. */
   readonly allBlank: boolean;
@@ -106,7 +120,7 @@ export function toRecords(writes: readonly TiaWrite[]): GoldenRecord[] {
 
   const sealed = groups.map((group) => ({
     ...group,
-    signature: group.writes.map((x) => `${x.register}=${x.value}`).join(','),
+    signature: group.writes.map((x) => `${x.register}=${comparedValue(x)}`).join(','),
     allBlank: group.writes.every((x) => x.pixel < 0),
   }));
 
@@ -170,6 +184,9 @@ export function serialiseGolden(frames: readonly GoldenFrame[], header: GoldenHe
     `# frames: ${header.frames} (after ${header.settleFrames} settle frames)`,
     '# regenerate: npm run golden',
     '#',
+    // Not quite true of strobes, whose value is recorded and not compared. Left
+    // as it is because it is in the committed files, which no comparator change
+    // may rewrite.
     '# Equality is asserted on (line, register, value). The pixel is recorded for',
     '# visible writes and checked against the register deadline, never for equality.',
   ];
@@ -334,7 +351,10 @@ export interface GoldenMismatch {
 /**
  * Compare a candidate trace against a golden.
  *
- * Equality covers (line, endLine, register, value) -- the observable content.
+ * Equality covers (line, endLine, register, value) -- the observable content --
+ * but not the value of a strobe, which the hardware ignores (`ignoresValue`).
+ * Until 2026-12-19 it was compared, so `stx HMCLR` for `sta HMCLR` failed both
+ * goldens with the picture unchanged.
  * The colour clock is NOT compared: it is a function of instruction cycle
  * counts, so comparing it would force a compiler to reproduce the reference's
  * exact instruction selection, which is transcription rather than compilation.
@@ -437,8 +457,8 @@ const FIRST_VISIBLE_LINE = 40;
 
 function recordKey(record: GoldenRecord): string {
   return record.line < FIRST_VISIBLE_LINE
-    ? `blank ${record.register} ${record.value}`
-    : `visible ${record.line}-${record.endLine} ${record.register} ${record.value}`;
+    ? `blank ${record.register} ${comparedValue(record)}`
+    : `visible ${record.line}-${record.endLine} ${record.register} ${comparedValue(record)}`;
 }
 
 export function compareGolden(
