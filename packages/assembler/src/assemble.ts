@@ -271,13 +271,25 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
 
   // Multi-pass: an operand can shrink from absolute to zero page once its
   // symbol is known, which shifts every later address. Iterate to a fixed point.
+  //
+  // So nothing measured from an address is final until a pass changes no
+  // label, equate or instruction size. A check that depends on one -- a branch's
+  // reach, or whether an operand fits zero page where only zero page exists --
+  // is recorded as `pending` and raised only from a pass that settled. Raised
+  // earlier, it judged addresses that a later pass moved: a scene whose branch
+  // settles 7 bytes away was refused at 142 (test/assemble.test.ts).
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {
     const emitted = new Map<number, number>();
     const lastPass = pass === MAX_PASSES - 1;
     let pc = 0;
     let scope = '';
     let emitting = true; // false inside `seg.u`
-    let changed = false;
+    const state: {
+      /** The first line whose label, value or size differs from the last pass. */
+      unsettled: SourceLine | null;
+      /** The first address-dependent error, raised only if this pass settles. */
+      pending: AssemblyError | null;
+    } = { unsettled: null, pending: null };
 
     const emit = (byte: number): void => {
       if (emitting) emitted.set(pc, byte & 0xff);
@@ -290,6 +302,12 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
 
       const fail = (message: string): never => {
         throw new AssemblyError(message, source.file, source.line);
+      };
+      const unsettle = (): void => {
+        state.unsettled ??= source;
+      };
+      const defer = (message: string): void => {
+        state.pending ??= new AssemblyError(message, source.file, source.line);
       };
 
       // A label must start in column 0; anything indented is an instruction.
@@ -309,7 +327,7 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
       if (label && !equate) {
         const full = label.startsWith('.') ? `${scope}${label}` : label;
         if (!label.startsWith('.')) scope = label;
-        if (symbols.get(full) !== pc) changed = true;
+        if (symbols.get(full) !== pc) unsettle();
         symbols.set(full, pc);
       }
 
@@ -323,7 +341,7 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
         const equateExpr = equate?.[1];
         if (equateExpr && label) {
           const value = evaluate(equateExpr, symbols, pc, scope);
-          if (symbols.get(label) !== value) changed = true;
+          if (symbols.get(label) !== value) unsettle();
           symbols.set(label, value);
           return;
         }
@@ -406,10 +424,18 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
             operand.indexed === 'x' ? 'zpx' : operand.indexed === 'y' ? 'zpy' : 'zp';
           const absMode: Mode =
             operand.indexed === 'x' ? 'abx' : operand.indexed === 'y' ? 'aby' : 'abs';
-          mode =
-            value !== null && value >= 0 && value <= 0xff && table[zpMode] !== undefined
-              ? zpMode
-              : absMode;
+          const fits = value !== null && value >= 0 && value <= 0xff;
+          if (table[absMode] === undefined && table[zpMode] !== undefined) {
+            // Only the zero-page form exists (STX zp,Y and STY zp,X). A value
+            // not known yet, or known only from a pass that has not settled,
+            // is no reason to refuse: size it as zero page and judge the
+            // value once addresses stop moving.
+            if (value !== null && !fits)
+              defer(`${mnemonic} does not support ${absMode} addressing`);
+            mode = zpMode;
+          } else {
+            mode = fits && table[zpMode] !== undefined ? zpMode : absMode;
+          }
         }
 
         const opcode = table[mode];
@@ -424,7 +450,7 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
         const size = MODE_SIZE[mode];
         if (sizes.get(index) !== size) {
           sizes.set(index, size);
-          changed = true;
+          unsettle();
         }
 
         const instructionPc = pc;
@@ -433,8 +459,9 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
 
         const value = evaluate(operand.expr, symbols, instructionPc, scope);
         if (mode === 'rel') {
+          // Measured from this pass's addresses, which a later pass may move.
           const offset = value - (instructionPc + 2);
-          if (offset < -128 || offset > 127) fail(`branch out of range (${offset} bytes)`);
+          if (offset < -128 || offset > 127) defer(`branch out of range (${offset} bytes)`);
           emit(offset & 0xff);
         } else if (size === 2) {
           emit(value & 0xff);
@@ -446,14 +473,28 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
         if (error instanceof AssemblyError) throw error;
         // Forward references are expected to be unresolved on early passes.
         if (lastPass) fail((error as Error).message);
-        changed = true;
+        unsettle();
         const assumed = sizes.get(index) ?? 3;
         for (let k = 0; k < assumed; k += 1) emit(0);
       }
     });
 
     emittedFinal = emitted;
-    if (!changed && pass > 0) break;
+    const moved = state.unsettled;
+    if (moved === null && pass > 0) {
+      if (state.pending) throw state.pending;
+      break;
+    }
+    // Returning this pass's bytes would encode addresses its own symbols no
+    // longer agree with, so a source that never settles is refused, at the
+    // first line that was still moving.
+    if (lastPass && moved) {
+      throw new AssemblyError(
+        `addresses did not settle in ${MAX_PASSES} passes`,
+        moved.file,
+        moved.line,
+      );
+    }
   }
 
   const addresses = [...emittedFinal.keys()].sort((a, b) => a - b);
