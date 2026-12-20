@@ -39,8 +39,15 @@ export const playHere: PlayAll = async (job, fixtures) => fixtures.map(playerOf(
 /** The argument that says this file was started by `playOnCores`, and not imported. */
 const OURS = 'play-fixtures';
 
-/** Shared out, one fixture at a time, over all but two of the cores. */
-export const playOnCores: PlayAll = async (job, fixtures) => {
+/**
+ * Shared out, one fixture at a time, over all but two of the cores, or over `most`
+ * processes where that is fewer. The order the scores come back in is the order asked.
+ */
+export const playOnCores = async (
+  job: Job,
+  fixtures: readonly Fixture[],
+  most = Number.POSITIVE_INFINITY,
+): Promise<Score[]> => {
   const scores: Score[] = [];
   let next = 0;
   const run = () =>
@@ -66,7 +73,7 @@ export const playOnCores: PlayAll = async (job, fixtures) => {
       child.send(job);
       give();
     });
-  const processes = Math.min(Math.max(1, availableParallelism() - 2), fixtures.length);
+  const processes = Math.min(Math.max(1, availableParallelism() - 2), most, fixtures.length);
   await Promise.all(Array.from({ length: processes }, run));
   return scores;
 };

@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import {
   firstPlayerShares,
@@ -23,14 +24,21 @@ import { deafPaddles, rallyToJudge, SOAK_TIMEOUT, shortPaddle } from './support/
  */
 const { strong, beginner } = SKILLS;
 
-/** Played on other processes, as the command plays them: a hundred points take a while. */
+/**
+ * Played on other processes, as the command plays them: a hundred points take a while.
+ * On no more than half the cores, since other suites may be running beside this one.
+ * How many processes play them changes how long it takes, and nothing else.
+ */
+const HALF_THE_CORES = Math.max(1, Math.floor(availableParallelism() / 2));
+
 async function games(
   text: string,
   who: readonly [Skill, Skill],
   { pairs, points }: { pairs: number; points: number },
 ): Promise<Score[]> {
   const job = { text, file: 'judged.p1', players: 'rally' };
-  const scores = await playOnCores(job, fixtures(...who, 1, { pairs, points, frames: 10_000 }));
+  const planned = fixtures(...who, 1, { pairs, points, frames: 10_000 });
+  const scores = await playOnCores(job, planned, HALF_THE_CORES);
   expect(scores.map(({ taken }) => taken.length)).toEqual(scores.map(() => points));
   return scores;
 }
