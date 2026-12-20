@@ -40,14 +40,17 @@ Branch `lane-crossing-phase-c` from `origin/main` at `3108603` or later, which c
   - `COLUP1` stays in the HUD's own line-0 setup, as the reference writes it. The reference does not set it in vertical blank, and the comparison would refuse a build that did.
 - **`PosLaneX` at x 150 to 159 takes the far path, with no `WSYNC`.** Its `HMOVE` lands at clock 6, pinned in the comparison (decision 4).
 - **`tank-arena` and `rally` stay byte-identical**, full and `--static` (decision 5). Task 1 makes that a test.
-- **Every ROM the compiler builds from a committed `.p1` passes DASM parity in CI** (decision 6, Task 7).
+- **Every ROM the compiler builds from a committed `.p1` passes DASM parity in CI** (decision 6). Task 1 sets this up. Every task that adds a `.p1` adds it to the list in the same commit.
 - **Collision** (decision 7). The crosser is bound to P0 and `traffic` to P1, with the lanes block's name as their band. `when CROSSER hits traffic` then reads the P0/P1 latch through the existing `lowerCollision`, debounced by `<crosser>_traffic_hit`.
+  - `traffic` is bound **even in a block with no traffic lane**. The checker accepts `when frog hits traffic` there; this was checked on `3108603`. An unbound holder makes `sharedLatches` throw. Such a rule builds, and never fires.
+  - Task 4 proves the wiring with a full build.
   - Phase C changes nothing in `rules.ts`.
   - Phase D owns "`returns` leaves the contact flag clear".
   - Phase F owns the interpreter's lookup of `rule.a` and `rule.b`.
 - **Predictions first.** Every task commits its test, with its expected values written in, before the code that makes it pass. The commit order is the record.
 - **Never skip, focus or delete a test.** Do not hand-edit the count line in `docs/testing.md` ("1155 tests across 71 files" on `3108603`).
 - New diagnostic codes: `E516` (reserved by phase A) and `E517`. `E517` was confirmed free on every remote branch on 2026-12-20.
+- **Run `npm install` in a fresh worktree before anything else.** Without its own `node_modules`, `@player1dsl/*` resolves to the main checkout's packages, whatever branch that is on. On 2026-12-20 this made `p1 check` refuse every `lanes` block with `E106`, as if phase A had never merged.
 
 ## Review Focus
 
@@ -89,7 +92,7 @@ Branch `lane-crossing-phase-c` from `origin/main` at `3108603` or later, which c
   - Task 2 shows both sides: a `nop` before a lane's `COLUBK` is caught, and a `nop` before a `WSYNC` is not, by design.
 - **No HUD (Task 6).**
   - The design places the crosser in vertical blank, and gives the lanes the HUD's lines.
-  - Measured as the reference is built, visible line 0 cannot be a lane line. `LaneLines` opens with `WSYNC`, so the line that `VBLANK`'s write begins is spent entering the loop.
+  - From how the reference is built (`inferred`, not measured), visible line 0 cannot be a lane line. `LaneLines` opens with `WSYNC`, so the line that `VBLANK`'s write begins is spent entering the loop.
   - So a scene with no HUD gets **one entry line, in the scene's background**, and the lanes share 191 lines.
   - This needs the user's approval, and a hand-written reference before any emitter.
 
@@ -143,6 +146,7 @@ Branch `lane-crossing-phase-c` from `origin/main` at `3108603` or later, which c
 | File | Responsibility |
 |---|---|
 | `tests/goldens/roms.sha256`, `packages/compiler/test/rom-manifest.test.ts` | Task 1: the byte-identity manifest |
+| `tools/compiled-asm.ts`, `packages/assembler/test/dasm-parity.test.ts`, `.github/workflows/ci.yml` | Task 1: DASM parity for compiled ROMs |
 | `tests/fixtures/p1/frog-crossing-reference.p1` | the `.p1` from `lanes.asm`'s header, in canonical form |
 | `packages/emulator/test/support/lane-cases.ts` | phase B's 44 cases, copied rather than moved (moving them would change `lanes-reference.test.ts`) |
 | `packages/emulator/test/support/lane-trace.ts` | `compareLaneFrames`, the comparison |
@@ -153,24 +157,50 @@ Branch `lane-crossing-phase-c` from `origin/main` at `3108603` or later, which c
 | `packages/emulator/test/lanes-emitted.test.ts` | the compiled reference `.p1` against `lanes.asm`, all 44 cases |
 | `tests/fixtures/p1/lanes/*.p1`, `packages/emulator/test/lanes-scenes.test.ts` | the Review Focus scenes, compiled and run |
 | `examples/frog-crossing/reference/lanes-no-hud.asm`, `packages/emulator/test/lanes-no-hud.test.ts` | Task 6 |
-| `tools/compiled-asm.ts`, `packages/assembler/test/dasm-parity.test.ts`, `.github/workflows/ci.yml` | Task 7: DASM parity for compiled ROMs |
 | `docs/SPEC.md`, `docs/kernel-measurements.md`, `docs/testing.md`, `docs/session-logs/<date>.md` | Task 7 |
+
+## Open questions for the user
+
+1. **The `WSYNC`-clock exception** (see "Decisions"). Decision 2 names "clock". The plan compares every write's clock except a `WSYNC`'s, which the assembler's branch placement can move by 3 clocks without changing anything drawn. Is that acceptable?
+2. **No HUD** (Task 6). There are two options:
+   - one entry line in the background, with the lanes sharing 191 lines;
+   - or refuse a lanes block with no HUD until later.
+
+   The design gives the lanes all the lines.
+3. **If compiled `tank-arena` or `rally` fails DASM parity in Task 1,** is fixing that phase C's job, or a separate PR's?
 
 ---
 
-### Task 1: Make byte identity a test
+### Task 1: Byte identity and DASM parity for compiled ROMs, before any lane work
 
-`tests/goldens/` holds traces, not the SHA-256 manifests `AGENTS.md` describes. Phase A checked byte identity by hand. Phase C rewrites the composer, so this becomes a test first.
+`tests/goldens/` holds traces, not the SHA-256 manifests `AGENTS.md` describes. Phase A checked byte identity by hand.
 
-**Files:** create `tests/goldens/roms.sha256` and `packages/compiler/test/rom-manifest.test.ts`.
+The compiler's own output has never been through DASM either: parity covers only hand-written `.asm` files. Phase C rewrites the composer, so both checks come first. A failure that already exists then shows up before any lane work, and every later push carries the checks.
 
-**Produces:** `tests/goldens/roms.sha256`, in `sha256sum` format, one line per ROM: `tank-arena.bin`, `tank-arena-static.bin`, `rally.bin` and `rally-static.bin`.
+**Files:**
+- Create `tests/goldens/roms.sha256`, `packages/compiler/test/rom-manifest.test.ts` and `tools/compiled-asm.ts`.
+- Modify `packages/assembler/test/dasm-parity.test.ts` and `.github/workflows/ci.yml`.
+
+**Produces:**
+- `tests/goldens/roms.sha256`, in `sha256sum` format, one line per ROM: `tank-arena.bin`, `tank-arena-static.bin`, `rally.bin` and `rally-static.bin`.
+- In `tools/compiled-asm.ts`, `COMPILED_SCENES: readonly { name: string; p1: string; static: boolean }[]`.
+  - Names start with `compiled-`, so none collides with a fixture's `build/reference/<name>.bin`.
+  - It starts with tank-arena and rally, full and `--static`, and every other committed `.p1` that builds.
+- `REFUSED_SCENES: readonly { p1: string; code: string }[]`, beside it. It lists each committed `.p1` that does not build, with the code it is refused with.
+  - It starts with `frog-crossing-surface.p1` (`E515`).
+  - Each later task moves a scene from `REFUSED_SCENES` to `COMPILED_SCENES` once it builds. A scene the compiler starts or stops refusing is then a visible change, never a silent exclusion.
 
 - [ ] Before any source change, on `origin/main`, build the four ROMs with `npx tsx packages/cli/src/main.ts build`, full and `--static`, and record their hashes in `roms.sha256`. Confirm `git add --dry-run tests/goldens/roms.sha256` lists it.
 - [ ] Write "builds tank-arena and rally to the bytes recorded in roms.sha256". It builds each one with `build(check(parse(...)), { static })`, hashes the bytes with `node:crypto`, and compares.
   - Assert first that the manifest has 4 lines.
   - The header comment says this is the compiler's own output, not independent evidence. A changed hash must be explained, never re-recorded to make a test pass.
 - [ ] Watch it go red: change one byte of one recorded hash, run it, and put the hash back. Commit.
+- [ ] Write the failing parity tests in `dasm-parity.test.ts`:
+  - "assembles each compiled ROM to the same 4096 bytes as DASM": `build(...).rom` against `build/reference/<name>.bin`. Use `skipIf`, with a reason, when DASM's output is absent.
+  - "the assembly DASM read is today's": when `build/compiled/<name>.asm` exists, it equals `build(...).source`.
+  - "every committed .p1 is either compiled or refused with its code". Glob `examples/` and `tests/fixtures/p1/`, assert the glob found at least 3 files, then require each in exactly one list. A refused scene must be refused with exactly its listed code.
+- [ ] Write `tools/compiled-asm.ts`, which writes `build/compiled/<name>.asm` for each compiled scene. In CI's `dasm-parity` job, before "Byte parity against DASM", add a step that runs `npx tsx tools/compiled-asm.ts`, then `for f in build/compiled/*.asm; do sh tools/build-asm.sh "$f"; done`.
+- [ ] Push and read the CI result. If compiled tank-arena or rally differs from DASM, stop and report it: that is an open question for the user (see the PR), not something to fix inside this plan. Commit.
 
 ### Task 2: The reference `.p1` and the comparison, proved on the reference alone
 
@@ -180,14 +210,21 @@ Branch `lane-crossing-phase-c` from `origin/main` at `3108603` or later, which c
 
 **Produces:**
 - `LANE_CASES: readonly LaneCase[]`, with `LaneCase { frogLane; frogX; carX: Record<number, number>; scores: [number, number] }`. These are `lanes-reference.test.ts`'s `CASES` and `WIDE`, 44 in all, with the wide patterns `{1:7, 2:150, 3:33, 5:159, 6:101, 7:149, 8:157}` and `{1:158, 2:3, 3:155, 5:60, 6:152, 7:0, 8:91}` literal.
-- `runLaneCase(rom: Uint8Array, symbols: ReadonlyMap<string, number>, c: LaneCase): readonly FrameResult[]`. It settles two frames, writes RAM by phase A's names (`frog_x`, `frog_lane`, `traffic_x_<i>`, `p0_score`, `p1_score`), and returns two traced frames.
+- `LaneFrame { frame: FrameResult; start: Readonly<Record<string, number>> }`. `start` is each state register's value as line 40 begins. Build it as `field-band.ts`'s `traceCase` builds `bandStart`:
+  - copy `machine.tia.registers` before the traced frame runs;
+  - then apply that frame's writes before line 40.
+
+  Registers written only at reset are then included, and a trace of one frame alone would miss them.
+- `runLaneCase(rom: Uint8Array, symbols: ReadonlyMap<string, number>, c: LaneCase): readonly LaneFrame[]`. It settles two frames, writes RAM by phase A's names (`frog_x`, `frog_lane`, `traffic_x_<i>`, `p0_score`, `p1_score`), and returns two traced frames.
 - `compareLaneWrites(reference: FrameResult, compiled: FrameResult, firstLine: number, lastLine: number): string[]`: part 2 below, for any range of frame lines.
-- `compareLaneFrames(reference: FrameResult, compiled: FrameResult): string[]`. It returns `[]` when the two frames agree. Otherwise it returns one message per difference, each naming the line, the clock and the register. It compares:
+- `compareLaneFrames(reference: LaneFrame, compiled: LaneFrame): string[]`. It returns `[]` when the two frames agree. Otherwise it returns one message per difference, each naming the line, the clock and the register. It compares:
   1. the frame split: both 262 lines, 3/37/192/30;
   2. every TIA write on frame lines 40 to 231, in order, as (line, clock, register, value):
      - a strobe's value is dropped (`ignoresValue`, SPEC §11.1);
      - a `WSYNC` is compared by line only (see "Decisions");
-  3. the state lines 40 on start from: `COLUBK`, `COLUP0`, `COLUP1`, `NUSIZ0`, `NUSIZ1`, `GRP0`, `GRP1`, `REFP0`, `REFP1`, `PF0`-`PF2`, `CTRLPF`, `VDELP0`, `VDELP1`, `ENAM0`, `ENAM1`, `ENABL`, `HMP0`, `HMP1`, replayed from the frame's earlier writes. A register never written is a difference, as `laneRows` treats it;
+  3. the state lines 40 on start from, in two halves:
+     - **the lanes' leftovers:** `NUSIZ1`, `COLUBK`, `GRP0` and `GRP1` must each be **written in this frame's vertical blank**, on frame lines 3 to 39, in both ROMs. A frame that leaves one to an earlier frame's write is a difference. This is decision 3's guard, so it must not be loosened to make a case pass.
+     - **by value only:** `start`'s `COLUBK`, `COLUP0`, `COLUP1`, `NUSIZ0`, `NUSIZ1`, `GRP0`, `GRP1`, `REFP0`, `REFP1`, `PF0`-`PF2`, `CTRLPF`, `VDELP0`, `VDELP1`, `ENAM0`, `ENAM1`, `ENABL`, `HMP0` and `HMP1`. Many of these are written only at reset, or first on line 40, and that is fine.
   4. `drawn(frame)`'s P0 and P1 rows, record for record. These hold the digits' positions, which vertical blank set.
 
 Vertical blank and overscan writes are not compared. The reference marks them as scaffolding, and it keeps its own `hit` byte there.
@@ -202,6 +239,7 @@ Vertical blank and overscan writes are not compared. The reference marks them as
     - **One `nop` before `stx COLUBK` in `LaneLines`.** It is caught at clock 60 instead of 54, on every lane line, in every case. Phase B's blank check could not see it.
     - **Lane 3 placed from `traffic_x_2`.** It is caught in the 20 wide cases, and in none of the 24 where every car shares one x.
     - **A second `nop` on `PosLaneX`'s far path.** It is caught as `HMOVE` at clock 12, only on the boundaries of lanes whose car x is 150 or more.
+    - **Vertical blank's `sta NUSIZ1` replaced by a read.** It is caught as "NUSIZ1 not written in vertical blank", in every case. That is the leftovers half of part 3.
     - **One `nop` before the HUD's `sta COLUP1`.** It is caught at its clock on line 0, 6 clocks later. This is decision 3's write, which has no spare cycles.
     - **One `nop` after `sta frogPtr` in lane 1's setup.** It is **not** caught: it moves only the `WSYNC` that ends line 33. Comment it as the stated width of the exception.
 - [ ] Run `npx vitest run packages/emulator/test/lanes-comparator.test.ts`, and see every test fail, because the support code does not exist yet. Commit the tests. Then write the support code, run the tests again until they pass, and commit.
@@ -245,7 +283,9 @@ Vertical blank and overscan writes are not compared. The reference marks them as
     - "E516 for a crosser as tall as the shortest lane": the reference's lane 7 (`height 9`) with a 9-row frog. An 8-row frog is accepted.
     - "E510 for a crosser at x 150". Traffic at x 159 is accepted.
     - "binds the crosser to P0 and traffic to P1, in the lanes block's band".
-    - **Review Focus 4:** "E517 for one lane after a HUD". It is 177 lines, so the page needs 177 + 177 = 354 bytes, and the message says 354. Also "two lanes are accepted: 88 and 89 lines, 89 + 89 = 178 bytes".
+    - "binds traffic to P1 when no lane has traffic". Use two lanes and `when frog hits traffic: score p1 += 1`. `sharedLatches` returns `[]` and does not throw. On `3108603`, the checker accepts this scene, and only `E515` stops it.
+    - **Review Focus 4:** "E517 for one lane after a HUD" (`tests/fixtures/p1/lanes/one-lane.p1`, listed in `REFUSED_SCENES` under `E517`). The lane is 177 lines, so the page needs 177 + 177 = 354 bytes, and the message says 354. On `3108603` the checker accepts a one-lane block, so this test is reachable.
+    - "Two lanes are accepted": 88 and 89 lines, 89 + 89 = 178 bytes.
     - "E517 for authored heights whose art outgrows the page while every lane is under 128". Use three lanes of heights 120, 20 and 35, with traffic in the 20-line lane: Blank 120, the frog 56 + 8 + 56, and the car 6 + 8 + 6, which is 260 bytes.
   - `latches.test.ts`:
     - "sharedLatches is [] on the design's example";
@@ -314,6 +354,11 @@ Vertical blank and overscan writes are not compared. The reference marks them as
     - "the vertical-blank clean-up is charged one line". The build's vertical-blank line count includes it, and its `GRP0`, `GRP1`, `NUSIZ1` and `COLUBK` writes are on frame lines 3 to 39. The known-positive is the same build with that line not charged: it gives a 263-line frame.
     - "a lane's last line, and each boundary's second, end inside the line": every `WSYNC` on lines 40 to 231 completes by clock 225. The emitted code has its own branch placement.
   - `cli.test.ts`: "p1 build --static writes a 4096-byte ROM for the design's example", and "p1 build refuses it with E708, for the hop".
+  - **Decision 7's wiring, in `lanes-emitted.test.ts`.** Use `tests/fixtures/p1/lanes/hits-only.p1`: the reference `.p1` with `every frame` and `reaches` removed, and the hits rule reduced to `score p1 += 1`. It is a **full** build, so the latch is read in overscan by the existing `lowerCollision`.
+    - "p1_score rises by exactly 1 over 5 frames with the frog on lane 1's car". Set `frog_lane` 1, `frog_x` 40 and `traffic_x_1` 40. `frog_traffic_hit` debounces it.
+    - "p1_score stays 0 with the frog one lane below, at the same x". Set `frog_lane` 2 with `traffic_x_2` 100.
+    - Nothing moves in this scene, so RAM written after the settle frames stays put.
+- [ ] Move `frog-crossing-surface.p1` and `frog-crossing-reference.p1` from `REFUSED_SCENES` to `COMPILED_SCENES`, `--static`. Add `hits-only.p1` as a full build.
 - [ ] Run them and see them fail. Implement, run `npx vitest run packages/runtime packages/emulator packages/cli`, and then the whole suite, so Task 1's manifest test is green. Commit the tests first.
 - [ ] If any case differs: read the difference, find the instruction that causes it, and fix the emitter. Never fix the comparison. If the reference is wrong, change it by hand in its own commit and rerun `lanes-reference.test.ts`.
 
@@ -344,15 +389,18 @@ Every scene runs on two consecutive frames, after two to settle. Each `expect` h
     - "GRP1 is 0 on all 12 HUD lines and one digit is drawn at 63".
     - "lines 12 to 191 match the two-score build write for write", through `compareLaneWrites(..., 52, 231)`. The starting state is not compared here: `COLUP1` legitimately differs until the first boundary writes it.
     - Read the HUD lines through `drawn()`, not `laneRows`. `COLUP1` is not written before the first boundary in this scene, and `laneRows` refuses a register never written.
+- [ ] Add the five scenes to `COMPILED_SCENES`, `--static`.
 - [ ] Run, record each result beside its prediction, implement any fix in the emitter, and commit the tests first.
 
 ### Task 6: A scene with no HUD
 
 **Needs the user's approval of "Decisions: no HUD" before it starts.** Without that approval, replace this task with "`E515` for a lanes block with no score band above it, until a reference for that shape exists", and test it.
 
+That fallback also blocks the design's "no counters" variant, which phases F and G need for the fourth check. The user should weigh that when deciding.
+
 **Files:**
 - Create `examples/frog-crossing/reference/lanes-no-hud.asm`, `tests/fixtures/p1/lanes/no-hud.p1` and `packages/emulator/test/lanes-no-hud.test.ts`.
-- Modify `support/roms.ts`, `dasm-parity.test.ts` and CI's DASM step.
+- Modify `support/roms.ts`, the hand-written cases in `dasm-parity.test.ts`, CI's DASM step, and `COMPILED_SCENES`.
 
 - [ ] Write `lanes-no-hud.asm` from `lanes.asm`, with the frame table above in its header. Commit it **before it is first assembled**. Its shape:
   - The frog is placed in vertical blank with `PosObjectX`. `COLUP0` is the frog's colour.
@@ -365,22 +413,11 @@ Every scene runs on two consecutive frames, after two to settle. Each `expect` h
   - the visible region begins with lane 0's `ldx`, `ldy` and `jsr LaneLines`.
 - [ ] The orchestrator runs `lanes-no-hud` in Stella beside `collide-ball`. It should show 262 lines, a black first line and then grass. Record the verdict in `docs/kernel-measurements.md`.
 
-### Task 7: DASM parity for compiled ROMs, and the docs
+### Task 7: The docs, and the PR
 
-**Files:**
-- Create `tools/compiled-asm.ts`.
-- Modify `packages/assembler/test/dasm-parity.test.ts`, `.github/workflows/ci.yml`, `docs/SPEC.md`, `docs/kernel-measurements.md` and `docs/testing.md`.
-- Create `docs/session-logs/<date>.md`.
+**Files:** modify `docs/SPEC.md`, `docs/kernel-measurements.md` and `docs/testing.md`; create `docs/session-logs/<date>.md`.
 
-**Produces:** `COMPILED_SCENES: readonly { name: string; p1: string; static: boolean }[]`, in `tools/compiled-asm.ts`. Its names start `compiled-`, so none collides with a fixture's `build/reference/<name>.bin`. It holds:
-- every `.p1` under `examples/` and `tests/fixtures/p1/` that builds, `--static`;
-- full builds where they build: `tank-arena` and `rally`. The lanes games refuse with `E708` until phase D.
-
-- [ ] Write the failing parity tests:
-  - "assembles each compiled ROM to the same 4096 bytes as DASM": `build(...).rom` against `build/reference/<name>.bin`, with `skipIf` and a reason when DASM's output is absent.
-  - "the assembly DASM read is today's": when `build/compiled/<name>.asm` exists, it equals `build(...).source`.
-  - "COMPILED_SCENES covers every committed .p1 that builds": glob both directories, and assert the glob found at least 10 files first.
-- [ ] Write `tools/compiled-asm.ts`, which writes `build/compiled/<name>.asm`. In CI's `dasm-parity` job, add a step that runs `npx tsx tools/compiled-asm.ts`, then `for f in build/compiled/*.asm; do sh tools/build-asm.sh "$f"; done`.
+- [ ] Confirm CI's `dasm-parity` job compared every scene in `COMPILED_SCENES` and skipped none. Read the job's log for the count.
 - [ ] Docs:
   - **SPEC:**
     - §4.3's `E514` paragraph: the lanes exception, since the crosser is drawn in one lane a frame and `traffic` counts as bound to P1.
