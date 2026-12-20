@@ -16,7 +16,7 @@ already provides everything used here.
 | `tsx` | Runs one-off TypeScript scripts (`npm run golden`) |
 | `biome` | Lint and format, gated in pre-commit |
 | `tsc --build` | Typecheck, gated in pre-commit |
-| DASM | **Dev-only** cross-check for assembler byte parity. Never a runtime or CI dependency; the parity test skips loudly without it. Its output goes to `build/reference/`, kept apart from `build/<name>.bin` where `p1 build` writes the compiler's own ROM — one shared name meant a compiler run silently replaced the baseline. |
+| DASM | Cross-check for assembler byte parity. Never a runtime dependency, and not needed locally: the parity test skips loudly without it. CI's `dasm-parity` job installs it, so that is where parity is held. Its output goes to `build/reference/`, kept apart from `build/<name>.bin` where `p1 build` writes the compiler's own ROM — one shared name meant a compiler run silently replaced the baseline. |
 | Stella | **Dev-only** reference emulator, used to validate our own emulator by agreement |
 
 Config is `vitest.config.ts` at the repository root; tests are discovered at
@@ -76,7 +76,7 @@ layer they need.
 |---|---|---|
 | `dasm-parity.test.ts` | 6 | Byte-identical output to DASM on all six ROMs |
 | `source.test.ts` | 3 | `assembleSource` reaches the same bytes as assembling the same text from a file |
-| `assemble.test.ts` | 8 | Checks that depend on an address wait until a pass moves nothing: a branch in range only once forward zero-page operands shrink assembles, forward and backward; one out of range once settled is refused at the branch with the settled distance, including when it is out of range from the first pass; `STX zp,Y` and `STY zp,X` naming a symbol defined below, and refused once settled above $FF; a source that never settles refused rather than returned |
+| `assemble.test.ts` | 27 | Checks that depend on an address wait until a pass moves nothing, and are then raised at the line that failed, the first such line if there are several. A branch: in range only once forward zero-page operands shrink, forward and backward; out of range once settled, with the settled distance; and at +127/+128 and -128/-129, with and without operands shrinking. `STX zp,Y` and `STY zp,X` naming a symbol defined below, refused once settled outside 0 to $FF, $FF accepted where an early pass saw $100. One-byte operands (immediates, `(zp),Y`, `(zp,X)`, `.byte`) held to -128 to 255, `lda #label` refused and `<`/`>` kept. A name defined twice refused at the second definition, an equate repeated with the same value accepted. An operand not known yet sized right on the first pass, a chain needing 10 passes settled, and a source that never settles refused rather than returned |
 
 ### Kernel catalog and emitter — `packages/runtime/test/`
 

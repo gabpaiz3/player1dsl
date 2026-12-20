@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { MODE_SIZE, type Mode, OPCODES } from './opcodes.ts';
 
 export interface AssembleOptions {
@@ -12,6 +12,8 @@ export interface AssembleResult {
   readonly rom: Uint8Array;
   readonly symbols: ReadonlyMap<string, number>;
   readonly origin: number;
+  /** Passes run, the last being the one in which nothing moved. */
+  readonly passes: number;
 }
 
 export class AssemblyError extends Error {
@@ -237,7 +239,19 @@ function parseOperand(raw: string): Operand {
   return { mode: 'auto', expr: text };
 }
 
-const MAX_PASSES = 8;
+/**
+ * DASM's limit, reported as `nMaxPasses = 10` in its main.c (not checked here).
+ * Each pass can settle one more operand whose size depends on an address the
+ * previous pass's shrink moved, so a chain of n of them needs n + 2 passes
+ * (test/assemble.test.ts). At 8, chains DASM accepts were refused.
+ */
+const MAX_PASSES = 10;
+
+/** A byte operand may be written signed or unsigned: -128 to 255. */
+const fitsByte = (value: number): boolean => value >= -128 && value <= 0xff;
+
+const show = (value: number): string =>
+  value < 0 ? String(value) : `$${value.toString(16).toUpperCase()}`;
 
 /**
  * Assemble source text that is already in memory.
@@ -268,16 +282,19 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
   /** Instruction sizes by source index, refined across passes. */
   const sizes = new Map<number, number>();
   let emittedFinal = new Map<number, number>();
+  let passes = 0;
 
   // Multi-pass: an operand can shrink from absolute to zero page once its
   // symbol is known, which shifts every later address. Iterate to a fixed point.
   //
   // So nothing measured from an address is final until a pass changes no
   // label, equate or instruction size. A check that depends on one -- a branch's
-  // reach, or whether an operand fits zero page where only zero page exists --
-  // is recorded as `pending` and raised only from a pass that settled. Raised
-  // earlier, it judged addresses that a later pass moved: a scene whose branch
-  // settles 7 bytes away was refused at 142 (test/assemble.test.ts).
+  // reach, whether an operand fits zero page where only zero page exists, or
+  // fits the one byte an immediate or `.byte` has, and whether an equate given
+  // twice agrees -- is recorded as `pending` and raised, the first of them,
+  // only from a pass that settled. Raised earlier, it judged addresses that a
+  // later pass moved: a scene whose branch settles 7 bytes away was refused at
+  // 142 (test/assemble.test.ts).
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {
     const emitted = new Map<number, number>();
     const lastPass = pass === MAX_PASSES - 1;
@@ -290,6 +307,8 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
       /** The first address-dependent error, raised only if this pass settles. */
       pending: AssemblyError | null;
     } = { unsettled: null, pending: null };
+    /** Where each symbol was defined in this pass, and whether by `=`. */
+    const defined = new Map<string, { source: SourceLine; equate: boolean }>();
 
     const emit = (byte: number): void => {
       if (emitting) emitted.set(pc, byte & 0xff);
@@ -309,6 +328,26 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
       const defer = (message: string): void => {
         state.pending ??= new AssemblyError(message, source.file, source.line);
       };
+      /** A byte operand, judged once addresses settle: it may still be moving. */
+      const byte = (value: number): number => {
+        if (!fitsByte(value)) defer(`value ${show(value)} does not fit in one byte`);
+        return value;
+      };
+      // Defining a name twice is a mistake in the source, not in an address,
+      // so it is refused at once. Left to the passes, the two definitions
+      // overwrote each other every pass and surfaced as "did not settle".
+      const define = (name: string, equate: boolean): void => {
+        const first = defined.get(name);
+        if (first && !(first.equate && equate)) {
+          const where =
+            first.source.file === source.file
+              ? `line ${first.source.line}`
+              : `${basename(first.source.file)}:${first.source.line}`;
+          fail(`"${name}" is already defined, at ${where}`);
+        }
+        if (!first) defined.set(name, { source, equate });
+      };
+      const start = pc;
 
       // A label must start in column 0; anything indented is an instruction.
       let rest = text;
@@ -327,6 +366,7 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
       if (label && !equate) {
         const full = label.startsWith('.') ? `${scope}${label}` : label;
         if (!label.startsWith('.')) scope = label;
+        define(full, false);
         if (symbols.get(full) !== pc) unsettle();
         symbols.set(full, pc);
       }
@@ -341,6 +381,18 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
         const equateExpr = equate?.[1];
         if (equateExpr && label) {
           const value = evaluate(equateExpr, symbols, pc, scope);
+          if (defined.has(label)) {
+            define(label, true);
+            // Redefined with `=`: harmless if the values agree. They may
+            // disagree only because an address has not settled, so keep the
+            // first and judge them when nothing moves.
+            const was = symbols.get(label);
+            if (was !== value) {
+              defer(`"${label}" is already defined as ${show(was ?? 0)}, not ${show(value)}`);
+            }
+            return;
+          }
+          define(label, true);
           if (symbols.get(label) !== value) unsettle();
           symbols.set(label, value);
           return;
@@ -368,6 +420,7 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
           }
           case 'ds': {
             const n = evaluate(tail, symbols, pc, scope);
+            sizes.set(index, n);
             for (let k = 0; k < n; k += 1) emit(0);
             return;
           }
@@ -375,13 +428,17 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
           case 'byte':
           case 'dc':
           case 'dc.b': {
-            for (const part of tail.split(',')) emit(evaluate(part, symbols, pc, scope));
+            const parts = tail.split(',');
+            sizes.set(index, parts.length);
+            for (const part of parts) emit(byte(evaluate(part, symbols, pc, scope)));
             return;
           }
           case '.word':
           case 'word':
           case 'dc.w': {
-            for (const part of tail.split(',')) {
+            const parts = tail.split(',');
+            sizes.set(index, 2 * parts.length);
+            for (const part of parts) {
               const v = evaluate(part, symbols, pc, scope) & 0xffff;
               emit(v & 0xff);
               emit((v >> 8) & 0xff);
@@ -463,6 +520,8 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
           const offset = value - (instructionPc + 2);
           if (offset < -128 || offset > 127) defer(`branch out of range (${offset} bytes)`);
           emit(offset & 0xff);
+        } else if (mode === 'imm' || mode === 'izx' || mode === 'izy') {
+          emit(byte(value));
         } else if (size === 2) {
           emit(value & 0xff);
         } else {
@@ -474,8 +533,12 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
         // Forward references are expected to be unresolved on early passes.
         if (lastPass) fail((error as Error).message);
         unsettle();
-        const assumed = sizes.get(index) ?? 3;
-        for (let k = 0; k < assumed; k += 1) emit(0);
+        // Hold the line's place at its own size, counting what it already
+        // emitted: an instruction is sized before its operand is read, and data
+        // by its count. An equate, `org` or `align` takes no room, and a `ds`
+        // keeps last pass's count, or none before it has one.
+        const assumed = sizes.get(index) ?? 0;
+        while (((pc - start) & 0xffff) < assumed) emit(0);
       }
     });
 
@@ -483,6 +546,7 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
     const moved = state.unsettled;
     if (moved === null && pass > 0) {
       if (state.pending) throw state.pending;
+      passes = pass + 1;
       break;
     }
     // Returning this pass's bytes would encode addresses its own symbols no
@@ -508,5 +572,5 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
   const image = new Uint8Array(last - first + 1).fill(0xff);
   for (const [address, byte] of emittedFinal) image[address - first] = byte;
 
-  return { rom: image, symbols, origin: first };
+  return { rom: image, symbols, origin: first, passes };
 }

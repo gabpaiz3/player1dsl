@@ -37,6 +37,24 @@ const forward = (n: number) =>
   `    org $F000\n    bne target\n${loads(n)}\ntarget\n    rts\nzp = $80\n`;
 const backward = (n: number) => `    org $F000\nloop\n${loads(n)}\n    bne loop\nzp = $80\n`;
 
+/** `bytes` bytes of loads, and a `nop` when it is odd. */
+const span = (bytes: number): string =>
+  `${loads(bytes >> 1)}${bytes % 2 ? `${bytes > 1 ? '\n' : ''}    nop` : ''}`;
+
+/**
+ * A branch `offset` bytes away. With `shrinking`, `zp` is declared last, so the
+ * loads between are 3 bytes on pass 0 and the distance shrinks; without it,
+ * `zp` comes first and nothing ever moves.
+ */
+function branchBy(offset: number, shrinking: boolean): string {
+  const [head, foot] = shrinking ? ['', 'zp = $80\n'] : ['zp = $80\n', ''];
+  const body =
+    offset >= 0
+      ? `    bne target\n${span(offset)}\ntarget\n    rts\n`
+      : `loop\n${span(-offset - 2)}\n    bne loop\n`;
+  return `${head}    org $F000\n${body}${foot}`;
+}
+
 describe('a branch whose distance shrinks across passes', () => {
   it('assembles a forward branch that is in range once the loads shrink', () => {
     // 50 loads: 150 bytes on pass 0, 100 settled.
@@ -77,6 +95,44 @@ describe('a branch that is out of range once addresses settle', () => {
   });
 });
 
+describe('the branch range at its limits', () => {
+  // The reach is -128 to +127 from the byte after the branch. A mutation moving
+  // either limit by one survived the tests above, which sit 13 bytes inside.
+  for (const shrinking of [false, true]) {
+    const how = shrinking ? 'while the loads shrink' : 'with nothing moving';
+
+    it(`assembles +127 and refuses +128, ${how}`, () => {
+      const { rom } = assembleSource(branchBy(127, shrinking), 'x.asm');
+      expect([rom[0], rom[1]]).toEqual([0xd0, 0x7f]);
+      // Before the deferral, pass 0 sized the unresolved branch at 3 bytes, so
+      // pass 1 saw +128 and refused this valid branch even with nothing moving.
+      expect(failure(branchBy(128, shrinking))).toMatch(
+        /^x\.asm:\d+: branch out of range \(128 bytes\)$/,
+      );
+    });
+
+    it(`assembles -128 and refuses -129, ${how}`, () => {
+      const { rom } = assembleSource(branchBy(-128, shrinking), 'x.asm');
+      expect([rom[126], rom[127]]).toEqual([0xd0, 0x80]);
+      expect(failure(branchBy(-129, shrinking))).toMatch(
+        /^x\.asm:\d+: branch out of range \(-129 bytes\)$/,
+      );
+    });
+  }
+
+  it('reports the first of two out-of-range branches', () => {
+    const two = `zp = $80\n    org $F000\nloop\n${loads(70)}\n    bne loop\n    bne loop\n`;
+    expect(failure(two)).toBe('x.asm:74: branch out of range (-142 bytes)');
+  });
+});
+
+/**
+ * `v` is $100 on pass 1, read from pass 0's layout where `lda zp` was 3 bytes,
+ * and $FF once it is 2. `use` is the line that reads `v`, on line 2.
+ */
+const settlesAtFF = (use: string): string =>
+  `    org $F000\n${use}\nbase\n    lda zp\nend\nv = end - base + $FD\nzp = $80\n`;
+
 describe('an operand with only a zero-page form', () => {
   // STX has zp,Y but no abs,Y. Unknown on pass 0, the operand was sized as
   // abs,Y and refused before it was ever known.
@@ -91,6 +147,130 @@ describe('an operand with only a zero-page form', () => {
     expect(failure('    org $F000\n    stx later,y\nlater = $1234\n')).toBe(
       'x.asm:2: STX does not support aby addressing',
     );
+    expect(failure('    org $F000\n    stx later,y\nlater = -1\n')).toBe(
+      'x.asm:2: STX does not support aby addressing',
+    );
+  });
+
+  it('assembles one that is $100 on an early pass and $FF once settled', () => {
+    expect([...assembleSource(settlesAtFF('    stx v,y'), 'x.asm').rom]).toEqual([
+      0x96, 0xff, 0xa5, 0x80,
+    ]);
+  });
+});
+
+describe('a one-byte operand', () => {
+  // Immediates, indirect pointers and `.byte` data used to be cut to their low
+  // byte without a word: `lda #label` loaded half an address.
+  const one = (line: string) => `    org $F000\n${line}\n`;
+  const bytes = (line: string) => [...assembleSource(one(line), 'x.asm').rom];
+
+  it('accepts -128 to 255, signed or unsigned', () => {
+    expect(bytes('    lda #255')).toEqual([0xa9, 0xff]);
+    expect(bytes('    lda #-128')).toEqual([0xa9, 0x80]);
+    expect(bytes('    .byte 0, 255, -128')).toEqual([0x00, 0xff, 0x80]);
+    expect(bytes('    dc.b -1')).toEqual([0xff]);
+    expect(bytes('    lda ($FF),y')).toEqual([0xb1, 0xff]);
+    expect(bytes('    lda ($80,x)')).toEqual([0xa1, 0x80]);
+  });
+
+  it('refuses a value outside it, at the line that uses it', () => {
+    expect(failure(one('    lda #256'))).toBe('x.asm:2: value $100 does not fit in one byte');
+    expect(failure(one('    lda #-129'))).toBe('x.asm:2: value -129 does not fit in one byte');
+    expect(failure(one('    .byte 1, 256'))).toBe('x.asm:2: value $100 does not fit in one byte');
+    expect(failure(one('    dc.b -129'))).toBe('x.asm:2: value -129 does not fit in one byte');
+    expect(failure(one('    lda ($100),y'))).toBe('x.asm:2: value $100 does not fit in one byte');
+    expect(failure(one('    lda ($100,x)'))).toBe('x.asm:2: value $100 does not fit in one byte');
+  });
+
+  it('refuses a 16-bit label as an immediate, and takes either byte of it on request', () => {
+    const start = (line: string) => `    org $F000\nstart\n${line}\n`;
+    expect(failure(start('    lda #start'))).toBe('x.asm:3: value $F000 does not fit in one byte');
+    expect([...assembleSource(start('    lda #<start\n    lda #>start'), 'x.asm').rom]).toEqual([
+      0xa9, 0x00, 0xa9, 0xf0,
+    ]);
+  });
+
+  it('judges the value once settled, not on the pass that saw $100', () => {
+    expect([...assembleSource(settlesAtFF('    lda #v'), 'x.asm').rom]).toEqual([
+      0xa9, 0xff, 0xa5, 0x80,
+    ]);
+    expect([...assembleSource(settlesAtFF('    .byte v'), 'x.asm').rom]).toEqual([
+      0xff, 0xa5, 0x80,
+    ]);
+  });
+});
+
+describe('a name defined twice', () => {
+  // Each definition overwrote the other on every pass, so this surfaced as
+  // "addresses did not settle", at the first definition.
+  it('refuses a second label, at the second', () => {
+    const source = '    org $F000\nfoo\n    nop\nfoo\n    nop\n';
+    expect(failure(source)).toBe('x.asm:4: "foo" is already defined, at line 2');
+  });
+
+  it('refuses a label and an equate of the same name, at the second', () => {
+    expect(failure('    org $F000\nfoo\n    nop\nfoo = 3\n')).toBe(
+      'x.asm:4: "foo" is already defined, at line 2',
+    );
+    expect(failure('foo = 3\n    org $F000\nfoo\n    nop\n')).toBe(
+      'x.asm:3: "foo" is already defined, at line 1',
+    );
+  });
+
+  it('refuses an equate given a different value, and accepts the same one', () => {
+    expect(failure('a = 1\na = 2\n    org $F000\n    nop\n')).toBe(
+      'x.asm:2: "a" is already defined as $1, not $2',
+    );
+    expect(failure('a = 1\na = 1\n    org $F000\n    nop\n')).toBeNull();
+  });
+
+  it('accepts one local label under two scopes', () => {
+    const source = '    org $F000\nA\n.l\n    bne .l\nB\n.l\n    bne .l\n';
+    expect([...assembleSource(source, 'x.asm').rom]).toEqual([0xd0, 0xfe, 0xd0, 0xfe]);
+  });
+});
+
+/**
+ * n loads of t1 .. tn, where ti = end + (i - 1) - d and d puts t1 at $FF on
+ * pass 0's layout. Each pass's shrink pulls the next ti down to $FF, so the
+ * loads settle one a pass and the source needs n + 2 passes. `prefix` is code
+ * of `size` bytes placed first.
+ */
+function chain(n: number, prefix = '', size = 0): string {
+  const d = 0xf000 + size + 3 * n - 0xff;
+  const loads = Array.from({ length: n }, (_, i) => `    lda t${i + 1}`).join('\n');
+  const equates = Array.from({ length: n }, (_, i) => `t${i + 1} = end + ${i} - ${d}`).join('\n');
+  return `    org $F000\n${prefix}${loads}\nend\n    rts\n${equates}\nlater = 1\n`;
+}
+
+describe('the number of passes', () => {
+  // DASM allows 10. At 8, a chain of 7 or 8 such loads was refused.
+  it('settles a chain of 8 operands in 10 passes, and refuses one of 9', () => {
+    expect(assembleSource(chain(8), 'x.asm').passes).toBe(10);
+    expect(failure(chain(9))).toBe('x.asm:10: addresses did not settle in 10 passes');
+  });
+
+  // A line naming a symbol not known yet holds its place at its own size on
+  // pass 0. It used to take the size plus one for an instruction, and 3 bytes
+  // for anything else: one `.byte`, or an equate, which takes none.
+  it.each([
+    ['an instruction', '    lda #later', [0xa9, 1]],
+    ['a byte', '    .byte later', [1]],
+    ['a word', '    .word later', [1, 0]],
+  ])('sizes %s with an operand not known yet at its own size', (_, line, bytes) => {
+    // So `after` does not move, and the second pass settles.
+    const source = `    org $F000\n${line}\nafter\n    nop\nlater = 1\n`;
+    const result = assembleSource(source, 'x.asm');
+    expect([...result.rom]).toEqual([...(bytes as number[]), 0xea]);
+    expect(result.passes).toBe(2);
+  });
+
+  it('gives an equate not known yet no room', () => {
+    // An equate's own value changing costs the pass either way, so what is
+    // measured is the chain: 3 bytes of room on pass 0 throws its calibration
+    // off by a pass, and it has none to spare.
+    expect(assembleSource(chain(8, 'early = later\n', 0), 'x.asm').passes).toBe(10);
   });
 });
 
@@ -100,6 +280,6 @@ describe('a source whose addresses never settle', () => {
   // its own symbols say foo = 0; they used to be returned as the ROM.
   it('is refused at the first line still moving, rather than returned', () => {
     const source = '    org $FE\n    lda foo\ntarget\n    nop\nfoo = ((target+1)&1)*$100\n';
-    expect(failure(source)).toBe('x.asm:2: addresses did not settle in 8 passes');
+    expect(failure(source)).toBe('x.asm:2: addresses did not settle in 10 passes');
   });
 });
