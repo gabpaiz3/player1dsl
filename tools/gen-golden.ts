@@ -119,7 +119,9 @@ function restsOnGreenTests(): boolean {
   return spawnSync(process.execPath, [vitest, 'run', ...RALLY_RESTS_ON], options).status === 0;
 }
 
-if (committed === recorded) {
+if (review !== undefined && !process.argv.includes('--record-rally')) {
+  refuse('--stella-review names a review in a recording, so it needs --record-rally too.');
+} else if (committed === recorded) {
   console.log(`${rallyPath}: unchanged`);
 } else if (!process.argv.includes('--record-rally')) {
   const why = difference();
@@ -142,6 +144,6 @@ if (committed === recorded) {
   console.log(`wrote ${rallyPath}: ${rallyFrames.length} frames`);
   if (recorded.includes('NOT YET REVIEWED')) {
     console.log('Its header says the picture is NOT YET REVIEWED. Look at it in Stella, then');
-    console.log('run this again with --stella-review "who, when, what".');
+    console.log('npm run golden -- --record-rally --stella-review "who, when, what"');
   }
 }

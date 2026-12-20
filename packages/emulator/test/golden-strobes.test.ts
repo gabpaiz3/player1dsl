@@ -125,7 +125,7 @@ for (const { game, golden, source, play, actual } of GAMES) {
     ] as const)('accepts %s', (_edit, from, to) => {
       expect(source.match(new RegExp(from, 'g'))).toHaveLength(1);
       const frames = play(assembleSource(source.replace(from, to), 'strobes-edited.asm').rom);
-      expect(values(frames), 'the edit has to change a recorded value').not.toEqual(values(golden));
+      expect(values(frames), 'the edit has to change a recorded value').not.toEqual(values(actual));
       expect(compareGolden(golden, frames)).toEqual([]);
     });
 
@@ -140,23 +140,27 @@ for (const { game, golden, source, play, actual } of GAMES) {
     const named = (registers: readonly number[]) =>
       registers.map((register) => [registerName(register), register] as const);
 
-    /** Today's frames with the LAST record of a register edited, in one frame. */
-    function change(
+    /**
+     * What the golden says of today's frames with the LAST record of a register
+     * edited, in one frame. Naming the frame is what ties a red result to the
+     * edit: a comparator that had stopped matching at all would be red elsewhere.
+     */
+    function afterEdit(
       register: number,
       edit: (record: GoldenRecord) => readonly GoldenRecord[],
-    ): GoldenFrame[] {
+    ): string[] {
       const f = actual.findIndex((frame) => frame.records.some((r) => r.register === register));
       const at = actual[f]?.records.findLastIndex((r) => r.register === register) ?? -1;
-      expect(at).toBeGreaterThanOrEqual(0);
-      return actual.map((frame, i) =>
+      if (at < 0) throw new Error(`no ${registerName(register)} in ${game}`);
+      const frames = actual.map((frame, i) =>
         i === f
           ? { ...frame, records: frame.records.flatMap((r, j) => (j === at ? edit(r) : [r])) }
           : frame,
       );
+      return compareGolden(golden, frames).map((m) =>
+        m.frame === f ? m.kind : `${m.kind} in frame ${m.frame}, not edited`,
+      );
     }
-    const kinds = (frames: readonly GoldenFrame[]) => [
-      ...new Set(compareGolden(golden, frames).map((m) => m.kind)),
-    ];
 
     it('matches before anything is changed', () => {
       expect(compareGolden(golden, actual)).toEqual([]);
@@ -169,9 +173,9 @@ for (const { game, golden, source, play, actual } of GAMES) {
     it.each(named(strobed))(
       'ignores the value of %s, and nothing else about it',
       (_n, register) => {
-        expect(kinds(change(register, (r) => [{ ...r, value: r.value ^ 0xff }]))).toEqual([]);
-        expect(kinds(change(register, () => []))).toEqual(['record']);
-        expect(kinds(change(register, (r) => [r, r]))).toEqual(['record']);
+        expect(afterEdit(register, (r) => [{ ...r, value: r.value ^ 0xff }])).toEqual([]);
+        expect(afterEdit(register, () => [])).toEqual(['record']);
+        expect(afterEdit(register, (r) => [r, r])).toEqual(['record']);
       },
     );
 
@@ -179,16 +183,16 @@ for (const { game, golden, source, play, actual } of GAMES) {
     it.each(named(strobed.filter((r) => registerName(r) !== 'RESBL')))(
       'rejects %s a line late',
       (_n, register) => {
-        const late = change(register, (r) => {
+        const late = afterEdit(register, (r) => {
           expect(r.line).toBeGreaterThanOrEqual(40);
           return [{ ...r, line: r.line + 1, endLine: r.endLine + 1 }];
         });
-        expect(kinds(late)).toEqual(['record']);
+        expect(late).toEqual(['record']);
       },
     );
 
     it.each(named(carrying))('rejects a wrong value in %s', (_n, register) => {
-      expect(kinds(change(register, (r) => [{ ...r, value: r.value ^ 0x80 }]))).toEqual(['record']);
+      expect(afterEdit(register, (r) => [{ ...r, value: r.value ^ 0x80 }])).toEqual(['record']);
     });
   });
 }

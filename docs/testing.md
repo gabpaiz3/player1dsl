@@ -289,7 +289,7 @@ Recording rally's again is legitimate when all of these hold:
 Then run `npm run golden -- --record-rally`. It runs the tests in point 2 and refuses if one
 fails or is missing. It cannot check points 1 and 3. So say in the commit why the recording
 changed; and the new header says the picture is NOT YET REVIEWED, until somebody has looked and
-runs it again with `--stella-review "who, when, what"`. A difference nobody can explain is a
+runs `npm run golden -- --record-rally --stella-review "who, when, what"`. A difference nobody can explain is a
 finding, not a reason to record.
 
 Input scripts are committed alongside their goldens and must exercise the rules they claim

@@ -582,7 +582,7 @@ A strobe has no value to agree on. `RESP0`, `RESP1`, `RESM0`, `RESM1`, `RESBL`, 
 records there is only what A, X or Y was left holding. Their order and scanline are compared like
 any other write's, and so is where the beam was for the five that place an object. `RESMP0` and
 `RESMP1` are not strobes: D1 is read. The clock itself is recorded for diffing but not asserted
-of an ordinary write, because clock position is a function of instruction cycle counts, and
+for an ordinary write, because clock position is a function of instruction cycle counts, and
 demanding exact clocks would forbid the compiler from ever choosing a different-but-correct
 instruction sequence. That is the freedom §6.1's catalog exists to
 preserve; the deadline is the part that determines what appears on screen.
