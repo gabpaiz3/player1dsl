@@ -129,6 +129,12 @@ no more than separate points would give even where there are streaks.) `playtest
 streaky points whose true share is known: it contains it 93 to 97 times in 100, where separate
 tosses would manage under 85.
 
+**It judges nothing from scarce points.** Only games or pairs in which a point was played count, and
+it takes 10 of them and 100 points between them; and the interval is never narrower than the one
+for that many separate points. Fewer than 100 points cannot tell 60% from 50% even if every point
+were a separate toss. Before this (fixed 2026-12-20), forty pairs of games that ran out of time with
+no point, and one pair with two, were called EVEN, and SKILL DECIDES, from two points.
+
 | Verdict | When |
 |---|---|
 | EVEN | The whole 95% interval of the left's share is inside 45% to 55% |
@@ -137,7 +143,8 @@ tosses would manage under 85.
 | SKILL DOES NOT DECIDE | From one side it is surely less |
 | NOT ENOUGH DATA TO TELL | Anything else. A short run of a lopsided game often has a half inside its interval, so that alone is never called even |
 
-The 5 points, the 60% and the 20 points a game are choices, made before rally was judged.
+The 5 points, the 60% and the 20 points a game are choices, made before rally was judged; the 10
+games and 100 points with them, on 2026-12-20, before it was judged again.
 
 **What it can detect.** At its default length, 80 games between average players and 160 between
 beginners, it shows a side that gets about 53.6% of rally's points four times in five between average
@@ -145,7 +152,9 @@ players, and 55.4% between beginners, whose points are fewer shots and longer st
 prints the figure for the run it has just made, because it depends on how the game scatters. An
 advantage smaller than that will mostly come out as "not enough data". And a perfectly even game
 is called UNEVEN by bad luck about one time in twenty, for each kind of player: before believing a
-narrow one, run another seed or more pairs.
+narrow one, run another seed or more pairs. Nor is an even game always called EVEN at this length.
+Resampling real games made even (2026-12-20): 78% of the time between average players, 18% NOT
+ENOUGH DATA; 56% between beginners, 37% NOT ENOUGH DATA. With `--pairs 80` it is 99% and 95%.
 
 **What it says of rally** (seed 1, 264 games, 2026-12-19): skill decides, and it is **not even**.
 

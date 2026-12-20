@@ -18,12 +18,16 @@ import {
   wonBy,
 } from './simulate.ts';
 import { PLAYERS, type PlayAll, playHere } from './simulate-cores.ts';
-import { type Estimate, LEAST_BLOCKS } from './statistics.ts';
+import { type Estimate, LEAST_BLOCKS, LEAST_POINTS } from './statistics.ts';
 
 /**
- * Pairs of games between average players. Sized so that a rally that is even would
- * be called even about nine times in ten. Beginners play twice as many: their points
- * are quick, but come in longer streaks. The README has the sizes this can detect.
+ * Pairs of games between average players. Beginners play twice as many: their points
+ * are quick, but come in longer streaks. Measured by resampling 400 pairs of real
+ * games of rally served down, made even by swapping the seats of half the pairs at
+ * random (2026-12-20): a game that is even is called EVEN 78% of the time at 40
+ * pairs of average players (NOT ENOUGH DATA 18%), and 56% at 80 pairs of beginners
+ * (NOT ENOUGH DATA 37%). Twice as many pairs gives 99% and 95%. The README has the
+ * sizes this can detect.
  */
 const PAIRS = 40;
 /** Enough for strong against beginner, who are far apart. */
@@ -161,9 +165,9 @@ function percent(share: number, digits = 1): string {
 
 function shown(e: Estimate | null, blocks: string): string {
   if (!e)
-    return `a share nobody can know from this: it takes ${LEAST_BLOCKS} ${blocks}, and points`;
+    return `a share nobody can know from this: it takes ${LEAST_BLOCKS} ${blocks} with a point in them, and ${LEAST_POINTS} points`;
   const interval = `${percent(e.low)} to ${percent(e.high)}`;
-  return `${percent(e.share)} of ${e.points} points (95% interval ${interval}, ${e.blocks} ${blocks})`;
+  return `${percent(e.share)} of ${e.points} points (95% interval ${interval}, ${e.blocks} ${blocks} with points)`;
 }
 
 const sum = (scores: readonly Score[], of: (score: Score) => number) =>

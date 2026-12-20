@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  compile,
   firstPlayerShares,
   fixtures,
   judgeEven,
   judgeSkill,
   leftShare,
-  playFixture,
-  RALLY_PLAYERS,
+  playOnCores,
   type Score,
   SKILLS,
   type Skill,
@@ -20,20 +18,19 @@ import { deafPaddles, rallyToJudge, SOAK_TIMEOUT, shortPaddle } from './support/
  * All of them are whole `.p1` files that the compiler builds: nothing here is an
  * edited ROM or a doctored player.
  *
- * A few games of a few points, about the fewest that get a verdict at all. That is
- * enough only because the faults are gross. A subtle one takes the long run.
+ * About the fewest points that get a verdict at all: `LEAST_POINTS` of them, in at
+ * least `LEAST_BLOCKS` games or pairs. That is enough only because the faults are gross. A subtle one takes the long run.
  */
 const { strong, beginner } = SKILLS;
 
-function games(
+/** Played on other processes, as the command plays them: a hundred points take a while. */
+async function games(
   text: string,
   who: readonly [Skill, Skill],
   { pairs, points }: { pairs: number; points: number },
-): Score[] {
-  const subject = compile(text, 'judged.p1');
-  const scores = fixtures(...who, 1, { pairs, points, frames: 10_000 }).map((fixture) =>
-    playFixture(subject, RALLY_PLAYERS, fixture),
-  );
+): Promise<Score[]> {
+  const job = { text, file: 'judged.p1', players: 'rally' };
+  const scores = await playOnCores(job, fixtures(...who, 1, { pairs, points, frames: 10_000 }));
   expect(scores.map(({ taken }) => taken.length)).toEqual(scores.map(() => points));
   return scores;
 }
@@ -43,8 +40,10 @@ describe('equal players', { timeout: SOAK_TIMEOUT }, () => {
   it.each([
     ['left', 0],
     ['right', 1],
-  ] as const)('get an uneven game where the %s paddle is one line tall', (_, short) => {
-    const left = leftShare(games(shortPaddle(short), [strong, strong], { pairs: 10, points: 1 }));
+  ] as const)('get an uneven game where the %s paddle is one line tall', async (_, short) => {
+    const left = leftShare(
+      await games(shortPaddle(short), [strong, strong], { pairs: 10, points: 5 }),
+    );
     expect(judgeEven(left)).toBe('fail');
     if (short === 0) expect(left?.high).toBeLessThan(0.5);
     else expect(left?.low).toBeGreaterThan(0.5);
@@ -52,20 +51,21 @@ describe('equal players', { timeout: SOAK_TIMEOUT }, () => {
 });
 
 describe('a strong player and a beginner', { timeout: SOAK_TIMEOUT }, () => {
-  it('are seen not to matter where the paddles ignore the sticks', () => {
-    const scores = games(deafPaddles(), [strong, beginner], { pairs: 2, points: 4 });
-    // Every game is the same one, whoever plays and by whatever luck, so ten pairs of
-    // them need not be played to know what they would be.
+  it('are seen not to matter where the paddles ignore the sticks', async () => {
+    const scores = await games(deafPaddles(), [strong, beginner], { pairs: 2, points: 10 });
+    // Every game is the same one, whoever plays and by whatever luck, so twenty pairs
+    // of them need not be played to know what they would be.
     expect(new Set(scores.map(({ taken }) => taken.join())).size).toBe(1);
-    const shares = firstPlayerShares(Array.from({ length: 5 }, () => scores).flat());
+    const shares = firstPlayerShares(Array.from({ length: 10 }, () => scores).flat());
     expect(judgeSkill(shares)).toBe('fail');
-    // Two points each, whoever sits where: it is the skill that does nothing, and not
-    // one side that always wins.
-    expect(shares.map((e) => e?.share)).toEqual([0.5, 0.5]);
+    // The seat takes the points, whoever sits in it: the strong player's share from one
+    // side is the beginner's from the other.
+    const [left, right] = shares.map((e) => e?.share ?? Number.NaN);
+    expect(left).toBeCloseTo(1 - (right ?? Number.NaN), 9);
   });
 
-  it('are seen to matter where the paddles do not', () => {
-    const scores = games(rallyToJudge(), [strong, beginner], { pairs: 2, points: 2 });
+  it('are seen to matter where the paddles do not', async () => {
+    const scores = await games(rallyToJudge(), [strong, beginner], { pairs: 2, points: 2 });
     const strongest = scores.reduce((sum, s, i) => sum + wonBy(i % 2 === 0 ? 0 : 1, s).won, 0);
     expect(strongest).toBeGreaterThanOrEqual(7); // of 8, where paddles that ignore them give 4
   });

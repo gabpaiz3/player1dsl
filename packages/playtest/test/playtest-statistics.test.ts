@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   type Block,
+  binomial,
   EVEN_WITHIN,
   estimate,
   judgeEven,
   judgeSkill,
   LEAST_BLOCKS,
+  LEAST_POINTS,
   Random,
   SKILL_TAKES,
   t95,
@@ -91,6 +93,32 @@ describe('the interval', () => {
     expect(estimate(Array.from({ length: LEAST_BLOCKS - 1 }, () => fair))).toBeNull();
     expect(estimate(Array.from({ length: LEAST_BLOCKS }, () => fair))).not.toBeNull();
     expect(estimate(Array.from({ length: 50 }, () => ({ won: 0, of: 0 })))).toBeNull();
+    // Games without a point are not games to judge by, however many there are.
+    const empty = Array.from({ length: 40 }, () => ({ won: 0, of: 0 }));
+    expect(
+      estimate([...Array.from({ length: LEAST_BLOCKS - 1 }, () => fair), ...empty]),
+    ).toBeNull();
+  });
+
+  it('says nothing from too few points, however many games had them', () => {
+    const few = (n: number) => Array.from({ length: n }, () => ({ won: 1, of: 2 }));
+    expect(estimate(few(LEAST_POINTS / 2 - 1))).toBeNull();
+    expect(estimate(few(LEAST_POINTS / 2))).not.toBeNull();
+  });
+
+  it('is never narrower than the interval for that many separate points', () => {
+    // Blocks that all agree scatter by nothing.
+    const agreeing = estimate(Array.from({ length: 20 }, () => ({ won: 10, of: 20 })));
+    const floor = binomial(200, 400);
+    expect(agreeing?.low).toBeLessThanOrEqual(floor.low);
+    expect(agreeing?.high).toBeGreaterThanOrEqual(floor.high);
+    expect(agreeing?.low).toBeGreaterThan(0.44);
+    // Wilson's interval for 200 of 400, from a table.
+    expect(floor.low).toBeCloseTo(0.451, 3);
+    expect(floor.high).toBeCloseTo(0.549, 3);
+    // All of the points to one side is not certainty.
+    const all = estimate(Array.from({ length: 10 }, () => ({ won: 10, of: 10 })));
+    expect(all?.low).toBeCloseTo(0.963, 3);
   });
 });
 
@@ -115,7 +143,7 @@ describe('the verdict', () => {
   it('is never "even" for want of data', () => {
     expect(judgeEven(null)).toBe('not enough data');
     // A lopsided game played briefly: a half is often inside the interval.
-    const lopsided = { ...RUN, share: 0.5 + 2 * EVEN_WITHIN, blocks: 10, points: 4 };
+    const lopsided = { ...RUN, share: 0.5 + 2 * EVEN_WITHIN, blocks: 10, points: 12 };
     const verdicts = many(lopsided, (blocks) => judgeEven(estimate(blocks)));
     expect(part(verdicts.map((v) => v === 'not enough data'))).toBeGreaterThan(0.5);
     expect(part(verdicts.map((v) => v === 'pass'))).toBeLessThan(0.01);

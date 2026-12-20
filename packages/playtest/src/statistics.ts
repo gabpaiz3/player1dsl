@@ -54,29 +54,60 @@ export function t95(degrees: number): number {
   );
 }
 
-/** Fewer blocks than this say too little about their own scatter to judge by. */
+/**
+ * Fewer blocks than this, counting only blocks in which a point was played, say too
+ * little about their own scatter to judge by. A block with no points says nothing.
+ */
 export const LEAST_BLOCKS = 10;
 
 /**
- * The share over all blocks, or null where nothing can be said: too few blocks, or
- * no points. A ratio estimate, because a game stopped by its time limit has fewer
- * points than the rest and should weigh less.
+ * Fewer points than this cannot tell 60% from an even 50% even if every point were an
+ * independent toss: the binomial 95% interval at a half is 1.96 * 0.5 / sqrt(N) wide
+ * on each side, which is 10 points of share at N = 97. Ten points of share is the
+ * smallest gap either verdict needs (`SKILL_TAKES` is 0.6, and EVEN needs a far
+ * narrower interval still), so below this nothing is judged.
  */
-export function estimate(blocks: readonly Block[]): Estimate | null {
+export const LEAST_POINTS = 100;
+
+/**
+ * Wilson's 95% interval for `won` of `of` independent points: the narrowest an
+ * interval may be. Blocks that happen to agree scatter by nothing, and their own
+ * interval would be no width at all; streaks make points say less than tosses, never
+ * more.
+ */
+export function binomial(won: number, of: number): { low: number; high: number } {
+  const z2 = Z_95 ** 2;
+  const p = won / of;
+  const centre = (p + z2 / (2 * of)) / (1 + z2 / of);
+  const half = (Z_95 / (1 + z2 / of)) * Math.sqrt((p * (1 - p)) / of + z2 / (4 * of * of));
+  return { low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
+}
+
+/**
+ * The share over all blocks, or null where nothing can be said: too few blocks with
+ * points, or too few points. A ratio estimate, because a game stopped by its time
+ * limit has fewer points than the rest and should weigh less. The interval is the
+ * t interval over blocks, widened where needed to the binomial one for the points.
+ */
+export function estimate(all: readonly Block[]): Estimate | null {
+  const blocks = all.filter(({ of }) => of > 0);
   const points = blocks.reduce((sum, { of }) => sum + of, 0);
   const n = blocks.length;
-  if (n < LEAST_BLOCKS || points === 0) return null;
-  const share = blocks.reduce((sum, { won }) => sum + won, 0) / points;
+  if (n < LEAST_BLOCKS || points < LEAST_POINTS) return null;
+  const won = blocks.reduce((sum, { won }) => sum + won, 0);
+  const share = won / points;
   const squares = blocks.reduce((sum, { won, of }) => sum + (won - share * of) ** 2, 0);
-  const error = Math.sqrt((n / (n - 1)) * squares) / points;
-  const t = t95(n - 1);
   const independent = Math.sqrt((share * (1 - share)) / points);
+  const scatter = Math.sqrt((n / (n - 1)) * squares) / points;
+  const error = Math.max(scatter, independent);
+  const t = t95(n - 1);
+  const floor = binomial(won, points);
   return {
     share,
-    low: Math.max(0, share - t * error),
-    high: Math.min(1, share + t * error),
+    low: Math.max(0, Math.min(share - t * error, floor.low)),
+    high: Math.min(1, Math.max(share + t * error, floor.high)),
     detectable: (t + Z_POWER) * error,
-    streakiness: independent === 0 ? 1 : error / independent,
+    streakiness: independent === 0 ? 1 : scatter / independent,
     blocks: n,
     points,
   };
