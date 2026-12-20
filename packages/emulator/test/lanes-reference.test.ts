@@ -38,6 +38,7 @@ const VERGE = 0xc4;
 const RED = 0x46;
 const YELLOW = 0x1e;
 const BLUE = 0x86;
+const FROG_COLOUR = 0xc8;
 
 /** Top row first. Neither is the same upside down. */
 const FROG = [0x99, 0x7e, 0x3c, 0xff, 0x7e, 0x3c, 0x66, 0xc3];
@@ -179,6 +180,30 @@ const CASES: readonly Case[] = [0, 1, 4, 7, 8, 9].flatMap((frogLane) =>
     scores: [frogLane, 9 - frogLane] as const,
   })),
 );
+
+/**
+ * Added after review: the plan's cases put every car at one x and the frog in
+ * six lanes, so a lane wired to another lane's x, or a frog compare off by
+ * one, drew the same picture. These put the frog in every lane, under two
+ * traffic patterns with a different x in every lane, near both edges and in
+ * the middle.
+ */
+const WIDE_CARS: readonly Readonly<Record<number, number>>[] = [
+  { 1: 7, 2: 150, 3: 33, 5: 159, 6: 101, 7: 149, 8: 157 },
+  { 1: 158, 2: 3, 3: 155, 5: 60, 6: 152, 7: 0, 8: 91 },
+];
+const FROG_X_WIDE = [0, 149, 7, 76, 33, 120, 141, 40, 90, 8];
+const WIDE: readonly Case[] = WIDE_CARS.flatMap((carX) =>
+  FROG_X_WIDE.map((frogX, frogLane) => ({
+    frogLane,
+    frogX,
+    carX,
+    scores: [frogLane, (frogLane * 7) % 10] as const,
+  })),
+);
+/** The plan's cases and the wide ones: what every check of the reference runs. */
+const EVERY_CASE: readonly Case[] = [...CASES, ...WIDE];
+
 const describeCase = (c: Case) =>
   `frog in ${c.frogLane} at ${c.frogX}, cars ${Object.values(c.carX).join('/')}`;
 
@@ -351,6 +376,28 @@ function carColours(frame: FrameResult): string[] {
   return found;
 }
 
+/** COLUP0: the HUD's colour for its digits, then the frog's, from line 12 on. */
+function p0Colours(frame: FrameResult): string[] {
+  return laneRows(frame).flatMap((row) => {
+    const want = row.line < HUD_LINES ? HUD : FROG_COLOUR;
+    return row.colup0 === want ? [] : [`line ${row.line} COLUP0 ${row.colup0}`];
+  });
+}
+
+/** One HMOVE for the frog on line 14 and one per traffic lane, each at clock 6. */
+function hmoves(frame: FrameResult): string[] {
+  const first = firstVisible(frame);
+  const shown = (frame.writes ?? [])
+    .filter((w) => registerName(w.register) === 'HMOVE' && w.line >= first)
+    .map((w) => ({ line: w.line - first, clock: w.clock }));
+  const want = [14, ...TRAFFIC.map((l) => l.first - 1)];
+  const found: string[] = [];
+  if (shown.map((w) => w.line).join() !== want.join())
+    found.push(`HMOVE on lines ${shown.map((w) => w.line).join()}`);
+  for (const w of shown) if (w.clock !== 6) found.push(`line ${w.line} HMOVE at clock ${w.clock}`);
+  return found;
+}
+
 /** The pixels a car row lights, from the hardware's copy offsets, not the model's. */
 function litByCopies(pixel: number, value: number, copies: readonly number[]): number[] {
   const lit = new Set<number>();
@@ -451,7 +498,7 @@ function hmclrOffHmoveLines(frame: FrameResult): string[] {
 describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm', () => {
   it('is 4096 bytes, 262 lines split 3/37/192/30, in every case', () => {
     expect(build(reference()).rom.length).toBe(4096);
-    expect(problems(reference(), CASES, frameLength)).toEqual([]);
+    expect(problems(reference(), EVERY_CASE, frameLength)).toEqual([]);
     expect(problems(spareAbove(), CASES, frameLength)).toEqual([]); // the centring moves no line
 
     // Known-positive: lane 1's car placed by PosObjectX, at 150. At 149 the
@@ -476,7 +523,7 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
     // line 101; its frame table, and the design, put that line at 106.)
     expect([want[105], want[106], want[107], want[108]]).toEqual([VERGE, VERGE, 0, TARMAC]);
     expect(VERGE).not.toBe(lane(3).colour);
-    expect(problems(reference(), CASES, colours())).toEqual([]);
+    expect(problems(reference(), EVERY_CASE, colours())).toEqual([]);
 
     // A black background cannot tell "two background lines, then black" from
     // three black lines, so the same kernel is held to it on a background of $02.
@@ -490,7 +537,7 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
 
   it('holds GRP0 and GRP1 at 0 on every boundary line and the three after the HUD', () => {
     expect(BOUNDARIES).toHaveLength(14);
-    expect(problems(reference(), CASES, quietBoundaries)).toEqual([]);
+    expect(problems(reference(), EVERY_CASE, quietBoundaries)).toEqual([]);
 
     // Known-positive: the spike's centring draws lane 7's art on its last line,
     // and the boundary below smears it: the car's row 7 ($66) on 155 and 156,
@@ -507,7 +554,7 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
     expect(
       problems(
         reference(),
-        CASES,
+        EVERY_CASE,
         carsAt((l) => l.top),
       ),
     ).toEqual([]);
@@ -527,10 +574,24 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
         carsAt((l) => l.spikeTop),
       ),
     ).toEqual([]);
+
+    // Known-positive from review: lane 3 placed from lane 2's x. The plan's
+    // cases, with every car at one x, cannot see it; the wide cases can.
+    expect(WIDE_CARS.every((x) => new Set(Object.values(x)).size === TRAFFIC.length)).toBe(true);
+    const crossed = patch(
+      reference(),
+      '    lda traffic_x_3\n    jsr PosLaneX',
+      '    lda traffic_x_2\n    jsr PosLaneX',
+    );
+    const top = carsAt((l) => l.top);
+    expect(problems(crossed, CASES, top)).toEqual([]);
+    const crossedFound = problems(crossed, WIDE, top);
+    expect(crossedFound).toHaveLength(WIDE.length * 2);
+    expect(crossedFound.every((p) => p.includes(': lane 3: '))).toBe(true);
   });
 
   it("draws each car in its own lane's colour", () => {
-    expect(problems(reference(), CASES, carColours)).toEqual([]);
+    expect(problems(reference(), EVERY_CASE, carColours)).toEqual([]);
     // Known-positive: lane 2's car colour written one lane late.
     const late = patch(
       patch(reference(), "    ldx #YELLOW             ; lane 2's", "    ldx #RED ; lane 2's"),
@@ -545,7 +606,7 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
   it('wraps copies 16, 32 and 64 pixels apart', () => {
     const at150 = CASES.filter((c) => c.carX[2] === 150);
     expect(at150).toHaveLength(6);
-    expect(problems(reference(), CASES, copies)).toEqual([]);
+    expect(problems(reference(), EVERY_CASE, copies)).toEqual([]);
 
     // A car at 150 with two close copies lights pixels at both edges.
     const { p1 } = rowsOf(run(reference(), at150[0] as Case).frames[1] as FrameResult);
@@ -567,7 +628,7 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
     expect(
       problems(
         reference(),
-        CASES,
+        EVERY_CASE,
         frogAt((l) => l.top),
       ),
     ).toEqual([]);
@@ -592,6 +653,76 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
         frogAt((l) => l.spikeTop),
       ),
     ).toHaveLength(frogIn7.length * 2);
+
+    // Known-positives from review, both invisible with the frog in only six
+    // lanes. Lane 6's compare off by one draws the frog in lanes 5 and 6 when
+    // it is in 5, and nowhere when it is in 6; lane 5's pointer left at Blank
+    // draws no frog in lane 5.
+    const frog = frogAt((l) => l.top);
+    const inLanes = (found: string[]) => [...new Set(found.map((p) => p.split(' at ')[0]))];
+    const offByOne = patch(reference(), '    cpy #6\n', '    cpy #5\n');
+    expect(problems(offByOne, CASES, frog)).toEqual([]);
+    const offFound = problems(offByOne, WIDE, frog);
+    expect(offFound).toHaveLength(2 * WIDE_CARS.length * 2);
+    expect(inLanes(offFound)).toEqual(['frog in 5', 'frog in 6']);
+    const blank5 = patch(reference(), '    lda #<FROG_17\n.frog5', '    lda #<Blank\n.frog5');
+    expect(problems(blank5, CASES, frog)).toEqual([]);
+    const blankFound = problems(blank5, WIDE, frog);
+    expect(blankFound).toHaveLength(WIDE_CARS.length * 2);
+    expect(inLanes(blankFound)).toEqual(['frog in 5']);
+    expect(blankFound.every((p) => p.endsWith('frog drawn on []'))).toBe(true);
+  });
+
+  it("draws the HUD's digits in the HUD colour and the frog in the frog's", () => {
+    expect(problems(reference(), EVERY_CASE, p0Colours)).toEqual([]);
+    const case0 = CASES.slice(0, 1);
+
+    // Known-positives from review. The HUD's COLUP0 write deleted: the digits
+    // would take the frog's colour from the frame before, and laneRows refuses
+    // a register this frame has not written yet.
+    const noHud = patch(
+      reference(),
+      '    lda #HUD_COLOUR\n    sta COLUP0\n',
+      '    lda #HUD_COLOUR\n',
+    );
+    const noHudFound = problems(noHud, case0, p0Colours);
+    expect(noHudFound).toHaveLength(2);
+    expect(noHudFound.every((p) => p.endsWith('visible line 0 shows COLUP0, never written'))).toBe(
+      true,
+    );
+    // The same written, in the frog's colour, is caught by value. (COLUP1
+    // follows from the same A, so it changes too; an added load would push
+    // COLUP1's write past blank on line 0, and laneRows would refuse that.)
+    const frogHud = patch(
+      reference(),
+      '    lda #HUD_COLOUR\n    sta COLUP0\n',
+      '    lda #FROG_COLOUR\n    sta COLUP0\n',
+    );
+    const frogHudFound = problems(frogHud, case0, p0Colours);
+    expect(frogHudFound).toHaveLength(2 * HUD_LINES);
+    expect(frogHudFound.every((p) => p.endsWith(`COLUP0 ${FROG_COLOUR}`))).toBe(true);
+    // The frog's colour changed.
+    const red = patch(reference(), 'FROG_COLOUR  = $C8', 'FROG_COLOUR  = $46');
+    const redFound = problems(red, case0, p0Colours);
+    expect(redFound).toHaveLength(2 * (192 - HUD_LINES));
+    expect(redFound.every((p) => p.endsWith(`COLUP0 ${RED}`))).toBe(true);
+  });
+
+  it("strobes every HMOVE after the HUD at clock 6, PosLaneX's included, at every x", () => {
+    expect(problems(reference(), EVERY_CASE, hmoves)).toEqual([]);
+
+    // Known-positive: a second nop at the end of the far path's line 1 puts
+    // HMOVE at clock 12, still in blank, so the blank check cannot see it. In
+    // lane-position.asm the positioning-gap test catches it; this catches it
+    // in the reference's own copy of PosLaneX.
+    const FAR_NOP = '    nop                     ; cycles 75 and 76: the end of line 1\n';
+    const late = patch(reference(), FAR_NOP, `${FAR_NOP}    nop\n`);
+    const at = (x: number) => CASES.filter((c) => c.carX[1] === x).slice(0, 1);
+    expect(problems(late, at(149), hmoves)).toEqual([]); // the near path is untouched
+    const lateFound = problems(late, at(150), hmoves);
+    expect(lateFound).toHaveLength(TRAFFIC.length * 2);
+    expect(lateFound.every((p) => p.endsWith('HMOVE at clock 12'))).toBe(true);
+    expect(problems(late, at(150), inBlank)).toEqual([]);
   });
 
   it('sets the P0/P1 latch exactly when the frog overlaps a car in its own lane', () => {
@@ -616,7 +747,7 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
   });
 
   it('redraws the HUD after the lanes', () => {
-    expect(problems(reference(), CASES, hud)).toEqual([]);
+    expect(problems(reference(), EVERY_CASE, hud)).toEqual([]);
     // Lane 8 leaves NUSIZ1 at two wide copies. With lane 8 at three medium
     // copies instead, the HUD is the same.
     const three = patch(reference(), '    ldy #$04\n', '    ldy #$06\n');
@@ -654,7 +785,7 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
   });
 
   it('writes COLUBK, GRP0, GRP1, NUSIZ1 and COLUP1 only in horizontal blank on lane and boundary lines', () => {
-    expect(problems(reference(), CASES, inBlank)).toEqual([]);
+    expect(problems(reference(), EVERY_CASE, inBlank)).toEqual([]);
 
     // The plan's known-positive, one nop ahead of the lane loop's COLUBK
     // write, is predicted NOT to be caught: that write lands at clock 54, so
@@ -727,7 +858,7 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
   });
 
   it('strobes no HMCLR on an HMOVE line', () => {
-    expect(problems(reference(), CASES, hmclrOffHmoveLines)).toEqual([]);
+    expect(problems(reference(), EVERY_CASE, hmclrOffHmoveLines)).toEqual([]);
     // Known-positive: the WSYNC between the two digits' calls deleted.
     const together = patch(
       reference(),

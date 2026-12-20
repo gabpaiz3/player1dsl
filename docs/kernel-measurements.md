@@ -1512,10 +1512,19 @@ The shape:
   centring. A test asserts that this is the only difference between the two once comments are
   set aside.
 
-`packages/emulator/test/lanes-reference.test.ts` runs 24 RAM cases, each on two consecutive
-frames. The frog is in lanes 0, 1, 4, 7, 8 and 9, and every car is at 0, 149, 150 or 159. The
-scores vary with the case. `NUSIZ1` is a per-lane constant, so every case draws every copies
+`packages/emulator/test/lanes-reference.test.ts` runs 44 RAM cases, each on two consecutive
+frames.
+- **The plan's 24:** the frog in lanes 0, 1, 4, 7, 8 and 9, with every car at 0, 149, 150 or 159.
+- **20 wide cases, added after review:** the frog in every lane, 0 to 9, under two traffic
+  patterns with a different x in every lane:
+  - `{1:7, 2:150, 3:33, 5:159, 6:101, 7:149, 8:157}`;
+  - `{1:158, 2:3, 3:155, 5:60, 6:152, 7:0, 8:91}`.
+
+The scores vary with the case. `NUSIZ1` is a per-lane constant, so every case draws every copies
 setting the reference has. Each check also runs on a ROM it must reject.
+
+The table's first-run results are on the plan's 24 cases. Every check passed again on all 44 once
+the wide cases were added.
 
 | | predicted | measured (`observed`) | Stella |
 |---|---|---|---|
@@ -1535,6 +1544,8 @@ setting the reference has. Each check also runs on a ROM it must reject.
 | the lane loop's blank writes | 19 cycles, not 21, because nothing crosses a page (*derived*) | **19**: `COLUBK`, the last, completes on cycle 19 (clock 54) | |
 | pages | `LaneLines` on one page; every art pointer plus its lane's largest Y on one page | **`LaneLines` $F260-$F26F; art $F300-$F32B; font $F400** | |
 | art | neither table the same upside down | **neither** | |
+| `COLUP0` (added after review) | the HUD's colour on lines 0-11, the frog's from line 12 | **as predicted**, in all 44 cases | |
+| every `HMOVE` after the HUD (added after review) | line 14 and each traffic lane's boundary line 2, all at clock 6, at every x, in the reference's own `PosLaneX` | **as predicted**, in all 44 cases | |
 
 What spare-above does, against its own predictions (`observed`):
 - It draws every 17-line lane's art on lines 5-12 and lane 7's on 1-8.
@@ -1585,6 +1596,23 @@ Each test was also run against the reference edited:
 
 In each case, the "spare-above differs only in `ODD_ROW`" test also went red, as it should.
 
+**After review, the plan's cases had been blind.** With every car at one x, and the frog in six
+lanes, five edits passed every test. Each is now a known-positive in the suite, patched on the
+reference through `fixtureSource`:
+
+| edit | blind on the plan's 24 cases | red now |
+|---|---|---|
+| lane 6's frog compare `cpy #6` changed to `cpy #5` | yes | frog: drawn in lanes 5 and 6 with the frog in 5, and nowhere with the frog in 6 |
+| lane 3 placed from `traffic_x_2` | yes | cars' rows: lane 3, in all 20 wide cases |
+| lane 5's frog pointer left at `Blank` | yes | frog: no frog in lane 5 |
+| the HUD's `sta COLUP0` deleted | yes | `COLUP0` (`laneRows` refuses `COLUP0` as never written on line 0). The HUD's write changed to the frog's colour is rejected by value on all 12 HUD lines |
+| `FROG_COLOUR` changed | yes | `COLUP0`, by value, on lines 12-191 |
+| a second `nop` at the end of `PosLaneX`'s far path in `lanes.asm` | yes (only `lane-position.asm`'s test caught it) | `HMOVE`: clock 12 on every boundary line 2 at x = 150, not at 149; the blank check stays green, as it must |
+
+Each was also applied to `lanes.asm` itself, and the same tests went red. The spare-above diff
+test goes red too, because that test fails on any edit to the reference alone. It is not counted
+as catching any of these.
+
 #### Not covered
 
 - `NUSIZ1` mode 3, three close copies. The design allows it, but the reference has no lane that
@@ -1593,6 +1621,16 @@ In each case, the "spare-above differs only in `ODD_ROW`" test also went red, as
   mode 6 through a patched lane 8.
 - A scene with no HUD, where the frog is placed in vertical blank. The design allows it. Phase C
   can add that fixture.
+- **Found by review on 2026-12-20; the fixes are not yet re-reviewed:**
+  1. Per-lane wiring: the cases could not see a lane wired to another lane's x, or a frog
+     compare or pointer in the wrong lane. The wide cases above address it.
+  2. `COLUP0` was not checked: the HUD's digit colour and the frog's colour were unchecked.
+     There is now a check of both.
+  3. `PosLaneX`'s `HMOVE` clock was checked only in `lane-position.asm`, not in the reference's
+     own copy. It is now checked in both.
+- **Still not checked: exact clocks.** The blank check judges blank, not exact clocks, so a write
+  moved within blank passes everything but the `HMOVE` check. Phase C's comparison of the full
+  write trace against this reference closes that (see the plan, "For phase C").
 
 ### The Stella ROMs
 
@@ -1608,19 +1646,22 @@ Each is a fixture with constants patched in its source.
   off a screenshot.
 - A capture whose window is not about 1220x949 has failed.
 
+Stella 7.0 ran all 16 on 2026-12-20, with its statistics overlay, at 1220x949 for every capture.
+The coordinator took the captures. **Every ROM matched its "should show" row** (`observed`).
+
 | ROM | should show | ours | Stella |
 |---|---|---|---|
-| `lanes-reference` | **262**; the HUD's two digits on black; two background lines and one black; a black line above each traffic lane only; lane 4 meeting lane 3 with no black line between them; lane 7 about half the others' height; the start one line taller | 262 | |
-| `lanes-hit` (`SHOW_HIT` 1, the frog on lane 1's car at 40) | **262**, HUD background red | 262, red | |
-| `lanes-near` (`SHOW_HIT` 1, the frog in lane 2 at the same x, lane 2's car at 100) | **262**, HUD background black | 262, black | |
-| `lanes-x150` (car 150, frog 149) / `-off` (frog 141) | **262**, red / black | 262, red / black | |
-| `lanes-x153` (car 153, frog 0) / `-off` (frog 8) | **262**, red / black | 262, red / black | |
-| `lanes-x156` (car 156, frog 0) / `-off` (frog 8) | **262**, red / black | 262, red / black | |
-| `lanes-x159` (car 159, frog 0) / `-off` (frog 8) | **262**, red / black | 262, red / black | |
-| `lanes-copies` (lanes 2, 3, 6 and 8 at x 150) | **262**; a car at both edges in each | 262 | |
-| `lane-position-150` (control) | **262** | 262 | |
-| `posobjectx-150` (known-positive) | **263** | 263 | |
-| `collide-ball-x0` / `-x2` (the batch's known-positive and known-negative) | red / black | red / black | |
+| `lanes-reference` | **262**; the HUD's two digits on black; two background lines and one black; a black line above each traffic lane only; lane 4 meeting lane 3 with no black line between them; lane 7 about half the others' height; the start one line taller | 262 || **262, matching the picture** |
+| `lanes-hit` (`SHOW_HIT` 1, the frog on lane 1's car at 40) | **262**, HUD background red | 262, red || **262, red** |
+| `lanes-near` (`SHOW_HIT` 1, the frog in lane 2 at the same x, lane 2's car at 100) | **262**, HUD background black | 262, black || **262, black** |
+| `lanes-x150` (car 150, frog 149) / `-off` (frog 141) | **262**, red / black | 262, red / black || **262, red / black** |
+| `lanes-x153` (car 153, frog 0) / `-off` (frog 8) | **262**, red / black | 262, red / black || **262, red / black. The hit is a single pixel, pixel 3** |
+| `lanes-x156` (car 156, frog 0) / `-off` (frog 8) | **262**, red / black | 262, red / black || **262, red / black** |
+| `lanes-x159` (car 159, frog 0) / `-off` (frog 8) | **262**, red / black | 262, red / black || **262, red / black** |
+| `lanes-copies` (lanes 2, 3, 6 and 8 at x 150) | **262**; a car at both edges in each | 262 || **262; cars at both edges in lanes 2, 3, 6 and 8** |
+| `lane-position-150` (control) | **262** | 262 || **262** |
+| `posobjectx-150` (known-positive) | **263** | 263 || **263** |
+| `collide-ball-x0` / `-x2` (the batch's known-positive and known-negative) | red / black | red / black || **red / black, 262** |
 
 The x = 153 pair is the sharpest. The car lands at 156, so its last column wraps to pixel 3, and
 the frog at 0 lands at 3. Red there means a column the car drew at the left edge, after wrapping.

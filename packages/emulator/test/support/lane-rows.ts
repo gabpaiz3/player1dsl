@@ -3,7 +3,7 @@ import { registerName } from '../../src/trace.ts';
 
 /**
  * What every visible line of a lane-crossing frame starts with: the five
- * registers its lanes, boundaries and HUD are made of, held at the line's first
+ * registers its lanes, boundaries, frog and HUD are made of, held at the line's first
  * visible pixel.
  *
  * Replayed from the frame's TIA writes, like `drawn()`, and for the same
@@ -20,6 +20,7 @@ export interface LaneRow {
   /** Visible line, 0 to 191. */
   readonly line: number;
   readonly colubk: number;
+  readonly colup0: number;
   readonly colup1: number;
   readonly grp0: number;
   readonly grp1: number;
@@ -28,6 +29,7 @@ export interface LaneRow {
 
 const REGISTERS = {
   COLUBK: 'colubk',
+  COLUP0: 'colup0',
   COLUP1: 'colup1',
   GRP0: 'grp0',
   GRP1: 'grp1',
@@ -64,6 +66,7 @@ export function laneRows(frame: FrameResult): LaneRow[] {
       rows.push({
         line: visible,
         colubk: read('COLUBK', visible),
+        colup0: read('COLUP0', visible),
         colup1: read('COLUP1', visible),
         grp0: read('GRP0', visible),
         grp1: read('GRP1', visible),
