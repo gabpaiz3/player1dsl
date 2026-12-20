@@ -18,5 +18,5 @@ if (how === 'afterAll') {
     throw new Error('the gating file failed after its tests');
   });
 }
-if (how === 'skip') it.skip('runs', () => {});
-else if (how !== 'empty') it('runs', () => {});
+// Skipped only when asked to be, so that the gate can be seen refusing a skip.
+if (how !== 'empty') it.skipIf(how === 'skip')('runs', () => {});
