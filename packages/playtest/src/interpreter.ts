@@ -106,6 +106,10 @@ export class Interpreter {
           break;
         case 'add':
           throw new Error('the playtester has no meaning for an add in "every frame"');
+        case 'traffic':
+        case 'hop':
+        case 'return':
+          throw new Error(`the playtester has no meaning yet for the lanes form "${action.kind}"`);
         default:
           unsupported(action);
       }
@@ -164,6 +168,10 @@ export class Interpreter {
           break;
         case 'move':
           throw new Error('the playtester has no meaning for a move inside a "when" rule');
+        case 'traffic':
+        case 'hop':
+        case 'return':
+          throw new Error(`the playtester has no meaning yet for the lanes form "${action.kind}"`);
         default:
           unsupported(action);
       }

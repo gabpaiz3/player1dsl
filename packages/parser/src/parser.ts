@@ -11,9 +11,14 @@ import type {
   ActorDecl,
   BandDecl,
   BandItem,
+  CrosserDecl,
   Decl,
+  Direction,
   Edge,
   Expr,
+  LaneDecl,
+  LanesDecl,
+  LanesItem,
   MemberRef,
   MoveAxes,
   MoveBy,
@@ -22,8 +27,10 @@ import type {
   PlayfieldDecl,
   Program,
   ScoreDecl,
+  Spacing,
   SpriteDecl,
   Stmt,
+  TrafficDecl,
   Velocity,
 } from './ast.ts';
 import { lex, type Token } from './lexer.ts';
@@ -44,6 +51,15 @@ const ADVERBS: ReadonlyMap<string, MoveAxes> = new Map([
   ['vertically', 'vertical'],
   ['horizontally', 'horizontal'],
 ]);
+
+/** Words that open a lane's attributes, so a lane is never named one of them. */
+const LANE_KEYWORDS: ReadonlySet<string> = new Set(['height', 'color', 'with']);
+const DIRECTIONS: ReadonlySet<string> = new Set<Direction>(['left', 'right']);
+const SPACINGS: ReadonlySet<string> = new Set<Spacing>(['close', 'medium', 'wide']);
+/** E138's hint: the one order a lane line is read in. */
+const LANE_FORM =
+  'a lane reads `lane [NAME] [height N] color C [with ART at X color C moving left|right ' +
+  'speed N [copies N close|medium|wide]]`';
 
 class Parser {
   private index = 0;
@@ -325,6 +341,7 @@ class Parser {
 
     let background = '';
     const bands: BandDecl[] = [];
+    const lanes: LanesDecl[] = [];
     while (!this.atBlockEnd()) {
       if (this.at('newline')) {
         this.next();
@@ -342,10 +359,175 @@ class Parser {
         bands.push(this.parseBand(itemComments, itemSpan));
         continue;
       }
+      if (keyword === 'lanes') {
+        lanes.push(this.parseLanes(itemComments, itemSpan, bands.length));
+        continue;
+      }
       this.error(`unexpected "${keyword}" in scene "${name}"`, 'E106', itemSpan);
     }
     this.closeBlock();
-    return { kind: 'scene', span, leading, name, background, bands };
+    return { kind: 'scene', span, leading, name, background, bands, lanes };
+  }
+
+  /**
+   * `lanes road:` and its `lane` lines, then its crosser. Anything else in the
+   * block is E137; the checker counts the crossers (E232).
+   */
+  private parseLanes(leading: string[], span: Span, bandsAbove: number): LanesDecl {
+    const name = this.name();
+    this.openBlock();
+    const items: LanesItem[] = [];
+    while (!this.atBlockEnd()) {
+      if (this.at('newline')) {
+        this.next();
+        continue;
+      }
+      const itemComments = this.takeComments();
+      const itemSpan = this.peek().span;
+      const keyword = this.name('E137');
+      if (keyword === 'lane') items.push(this.parseLane(itemComments, itemSpan));
+      else if (keyword === 'actor') items.push(this.parseCrosser(itemComments, itemSpan));
+      else {
+        this.error(
+          `unexpected "${keyword}" in lanes block "${name}"`,
+          'E137',
+          itemSpan,
+          'a lanes block holds `lane` lines and one `actor`, the crosser. A playfield, a ' +
+            'score or another band belongs outside it',
+        );
+      }
+    }
+    this.closeBlock();
+    return { kind: 'lanes', span, leading, name, items, bandsAbove };
+  }
+
+  /** E138 at the token that broke a lane line. */
+  private laneFail(what: string): never {
+    const token = this.peek();
+    const found = token.kind === 'newline' ? 'end of line' : `"${token.text || token.kind}"`;
+    this.error(`expected ${what} in a lane, found ${found}`, 'E138', token.span, LANE_FORM);
+  }
+
+  private laneWord(word: string): void {
+    if (!this.at('name', word)) this.laneFail(`"${word}"`);
+    this.next();
+  }
+
+  private laneName(what: string): string {
+    if (!this.at('name')) this.laneFail(what);
+    return this.next().text;
+  }
+
+  private laneNumber(what: string): number {
+    if (!this.at('number') && !this.at('hex')) this.laneFail(what);
+    return this.next().value ?? 0;
+  }
+
+  /** `lane [NAME] [height N] color C [with ...]`, in that order and no other. */
+  private parseLane(leading: string[], span: Span): LaneDecl {
+    let name: string | null = null;
+    if (this.at('name') && !LANE_KEYWORDS.has(this.peek().text)) name = this.next().text;
+    let height: number | null = null;
+    if (this.at('name', 'height')) {
+      this.next();
+      height = this.laneNumber('a height');
+    }
+    this.laneWord('color');
+    const color = this.laneName("the lane's colour");
+    const traffic = this.at('name', 'with') ? this.parseTraffic() : null;
+    if (!this.at('newline') && !this.at('eof')) this.laneFail('the end of the line');
+    this.endOfLine('E138');
+    return { kind: 'lane', span, leading, name, height, color, traffic };
+  }
+
+  /** `with ART at X color C moving left|right speed N [copies N close|medium|wide]` */
+  private parseTraffic(): TrafficDecl {
+    const span = this.next().span; // `with`
+    let shape: TrafficDecl['shape'];
+    const after = this.peek(1);
+    if (this.at('name', 'block') && (after.kind === 'number' || after.kind === 'hex')) {
+      this.next();
+      const width = this.laneNumber('a block width');
+      if (!this.at('punct', 'x')) this.laneFail('"x"');
+      this.next();
+      const height = this.laneNumber('a block height');
+      shape = { kind: 'block', width, height };
+    } else {
+      shape = { kind: 'sprite', sprite: this.laneName("the traffic's art") };
+    }
+    this.laneWord('at');
+    const x = this.laneNumber('an x');
+    this.laneWord('color');
+    const color = this.laneName("the traffic's colour");
+    this.laneWord('moving');
+    if (!this.at('name') || !DIRECTIONS.has(this.peek().text)) this.laneFail('left or right');
+    const direction = this.next().text as Direction;
+    this.laneWord('speed');
+    const speed = this.laneNumber('a speed');
+    let copies: TrafficDecl['copies'] = null;
+    if (this.at('name', 'copies')) {
+      this.next();
+      const count = this.laneNumber('a number of copies');
+      if (!this.at('name') || !SPACINGS.has(this.peek().text)) {
+        this.laneFail('close, medium or wide');
+      }
+      copies = { count, spacing: this.next().text as Spacing };
+    }
+    return { span, shape, x, color, direction, speed, copies };
+  }
+
+  /**
+   * `actor frog uses frog at 76 in start color green controls joystick1`.
+   *
+   * Read like an actor, except that it is placed at an x in a lane. A block and
+   * a velocity still parse, for the checker to refuse with its own codes.
+   */
+  private parseCrosser(leading: string[], span: Span): CrosserDecl {
+    const name = this.name();
+    let shape: CrosserDecl['shape'];
+    if (this.at('name', 'is')) {
+      this.next();
+      this.expect('name', 'E117', 'block');
+      const width = this.number().value;
+      this.punct('x');
+      const height = this.number().value;
+      shape = { kind: 'block', width, height };
+    } else {
+      this.expect('name', 'E117', 'uses');
+      shape = { kind: 'sprite', sprite: this.name() };
+    }
+    this.expect('name', 'E117', 'at');
+    const hint = 'a crosser has a lane, not a y: `at X in LANE`';
+    if (this.at('punct', '(')) {
+      this.error(
+        `"${name}" is in a lanes block, so it is placed at an x in a lane`,
+        'E117',
+        this.peek().span,
+        hint,
+      );
+    }
+    const x = this.number().value;
+    if (!this.at('name', 'in')) {
+      this.error(`expected "in" and a lane after the crosser's x`, 'E117', this.peek().span, hint);
+    }
+    this.next();
+    const lane = this.name();
+    let color = '';
+    let controls: string | null = null;
+    let velocity: Velocity | null = null;
+    const seen = new Set<string>();
+    while (this.at('name')) {
+      const keySpan = this.peek().span;
+      const key = this.name();
+      if (seen.has(key)) this.error(`actor attribute "${key}" is set twice`, 'E110', keySpan);
+      seen.add(key);
+      if (key === 'color') color = this.name();
+      else if (key === 'controls') controls = this.name();
+      else if (key === 'velocity') velocity = this.parseVelocity();
+      else this.error(`unknown actor attribute "${key}"`, 'E118', span);
+    }
+    this.endOfLine();
+    return { kind: 'crosser', span, leading, name, shape, x, lane, color, controls, velocity };
   }
 
   private parseBand(leading: string[], span: Span): BandDecl {
@@ -543,6 +725,12 @@ class Parser {
       const body = this.parseStmtBlock();
       return { kind: 'whenTouches', span, leading, actor: a, band, edges, body };
     }
+    if (this.at('name', 'reaches')) {
+      this.next();
+      const lane = this.name();
+      const body = this.parseStmtBlock();
+      return { kind: 'whenReaches', span, leading, actor: a, lane, body };
+    }
     this.expect('name', 'E131', 'hits');
     const b = this.name();
     const body = this.parseStmtBlock();
@@ -595,6 +783,10 @@ class Parser {
         this.next();
         this.expect('name', 'E133', 'velocity');
         by = { kind: 'velocity' };
+      } else if (this.at('name', 'within')) {
+        // `traffic moves within road`: each car by its own speed. Parsed for
+        // any subject, so the checker can say which subject is wrong (E241).
+        by = { kind: 'own' };
       } else {
         this.expect('name', 'E133', 'with');
         const control = this.name();
@@ -605,6 +797,26 @@ class Parser {
       const within = this.name();
       this.endOfLine();
       return { kind: 'move', span, leading, actor: first, axes, by, within };
+    }
+
+    // `frog hops with joystick1 within road`
+    if (this.at('name', 'hops')) {
+      this.next();
+      this.expect('name', 'E133', 'with');
+      const control = this.name();
+      this.expect('name', 'E133', 'within');
+      const within = this.name();
+      this.endOfLine();
+      return { kind: 'hop', span, leading, actor: first, control, within };
+    }
+
+    // `frog returns to start`
+    if (this.at('name', 'returns')) {
+      this.next();
+      this.expect('name', 'E133', 'to');
+      const lane = this.name();
+      this.endOfLine();
+      return { kind: 'return', span, leading, actor: first, lane };
     }
 
     // `score p0 += 1`, and the dotted `puck.vx = 1`. The dotted form failed with

@@ -96,7 +96,8 @@ const BODY = '\nframe 0 ';
 const REVIEW_LINE = /^# behaviour tests passed.*$/m;
 const NOT_REVIEWED = '# behaviour tests passed, but the picture is NOT YET REVIEWED in Stella.';
 
-const bodyOf = (text: string): string => {
+/** Everything from the first frame on: what a trace records, without what it says of it. */
+export const bodyOf = (text: string): string => {
   const at = text.indexOf(BODY);
   if (at < 0) throw new Error('the golden has no first frame');
   return text.slice(at);
@@ -105,10 +106,13 @@ const bodyOf = (text: string): string => {
 /**
  * The trace's text for these frames.
  *
- * What it says of the Stella review is never assumed. While the frames are the
- * ones already committed, the committed sentence still describes them and is
- * kept. New frames have not been seen by anybody, so they say so, until a review
- * is named.
+ * While the frames are the ones already committed, the committed text is kept
+ * whole, header and all: what it says still describes them, and a comment that
+ * was reworded since (the equality line, 2026-12-20) must not count as a change.
+ * A named review replaces the one sentence about Stella and nothing else.
+ *
+ * New frames get today's header. What it says of the Stella review is never
+ * assumed: nobody has seen them, so it says so until a review is named.
  */
 export function rallyTraceText(
   frames: readonly GoldenFrame[],
@@ -126,11 +130,14 @@ export function rallyTraceText(
   });
   if (!serialised.includes(REGENERATE)) throw new Error('the golden header has changed shape');
 
-  let reviewLine = NOT_REVIEWED;
-  if (review !== undefined) {
-    reviewLine = `# behaviour tests passed, and the picture was reviewed in Stella: ${review.trim()}`;
-  } else if (committed !== null && bodyOf(committed) === bodyOf(serialised)) {
-    reviewLine = REVIEW_LINE.exec(committed)?.[0] ?? NOT_REVIEWED;
+  const reviewLine =
+    review === undefined
+      ? NOT_REVIEWED
+      : `# behaviour tests passed, and the picture was reviewed in Stella: ${review.trim()}`;
+  if (committed !== null && bodyOf(committed) === bodyOf(serialised)) {
+    if (review === undefined) return committed;
+    if (!REVIEW_LINE.test(committed)) throw new Error('the committed header names no review');
+    return committed.replace(REVIEW_LINE, () => reviewLine);
   }
   const provenance = [
     '# regenerate: npm run golden -- --record-rally, after reading docs/testing.md, "Goldens"',

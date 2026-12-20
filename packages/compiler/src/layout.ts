@@ -385,6 +385,22 @@ function wallRun(band: BandIr, playfield: PlayfieldIr): RowGroup {
 }
 
 export function layout(scene: SceneIr): LayoutIr {
+  // E515: no kernel draws a lanes block yet, so every one is refused here,
+  // the path `p1 check` and `p1 build` both take, as E508 refused every block
+  // until rally's phase C. Lane crossing's phase C narrows it to more lanes
+  // than fit.
+  if (scene.lanes) {
+    throw new P1Error([
+      {
+        code: 'E515',
+        message: `lanes block "${scene.lanes.name}" cannot be drawn yet`,
+        span: scene.lanes.span,
+        hint:
+          "no kernel draws lanes until lane crossing's phase C: the lane kernel, and the " +
+          'line ledger for its boundaries, are not built',
+      },
+    ]);
+  }
   const bindings = bindObjects(scene);
   const rowGroups: RowGroup[] = [];
   const vblank: ObjectBinding[] = [];

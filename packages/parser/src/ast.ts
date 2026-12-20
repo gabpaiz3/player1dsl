@@ -81,7 +81,7 @@ export interface Call extends Node {
 
 // --- statements ------------------------------------------------------------
 
-export type Stmt = Assign | AddAssign | MoveStmt | IfStmt;
+export type Stmt = Assign | AddAssign | MoveStmt | IfStmt | HopStmt | ReturnStmt;
 
 export interface Assign extends Node, Commented {
   readonly kind: 'assign';
@@ -99,10 +99,14 @@ export interface AddAssign extends Node, Commented {
  */
 export type MoveAxes = 'both' | 'vertical' | 'horizontal';
 
-/** What drives a move: a controller at a speed, or the actor's own velocity. */
+/**
+ * What drives a move: a controller at a speed, the actor's own velocity, or,
+ * for `traffic` alone, each car's own speed (`traffic moves within road`).
+ */
 export type MoveBy =
   | { readonly kind: 'control'; readonly control: string; readonly speed: Expr }
-  | { readonly kind: 'velocity' };
+  | { readonly kind: 'velocity' }
+  | { readonly kind: 'own' };
 
 /**
  * `tank0 moves with joystick1 speed 1 within field`
@@ -115,6 +119,23 @@ export interface MoveStmt extends Node, Commented {
   readonly axes: MoveAxes;
   readonly by: MoveBy;
   readonly within: string;
+}
+/**
+ * `frog hops with joystick1 within road`: one lane up or down, or 8 pixels
+ * sideways, per press of the stick. Only a lanes block's crosser hops.
+ */
+export interface HopStmt extends Node, Commented {
+  readonly kind: 'hop';
+  readonly actor: string;
+  readonly control: string;
+  /** The lanes block. */
+  readonly within: string;
+}
+/** `frog returns to start`: back to the lane and x the crosser was declared with. */
+export interface ReturnStmt extends Node, Commented {
+  readonly kind: 'return';
+  readonly actor: string;
+  readonly lane: string;
 }
 export interface IfStmt extends Node, Commented {
   readonly kind: 'if';
@@ -134,7 +155,8 @@ export type Decl =
   | SceneDecl
   | EveryFrameDecl
   | WhenHitsDecl
-  | WhenTouchesDecl;
+  | WhenTouchesDecl
+  | WhenReachesDecl;
 
 export interface GameDecl extends Node, Commented {
   readonly kind: 'game';
@@ -227,11 +249,79 @@ export interface BandDecl extends Node, Commented {
   readonly height: number | null;
   readonly items: readonly BandItem[];
 }
+// --- lanes ---------------------------------------------------------------
+//
+// A `lanes` block is a scene section beside the bands, not a band: its lanes
+// share P1 for traffic and P0 for the crosser, and the crosser has a lane
+// rather than a y. Design: docs/superpowers/specs/2026-12-19-lane-crossing-design.md.
+
+export type Direction = 'left' | 'right';
+/** The hardware's copy spacings, in the source's words: 16, 32 or 64 pixels apart. */
+export type Spacing = 'close' | 'medium' | 'wide';
+
+/**
+ * `with car at 20 color yellow moving left speed 1 copies 2 close`.
+ *
+ * The art is `with NAME`, or `with block WxH`. The design names no block
+ * spelling; this one exists so the checker can refuse it (E235).
+ */
+export interface TrafficDecl extends Node {
+  readonly shape: ActorShape;
+  readonly x: number;
+  readonly color: string;
+  readonly direction: Direction;
+  readonly speed: number;
+  readonly copies: { readonly count: number; readonly spacing: Spacing } | null;
+}
+
+/** `lane [NAME] [height N] color C [with ...]` */
+export interface LaneDecl extends Node, Commented {
+  readonly kind: 'lane';
+  readonly name: string | null;
+  readonly height: number | null;
+  readonly color: string;
+  readonly traffic: TrafficDecl | null;
+}
+
+/**
+ * `actor frog uses frog at 76 in start color green controls joystick1`.
+ *
+ * It has an x and a lane, and no y. `velocity` parses so the checker can
+ * refuse it on a crosser (E236) rather than the parser saying less.
+ */
+export interface CrosserDecl extends Node, Commented {
+  readonly kind: 'crosser';
+  readonly name: string;
+  readonly shape: ActorShape;
+  readonly x: number;
+  readonly lane: string;
+  readonly color: string;
+  readonly controls: string | null;
+  readonly velocity: Velocity | null;
+}
+
+export type LanesItem = LaneDecl | CrosserDecl;
+
+export interface LanesDecl extends Node, Commented {
+  readonly kind: 'lanes';
+  readonly name: string;
+  /** In the order written: lanes from the top down, and the crosser. */
+  readonly items: readonly LanesItem[];
+  /**
+   * How many of the scene's bands were written before this block, so `p1 fmt`
+   * puts it back where it was. The formatter runs before the checker, which is
+   * what refuses a band below the lanes (E231).
+   */
+  readonly bandsAbove: number;
+}
+
 export interface SceneDecl extends Node, Commented {
   readonly kind: 'scene';
   readonly name: string;
   readonly background: string;
   readonly bands: readonly BandDecl[];
+  /** Every `lanes` block, in the order written. More than one is E231. */
+  readonly lanes: readonly LanesDecl[];
 }
 export interface EveryFrameDecl extends Node, Commented {
   readonly kind: 'everyFrame';
@@ -260,6 +350,17 @@ export interface WhenTouchesDecl extends Node, Commented {
   readonly actor: string;
   readonly band: string;
   readonly edges: readonly Edge[];
+  readonly body: readonly Stmt[];
+}
+
+/**
+ * `when frog reaches goal:`. Runs once, on the frame a hop takes the crosser
+ * into that lane. Being put there by `returns` is not reaching it.
+ */
+export interface WhenReachesDecl extends Node, Commented {
+  readonly kind: 'whenReaches';
+  readonly actor: string;
+  readonly lane: string;
   readonly body: readonly Stmt[];
 }
 

@@ -61,6 +61,59 @@ describe('what a recording says of the Stella review', () => {
     expect(parseGolden(named)).toEqual(changed);
   });
 
+  /**
+   * The committed text is kept whole for the committed frames, so the test above
+   * no longer sees the header a NEW recording gets. These hold that template to
+   * the committed one: everything down to the line about tank-arena is the same,
+   * but for what it says of the Stella review.
+   */
+  const TANK_LINE = '# tank-arena.trace is different: that one records a hand-written ROM.';
+  const headerOf = (text: string) => text.slice(0, text.indexOf('\nframe 0 ')).split('\n');
+  const differing = (a: readonly string[], b: readonly string[]) =>
+    a.flatMap((line, i) => (line === b[i] ? [] : [`${i}: ${line} -> ${b[i]}`]));
+
+  it('gives new frames the committed provenance, all but the review', () => {
+    const fresh = headerOf(rallyTraceText(changed, committed));
+    expect(fresh).toContain('# rom: examples/rally/rally.p1, as the COMPILER builds it');
+    expect(fresh.join('\n')).toContain("# NOT INDEPENDENT EVIDENCE. This is the compiler's own");
+    const old = headerOf(committed);
+    const end = old.indexOf(TANK_LINE);
+    expect(end).toBeGreaterThan(5);
+    expect(differing(old.slice(0, end + 1), fresh)).toEqual([
+      '9: # behaviour tests passed, and the picture was reviewed in Stella. -> ' +
+        '# behaviour tests passed, but the picture is NOT YET REVIEWED in Stella.',
+    ]);
+  });
+
+  it('changes nothing but the review line when a review is named', () => {
+    const unreviewed = rallyTraceText(changed, committed);
+    const review = 'six captures on 2026-12-20';
+    const named =
+      '# behaviour tests passed, and the picture was reviewed in Stella: six captures on 2026-12-20';
+    // New frames, with the review named in the same run; and named later, on the same frames.
+    for (const after of [
+      rallyTraceText(changed, committed, review),
+      rallyTraceText(changed, unreviewed, review),
+    ]) {
+      const before = headerOf(unreviewed);
+      expect(headerOf(after)).toHaveLength(before.length);
+      expect(differing(before, headerOf(after))).toEqual([
+        `9: # behaviour tests passed, but the picture is NOT YET REVIEWED in Stella. -> ${named}`,
+      ]);
+      // And so, down to the tank-arena line, the committed provenance but for the review.
+      const old = headerOf(committed);
+      const end = old.indexOf(TANK_LINE);
+      expect(end).toBeGreaterThan(5);
+      expect(differing(old.slice(0, end + 1), headerOf(after))).toEqual([
+        `9: # behaviour tests passed, and the picture was reviewed in Stella. -> ${named}`,
+      ]);
+    }
+    // The committed frames: the committed header, but for its review line.
+    expect(
+      differing(headerOf(committed), headerOf(rallyTraceText(frames, committed, review))),
+    ).toEqual([`9: # behaviour tests passed, and the picture was reviewed in Stella. -> ${named}`]);
+  });
+
   it.each(['', '  ', '--record-rally', 'one\ntwo'])('refuses %j as the name of one', (review) => {
     expect(() => rallyTraceText(changed, committed, review)).toThrow(/name the review/);
   });
