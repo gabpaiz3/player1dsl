@@ -563,6 +563,58 @@ comparison against extracted data first asserts that the extraction found someth
    - At speed 1 a crossing takes about 124 frames, and `tank-arena.trace` is about 1.4 KB per
      frame. Choose the ball's starting position so all events fit in about 250 frames (about
      350 KB), rather than recording a 600-frame rally.
+
+   **Recorded 2026-12-19: 340 frames, 408 KB.** The frame numbers below are pinned by
+   `rally-golden-coverage.test.ts`, which reads them from the drawn frames.
+
+   | Frame | Event |
+   |---|---|
+   | 72 | the serve misses on the right; p0 scores; the puck is served again |
+   | 73-87 | paddle 0 held at the bottom bound, the joystick still pushing |
+   | 75 | bounce off the top |
+   | 83-87 | paddle 1 held at the top bound |
+   | 133 | paddle 1 returns the puck, a contact of one frame |
+   | 243 | bounce off the bottom |
+   | 244-255 | paddle 0 held at the top bound, paddle 1 at the bottom |
+   | 269 | miss on the left; p1 scores |
+   | 333-335 | paddle 0 returns the puck once, over three frames of contact |
+
+   **250 frames is not possible with this serve.** The bottom bounce alone is at 243, and a miss on
+   each side with a return between them takes 272. Reaching every bound with a held contact as well
+   takes 336. That is from an exhaustive search over the joystick choices on a model of the rules,
+   which gave the emulator's frame numbers. Paddle 1 cannot take the held contact sooner: the puck
+   is falling when it arrives, so the paddle has to be below it, and no route through a bound gets
+   it there in time (348). So paddle 0 takes it, and its rule is covered at no extra cost. The last
+   four frames show the puck leaving. The serve was the user's decision and was not moved for this.
+
+   **What turns it red, and what does not.** One fault at a time, put into `rules.ts`, `build.ts`
+   or `emit.ts`:
+
+   | Fault | First red frame |
+   |---|---|
+   | upper y bound one lower | 75 |
+   | lower y bound one higher | 72 |
+   | lower x bound one higher | 268 |
+   | velocity sign reversed | 0 |
+   | negation that does not invert | 76 |
+   | `vertically` ignored | 0 |
+   | the `touches` debounce never cleared | 244 |
+   | the `hits` debounce never set | 133 |
+   | edges tested before the moves | 72 |
+   | a paddle's colour, a digit's colour | 0 |
+   | the puck's width, one pixel for two | 133, only because it misses a contact: `CTRLPF` itself is written at reset, like the colour below |
+   | `ENABL` written after the paddles are computed | 0 |
+   | three cycles more in the field loop (77 of 76) | 0, as 434 lines |
+   | the `hits` debounce never cleared | **green**: each paddle is hit once. `rally-behaviour`'s long rally catches it |
+   | the `touches` debounce never set | **green**: the puck is on an edge for one frame, then bounces or is served. `rally-rules` catches it |
+   | the puck's colour | **green**: `COLUPF` is written once at reset, before recording starts. `rally-field-emitted` catches it |
+   | one cycle more in the field loop (75) | **green**: nothing leaves horizontal blank. `rally-field-emitted` pins the 74 |
+   | the score's wrap at ten | **green**: no score passes 1. `rules-behaviour` catches it |
+   | negation without its `+1` | **green**: 1 becomes -2, which moves the same way at the same speed. `rally-rules` catches it |
+
+   It is also stricter than the picture in one way. A strobe is recorded with whatever A held, and
+   that value is compared, so a correct change to the code before an `HMCLR` or `CXCLR` can turn it
+   red. The `hits` debounce row above is red at 133 for that reason, and wrong on screen from 335.
 10. **Stella,** for a human look and a second implementation. The paddles should land at
     x + 3, the ball at x + 2, and there should be no comb artefact inside the field. Capture
     with `scripts/stella-shot.ps1`.
@@ -580,7 +632,7 @@ One branch per plan. Each phase below becomes its own implementation plan under
 | C | Runtime: the new catalog entry and field `applies`, its emitter and `EMITTERS` row, the borderless decomposition, ball binding, ball bounds with `xMin` floored at 0, and the `CTRLPF`/`COLUPF` init | B, B2 | follows B2's reference: its geometry, including `counterOrigin` and the odd line, is not re-decided here. The emitter's field band is compared against the reference (test step 3). The borderless decomposition fixes the band below |
 | D | Lowering: velocity move, negation and assignment, edge events, vertical-only move. `build.ts`'s per-action lowering made exhaustive | A, C | every new vertical-blank fragment ends on its own `sta WSYNC`, so `E705` and `E706` cover it. There is no cycle gate to extend: `E704` is retired |
 | E | `examples/rally/`, behaviour tests, comparator deadlines for GRP and ENABL, `rally` added to `positioning-gap.test.ts`, Stella review | D | no golden yet |
-| **F** | **Golden.** Rebuild on current `main`, confirm the compiler's field band matches B2's hand-written field kernel, check the HUD glyph landing and the visible transition in Stella, then record `rally.trace` | E, and the field-kernel comparison passing | the positioning gate is met (PR 14, 2026-12-17) |
+| **F** | **Golden. Done 2026-12-19** (step 9 says what was recorded). Rebuild on current `main`, confirm the compiler's field band matches B2's hand-written field kernel, check the HUD glyph landing and the visible transition in Stella, then record `rally.trace` | E, and the field-kernel comparison passing | the positioning gate is met (PR 14, 2026-12-17) |
 | G | SPEC updates: `int8` realised (§4.2), §4.3 rule order, §9 table, §13 codes; session log; `next-session.md` | F | — |
 
 **Phase C must fix a borderless band, not just add one.** `decompose()` in

@@ -59,6 +59,7 @@ import type {
   ScoreIr,
   SpriteIr,
 } from './ir.ts';
+import { sharedLatches } from './latches.ts';
 import { type LayoutIr, layout, type RowGroup } from './layout.ts';
 import { buildLedger, type Ledger, type LedgerRow } from './ledger.ts';
 import { allocateRam, kernelScratch, type RamMap } from './ram.ts';
@@ -352,13 +353,12 @@ const SIDE_ROW: readonly [number, number, number] = [0x10, 0x00, 0x00];
  * A `Record<string, number>` needs a `?? 0` at the call site for a key the type
  * system cannot rule out -- and 0 is `repeat`, so a mode this table forgot
  * would silently render un-mirrored rather than fail. Typing the key makes the
- * lookup total, and the day a fourth mode is parsed this stops compiling
+ * lookup total, and the day the IR admits a third mode this stops compiling
  * instead of quietly picking one.
  */
 const CTRLPF_MODE: Readonly<Record<PlayfieldIr['mode'], number>> = {
   reflect: 0x01,
   repeat: 0x00,
-  asymmetric: 0x00,
 };
 
 /**
@@ -626,6 +626,35 @@ function leadingLines(scores: readonly ScoreIr[]): number {
   return first.y;
 }
 
+/**
+ * The playfield switched off, where the group before left a wall lit and this
+ * one would show it.
+ *
+ * A wall run writes PF0-PF2 and leaves them. A walled field's own loop, a score
+ * band and another wall each write all three before their first line is drawn. A
+ * band boundary's repositioning lines do not, and drew six more lines of wall;
+ * nor does the ball kernel, which writes no playfield at all and drew the wall
+ * down the whole band. Both were silent until 2026-12-19.
+ *
+ * Whether a group writes its own is READ from its code, up to its first WSYNC,
+ * so a kernel added later cannot be missed by a list here.
+ *
+ * Eleven cycles at the start of the line: PF2, the last, lands by cycle 15 of a
+ * 22-cycle horizontal blank, after the wall loop's own fall-through.
+ */
+function playfieldClear(before: RowGroup | undefined, code: RowGroupCode): string[] {
+  if (before?.kind !== 'run') return [];
+  const lines = [...code.setup, ...code.body].map((line) => line.split(';')[0]?.trim() ?? '');
+  const own = lines.indexOf('sta PF0');
+  const end = lines.indexOf('sta WSYNC'); // -1 for an entry, which spends no line
+  if (own >= 0 && (end < 0 || own < end)) return [];
+  return stores([
+    ['PF0', 0],
+    ['PF1', 0],
+    ['PF2', 0],
+  ]);
+}
+
 /** One row group as code, with the ledger's line count and the scene's content. */
 function codeFor(
   group: RowGroup,
@@ -883,7 +912,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     );
   }
 
-  checkBallKernelHeights(game, ledger);
+  checkLayout(game, ir, ledger);
 
   const objects = kernelObjects(ir, scene);
   const ram = allocateGameRam(game, objects, scene.scores.length);
@@ -894,6 +923,16 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     return { group, row, code: codeFor(group, row, scene, game.sprites, ir, i) };
   });
 
+  // The wall still lit when group i starts, cleared. `at(-1)` is the LAST
+  // group: the frame wraps, and the playfield registers outlive it.
+  const clears = codes.map(({ code }, i) => playfieldClear(codes.at(i - 1)?.group, code));
+
+  // The first group has no group before it to ride on, so its hoist, and any
+  // clear it needs, run in vertical blank. Until 2026-12-19 its hoist was
+  // dropped, and a borderless field at the top of a scene never wrote COLUP0
+  // or COLUP1.
+  const lead = [...(clears[0] ?? []), ...(codes[0]?.code.hoist ?? [])];
+
   // The composer: for each group, its own setup, then the NEXT group's hoist,
   // then its lines. The hoist rides this group's setup line because the next
   // group's first line has no horizontal blank left -- see RowGroupCode.
@@ -903,6 +942,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
       `frame ${row.firstLine}-${row.lastLine}` +
       `${group.template ? ` (${group.template})` : ''}`,
     `;   ${row.note}`,
+    ...(i > 0 ? (clears[i] ?? []) : []),
     ...code.setup,
     ...(codes[i + 1]?.code.hoist ?? []),
     ...code.body,
@@ -921,54 +961,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ),
   );
 
-  /**
-   * One actor's movement bounds, from ITS sprite and ITS band.
-   *
-   * Both halves were global until 2026-09-12. The sprite came from
-   * `game.sprites[0]`, so an actor drawn from a taller one was clamped by a
-   * shorter one's geometry and could be driven that many rows into the wall;
-   * the band came from whichever ledger row carried the note 'the open field',
-   * a human-readable string that the note changing would have quietly broken
-   * and that no second band could ever match.
-   *
-   * The band is the ACTOR'S, not the rule's: E219 makes those the same thing.
-   */
-  const boundsFor = (actorName: string): MovementBounds => {
-    const actor = scene.actors.find((a) => a.name === actorName);
-    if (!actor) throw new Error(`no actor named "${actorName}" to bound`);
-    const shape = shapeOf(actor, game.sprites);
-    const row = ledger.rows.find((r) => r.band === actor.band && r.kind === 'loop');
-    if (!row) {
-      throw new Error(
-        `band "${actor.band}" draws actor "${actorName}" but has no loop row, so nothing ` +
-          'knows which scanlines the actor may move between.',
-      );
-    }
-    // No playfield, no wall: the bound is the screen's edge. The ball lands at
-    // x + 2 and a player at x + 3, both measured against Stella.
-    const walled = scene.playfields.some((p) => p.band === actor.band);
-    const ball = objectFor(ir.bindings, actorName) === 'ball';
-    // Both field kernels prime one line ahead, so their first loop line renders
-    // the entry row's zeros and the first line they can draw an object on is
-    // the one after. Read from the trace for each: at the yMax this gives, an
-    // object draws all its rows, and one step higher loses its top row
-    // (rally-field-emitted.test.ts for the ball kernel, tank-arena-rows.test.ts
-    // for the tank kernel).
-    //
-    // The tank kernel was uncorrected until 2026-12-17: tank-arena's yMax was
-    // 158, where a tank drew 7 rows of 8. It is 157 now.
-    const firstDrawn = row.firstLine + 1;
-    return movementBounds({
-      wallPixels: walled ? PLAYFIELD_BIT_PIXELS : 0,
-      positioningOffset: ball ? BALL_POSITIONING_OFFSET : POSITIONING_OFFSET,
-      spriteWidth: shape.width,
-      spriteHeight: shape.height,
-      fieldFirstLine: firstDrawn,
-      fieldLastLine: row.lastLine,
-      counterOrigin: row.lastLine + 2,
-    });
-  };
-
+  const boundsFor = (actor: string) => actorBounds(game, ir, ledger, actor);
   const bindingFor = (actor: string) => objectFor(ir.bindings, actor);
   const rules = options.static
     ? { blank: [], overscan: [] }
@@ -977,15 +970,22 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // A score's x is a constant. An actor's is the RAM byte its rules move, so
   // it is loaded from there: with `#x`, a ball placed here would be drawn at
   // its starting x forever while its byte moved, with a 262-line frame.
-  const setup = emitTransition({
-    moves: vblankBindings.map((binding) => ({
-      object: binding.object,
-      x: binding.holder.startsWith('score ')
-        ? `#${holderX(binding.holder, scene)}`
-        : `${binding.holder}_x`,
-    })),
-    visible: false,
-  });
+  //
+  // `lead` spends no line of its own. It follows the last positioning call's
+  // `sta HMOVE / rts`, on the line `vblankTail` ends: at most 21 cycles beside
+  // that line's 16.
+  const setup = [
+    ...emitTransition({
+      moves: vblankBindings.map((binding) => ({
+        object: binding.object,
+        x: binding.holder.startsWith('score ')
+          ? `#${holderX(binding.holder, scene)}`
+          : `${binding.holder}_x`,
+      })),
+      visible: false,
+    }),
+    ...lead,
+  ];
 
   // ONE playfield, because `COLUPF` is written once in one-time setup below.
   // Layout already gives each band its own playfield and decomposes them
@@ -1077,7 +1077,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // charging their cycles against vertical blank reported a region's pressure
   // using another region's code.
   const budget = checkBudget(
-    [...rules.blank, ...glyphs.code],
+    [...rules.blank, ...glyphs.code, ...lead],
     positioning,
     ram,
     blankRuleLines,
@@ -1123,6 +1123,60 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
 }
 
 /**
+ * One actor's movement bounds, from ITS sprite and ITS band.
+ *
+ * Both halves were global until 2026-09-12. The sprite came from
+ * `game.sprites[0]`, so an actor drawn from a taller one was clamped by a
+ * shorter one's geometry and could be driven that many rows into the wall;
+ * the band came from whichever ledger row carried the note 'the open field',
+ * a human-readable string that the note changing would have quietly broken
+ * and that no second band could ever match.
+ *
+ * The band is the ACTOR'S, not the rule's: E219 makes those the same thing.
+ */
+function actorBounds(
+  game: GameIr,
+  ir: LayoutIr,
+  ledger: Ledger,
+  actorName: string,
+): MovementBounds {
+  const { scene } = game;
+  const actor = scene.actors.find((a) => a.name === actorName);
+  if (!actor) throw new Error(`no actor named "${actorName}" to bound`);
+  const shape = shapeOf(actor, game.sprites);
+  const row = ledger.rows.find((r) => r.band === actor.band && r.kind === 'loop');
+  if (!row) {
+    throw new Error(
+      `band "${actor.band}" draws actor "${actorName}" but has no loop row, so nothing ` +
+        'knows which scanlines the actor may move between.',
+    );
+  }
+  // No playfield, no wall: the bound is the screen's edge. The ball lands at
+  // x + 2 and a player at x + 3, both measured against Stella.
+  const walled = scene.playfields.some((p) => p.band === actor.band);
+  const ball = objectFor(ir.bindings, actorName) === 'ball';
+  // Both field kernels prime one line ahead, so their first loop line renders
+  // the entry row's zeros and the first line they can draw an object on is
+  // the one after. Read from the trace for each: at the yMax this gives, an
+  // object draws all its rows, and one step higher loses its top row
+  // (rally-field-emitted.test.ts for the ball kernel, tank-arena-rows.test.ts
+  // for the tank kernel).
+  //
+  // The tank kernel was uncorrected until 2026-12-17: tank-arena's yMax was
+  // 158, where a tank drew 7 rows of 8. It is 157 now.
+  const firstDrawn = row.firstLine + 1;
+  return movementBounds({
+    wallPixels: walled ? PLAYFIELD_BIT_PIXELS : 0,
+    positioningOffset: ball ? BALL_POSITIONING_OFFSET : POSITIONING_OFFSET,
+    spriteWidth: shape.width,
+    spriteHeight: shape.height,
+    fieldFirstLine: firstDrawn,
+    fieldLastLine: row.lastLine,
+    counterOrigin: row.lastLine + 2,
+  });
+}
+
+/**
  * E512: an object too tall for the ball kernel's padded table.
  *
  * The table holds an object's rows at index 0 and at 256 - H + 1 .. 255, and
@@ -1131,7 +1185,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
  * time further down the field. The emitter's guard throws on it; this raises it
  * as a diagnostic first, where `p1 check` sees it too.
  */
-export function checkBallKernelHeights(game: GameIr, ledger: Ledger): void {
+function ballKernelHeights(game: GameIr, ledger: Ledger): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   for (const row of ledger.rows) {
     if (row.kind !== 'loop' || row.template !== BALL_FIELD) continue;
@@ -1150,6 +1204,67 @@ export function checkBallKernelHeights(game: GameIr, ledger: Ledger): void {
       });
     }
   }
+  return diagnostics;
+}
+
+/**
+ * E513: an actor placed where its field cannot draw all of it.
+ *
+ * The checker admits any y on the screen, 0 to 191, because which lines a band
+ * draws is a layout fact it does not have. At a y above the band's range an
+ * actor's top rows, or all of them, are never drawn, and below it its bottom
+ * rows are not: tank-arena's tank0 at (40, 185) was not on the screen at all.
+ * The range is the one its movement is clamped to, from the same function, so
+ * an actor may start anywhere it could have moved to. E510 does this for x.
+ */
+function undrawableY(game: GameIr, ir: LayoutIr, ledger: Ledger): Diagnostic[] {
+  return game.scene.actors.flatMap((actor): Diagnostic[] => {
+    const loop = ledger.rows.find((r) => r.band === actor.band && r.kind === 'loop');
+    const { height } = shapeOf(actor, game.sprites);
+    // The loop's first line draws no object: see `actorBounds`, which throws
+    // for an actor that fits nowhere, so that is answered first.
+    const drawable = (loop?.lines ?? 0) - 1;
+    if (height > drawable) {
+      return [
+        {
+          code: 'E513',
+          message:
+            `actor "${actor.name}" is ${height} lines tall, and band "${actor.band}" draws ` +
+            `actors on ${drawable} of its lines`,
+          span: actor.span,
+          hint: 'no y shows all of it. Make the band taller, or the actor shorter.',
+        },
+      ];
+    }
+    const { yMin, yMax } = actorBounds(game, ir, ledger, actor.name);
+    if (actor.y >= yMin && actor.y <= yMax) return [];
+    return [
+      {
+        code: 'E513',
+        message:
+          `actor "${actor.name}" is at y ${actor.y}, where band "${actor.band}" does not draw ` +
+          'all of it',
+        span: actor.span,
+        hint:
+          `use a y of ${yMin} to ${yMax}: the same bounds its movement is clamped to. ` +
+          `A larger y is higher, so ${yMin} is the bottom of the band.`,
+      },
+    ];
+  });
+}
+
+/**
+ * Every refusal that needs the layout and the ledger but no rule lowered.
+ *
+ * One function, called by `build` and by `p1 check`, so the two cannot differ
+ * on what a game may ask for.
+ */
+export function checkLayout(game: GameIr, ir: LayoutIr, ledger: Ledger): void {
+  const diagnostics = [
+    ...ballKernelHeights(game, ledger),
+    ...undrawableY(game, ir, ledger),
+    ...sharedLatches(game, ir),
+  ];
   if (diagnostics.length > 0) throw new P1Error(diagnostics);
 }
 

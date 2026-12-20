@@ -140,26 +140,27 @@ Probed on 2026-12-19 with one-edit variants of `tank-arena.p1`. These eight were
 | speed 2 | `E701` |
 | a third sprite actor in one band | `E501` |
 
-**One was not.** `mode asymmetric` builds with no diagnostic and produces a ROM byte-identical to
-`mode repeat`, with the right-hand wall in the middle of the screen. `CTRLPF_MODE` in `build.ts`
-maps both to 0. It must be refused until it is implemented. So diagnostics are a lower bound on
-the work a game needs, not the whole of it.
+**One was not.** `mode asymmetric` built with no diagnostic and produced a ROM byte-identical to
+`mode repeat`, with the right-hand wall in the middle of the screen. It is `E224` now. So
+diagnostics are a lower bound on the work a game needs, not the whole of it.
 
-**These games are known to build with no diagnostic and be wrong. There may be others.** Neither
-corpus game does any of them. All are open:
+**These games built with no diagnostic and were wrong. There may be others.** Neither corpus game
+does any of them. Each is now fixed or refused, by `p1 check` as well as `p1 build`, and
+`playtest-known-disagreements.test.ts` holds every row:
 
-| Game | What is wrong | Evidence |
+| Game | What was wrong | Now |
 |---|---|---|
-| Two score digits overlap | A `hits` rule fires for actors that never met. The latch records which two TIA objects touched anywhere in the frame, not which actors. After that, a real hit may not score. | playtester, tests kept |
-| `when b0 hits b1`, while a pair in another band touches | The same cause: the rule fires for actors that never met | reproduced in two reviews, **no test yet** |
-| `when a0 hits b1`, with the two in different bands | The rule fires when `a0` touches its own band-mate | playtester, test kept |
-| Any band below a walled field | The bottom wall is drawn 14 lines thick instead of 8 | playtester, test kept with the HUD below |
-| A borderless field as the scene's first band | Its sprites' colours are never written: black on black with nothing below, the lower band's colours otherwise. The ball is right. | reproduced 2026-12-19, **no test yet** |
-| `mode asymmetric` | Byte-identical to `mode repeat` | reproduced 2026-12-19, **no test yet** |
-| An actor placed at a y its field cannot draw, such as `(40, 185)` | It is not drawn, or is drawn cut off. The checker accepts any y from 0 to 191 | reproduced 2026-12-19, **no test yet**; the cause is under Coordinate semantics in `docs/next-session.md` |
+| Two score digits overlap, with a `hits` rule on two sprites | The rule fired for actors that never met. The latch records which two TIA objects touched anywhere in the frame, not which actors. After that, a real hit may not score. | **Refused, `E514`**, unless the scores are at least 6 pixels apart, where no two digits share a pixel |
+| `when b0 hits b1`, while a pair in another band touches | The same cause: the rule fired for actors that never met | **Refused, `E514`**, whenever another band draws two actors with the same two TIA objects, whether or not they could touch |
+| `when a0 hits b1`, with the two in different bands | The rule fired when `a0` touched its own band-mate | **Refused, `E223`**: actors of different bands never meet |
+| Any band below a walled field | The bottom wall was drawn 14 lines thick instead of 8. With a ball and no sprites below, it filled that whole band; and with a ball in the first band and the walls in the last, it filled the first | **Fixed**: the playfield is cleared before a group that does not write its own |
+| A borderless field as the scene's first band | Its sprites' colours were never written: black on black with nothing below, the lower band's colours otherwise. The ball was right. | **Fixed**: they are written in vertical blank |
+| `mode asymmetric` | Byte-identical to `mode repeat` | **Refused, `E224`** |
+| An actor placed at a y its field cannot draw, such as `(40, 185)` | It was not drawn, or was drawn cut off. The checker accepts any y from 0 to 191 | **Refused, `E513`**, with the range its movement is clamped to |
 
-The two `hits` rows about several bands matter most for step 3, which puts actors in each of
-several bands.
+`E514` matters most for step 3, which puts actors in each of several bands: a `hits` rule there
+needs the latches read and cleared band by band. The check is one function, `sharedLatches` in
+`packages/compiler/src/latches.ts`, so that is the one to narrow.
 
 SPEC §4 already shows syntax for several of these. That syntax is a sketch, not a commitment.
 

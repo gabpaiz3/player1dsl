@@ -62,6 +62,8 @@ layer they need.
 | `rules-behaviour.test.ts` | 24 | The compiled tank-arena obeys its own rules: clamps, one joystick per tank, debounced scoring, all ninety golden frames, and 262-line frames under rules longer than a scanline; a score add wrapping modulo ten for every 9 + k |
 | `rally-rules.test.ts` | 16 | Rally's phase D rules run on the surface fixture: a move by velocity reversing at each of the four bounds and never wrapping (x = 0 against vx = -1 stays 0); `touches` firing on the first frame at the clamp's resting value, once per contact, and again after leaving, on each edge; the left edge scoring for p1; negation of +1 and -1, and as a `hits` rule's only action; the whole surface at 262 lines while it bounces and scores |
 | `rally-behaviour.test.ts` | 13 | `examples/rally/` played by joystick script and read from the trace, with no RAM read or written: the puck reversing whole at the top and bottom; one reversal over a three-frame contact with paddle 1, and one from paddle 0; a long rally that turns on paddle 1, paddle 0 and paddle 1 again; a miss on each side scoring once for the other and serving from the middle; the same room for the puck behind each paddle, and a serve within a column of their midpoint; both paddles stopping whole at both bounds and never moving sideways; each beside a test that the thing moves at all; the example and the surface fixture compiling to the same assembly |
+| `rally-golden.test.ts` | 12 | Rally against its golden, recorded from the COMPILER (see "Goldens" below): the frames and inputs are the committed script's; today's ROM matches all 340; every GRP0, GRP1 and ENABL write is in horizontal blank, so none can miss a deadline; the header says whose output it is. Seven faults edited into the emitted assembly, each rejected on the frame it first matters, and a field loop that overruns its line. One cycle more in that loop is not seen, which is asserted too |
+| `rally-golden-coverage.test.ts` | 13 | That golden's input script, read from the drawn frames and not from its notes: each paddle held at each bound with the joystick still pushing, left and right held and doing nothing, a top and a bottom bounce, a one-frame return from paddle 1, a three-frame contact with paddle 0 that turns the puck once, and a miss on each side scored and served. Its frame numbers are pinned here |
 | `tank-arena-rows.test.ts` | 3 | tank-arena's vertical bounds held to what the tank kernel draws: both clamps read from the compiled source, a whole tank mid-field, whole at yMin and yMax and a row short one step past either |
 | `scene-shapes.test.ts` | 7 | Scenes one edit away from the example, compiled and run: actors in the first band, and one of them drawn where its rule moved it; fewer scores than objects, a named movement bound, actors drawn from different sprites |
 | `later-band-scores.test.ts` | 7 | A score band after the first: it builds, positions its scores at their declared x and draws its own digits; three and four scores hold 262 lines, static and with rules; the glyph-pointer line it costs is charged under `E705`, in a scene that binds only P0 so the flip stays constructible |
@@ -100,12 +102,13 @@ layer they need.
 | `parser.test.ts` | 31 | Every declaration and rule form, plus error recovery, including rally's block actor, velocity, axis adverbs, `moves by velocity`, `when ... touches`, unary minus and dotted targets; no adverb found on Object.prototype, and `E110` for a repeated actor attribute |
 | `format.test.ts` | 10 | Idempotency and byte-for-byte round-trip of both examples and of `tests/fixtures/p1/rally-surface.p1`, the joystick-pong design's whole example |
 | `tank-arena.test.ts` | 6 | The example parses and matches the reference ROM's constants |
-| `check.test.ts` | 52 | Name resolution, range checks, and that no hardware detail leaks into the game IR; rally's forms reaching the IR, and every phase A code (`E220`, `E221`, `E222`, `E707`) with the reused ones it raises; a `+=` amount range-checked, and the compiler's debounce flags out of a rule's reach |
+| `check.test.ts` | 56 | Name resolution, range checks, and that no hardware detail leaks into the game IR; rally's forms reaching the IR, and every phase A code (`E220`, `E221`, `E222`, `E707`) with the reused ones it raises; a `+=` amount range-checked, and the compiler's debounce flags out of a rule's reach; `E223` for a hit between two bands and `E224` for `mode asymmetric` |
+| `latches.test.ts` | 7 | `E514`: which gaps let two digits share a pixel, held to drawing every pair at 0 to 70 pixels; both corpus games accepted; a pair bound in another band refused, read from the binding, the ball's included |
 | `ram.test.ts` | 12 | Allocation, the stack reservation, and determinism |
 | `layout.test.ts` | 14 | Binding objects to bands and decomposing a scene into row groups; a block bound to the ball, `E508` for a second block in one band, `E509` for a block that disagrees with the playfield or another block, `E601` for a ball over a playfield, and `E511` for a band holding scores and actors, walled or not |
 | `ledger.test.ts` | 9 | The line ledger: the derived field height, frame-line placement, the E503 gate measured against a balance point it asserts, and `formatLedger` |
 | `rules.test.ts` | 39 | Lowering moves, score additions and collision rules to assembly, and no control found on Object.prototype; rally's phase D forms: only the chosen axis's directions, the velocity sign branch with one WSYNC an axis (41 cycles), assignment (5) and negation (12), and the edge compare holding the clamp's own constants (32 cycles for one edge, 9 a further edge) |
-| `build.test.ts` | 19 | `build` refusing, with `E708`, the rule forms it still does not lower, and lowering the four phase D did, each of which it refused; the per-action switch throwing on a kind it has no case for, in `every frame` and in `hits`; `E203` for an assigned position outside the movement bounds (x = 150 on the rally surface); an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary |
+| `build.test.ts` | 26 | `build` refusing, with `E708`, the rule forms it still does not lower, and lowering the four phase D did, each of which it refused; the per-action switch throwing on a kind it has no case for, in `every frame` and in `hits`; `E203` for an assigned position outside the movement bounds (x = 150 on the rally surface); an `int8` initial value stored as its two's complement byte; the ball kernel's page check at the `$F0FF`/`$F100` boundary; `E513` one step past each bound the emitted clamp rests on, for a sprite and the ball, and for an actor taller than its band; a borderless first band's colours written in vertical blank and charged; a wall cleared before the next band's repositioning and nowhere else |
 | `budget.test.ts` | 7 | The vertical-blank cycle budget, and the 48-cycle premise that the deletion of E704 rests on |
 
 ### Playtester — `packages/playtest/test/`
@@ -122,7 +125,7 @@ interpreter to a ROM.
 | `playtest-tank-soak.test.ts` | 1 | 2,000 frames of tank-arena from one seed, with every bound reached by both tanks, contact begun, held and ended, and a score wrapped |
 | `playtest-rally-soak.test.ts` | 1 | The same for the rally surface: every bound, every edge event and both paddle hits fired and ended, both scores wrapped |
 | `playtest-known-positives.test.ts` | 46 | ROMs it must reject, made by editing the emitted assembly: the eight bugs it was built to catch, then one or more for each other thing it compares. The score wrap, a rule firing again on a held edge, and a reflected sprite are caught on edited copies of the corpus games, since neither can show them, and each copy is checked clean first. A hit ignored at the top or bottom edge, and a rule fired by a pair of another band, whose ROM is written by hand so that no compiler has to build it. Border and band sizes the `.p1` did not give; and a failure reporting its seed, plan, frame, start, input and both values |
-| `playtest-known-disagreements.test.ts` | 4 | Unedited games the COMPILER gets wrong today: overlapping score digits, above or below the field, counted as a hit; a `hits` rule across bands; a bottom wall too thick above a HUD. Each fails when the compiler is fixed |
+| `playtest-known-disagreements.test.ts` | 19 | Unedited games the COMPILER once got wrong in silence. Six now build and agree with the interpreter: a band below a walled field, or a ball band that inherited its wall, and a borderless field first. Eight are refused, by code: `E223`, `E224`, `E513`, `E514`. Five near them, the 2026-09-07 scenes included, are not refused and agree |
 | `playtest-cli.test.ts` | 8 | `npm run playtest`'s exit code and output: frame counts that would compare nothing refused, and a failure never followed by "frames agree" |
 | `playtest-interpreter.test.ts` | 9 | The interpreter against the written semantics, with no ROM: clamps, axes, edge events on the frame the edge is reached, once per contact, never across two bands, and the wrap |
 | `playtest-geometry.test.ts` | 9 | Its movement bounds against published numbers, and the lines an actor can be drawn on measured on both games: whole at each rest, a row short one step past; and a recorder that saw nothing refusing to compare |
@@ -139,7 +142,7 @@ the long statistical run of the simulated players, which CI does not do.
 
 | File | Tests | Covers |
 |---|---|---|
-| `cli.test.ts` | 10 | `p1 check` and `p1 fmt` exit codes and output, including E503 on a frame that does not balance, and the rally fixture's report with its puck drawn by the ball |
+| `cli.test.ts` | 14 | `p1 check` and `p1 fmt` exit codes and output, including E503 on a frame that does not balance, and the rally fixture's report with its puck drawn by the ball; `check` refusing what `build` refuses, at the source line, for `E223`, `E224`, `E513` and `E514` |
 | `build.test.ts` | 9 | `p1 build --static`, and its ledger agreeing with `p1 check`'s |
 
 `run()` returns an exit code and never calls `process.exit`, so the CLI is tested without
@@ -253,8 +256,35 @@ silently. That is the worst failure mode a golden has, and it is the reason
 - **Human-readable artifacts** — TIA write traces, listings, reports — are stored whole,
   because those diff usefully when a test fails.
 
-Regenerate with `npm run golden`. **Never regenerate a golden to make a test pass.** Find
-why the two disagree first; the golden is the record of what the hardware did.
+**The two goldens are different kinds of evidence.**
+
+| | `tank-arena.trace` | `rally.trace` |
+|---|---|---|
+| Records | the hand-written reference ROM | the compiler's own ROM |
+| A match means | the compiler agrees with something written apart from it | the compiler still does what it did when this was recorded |
+| A mismatch means | the compiler is wrong, or the reference changed | something changed, rightly or wrongly |
+
+`rally.trace` is worth comparing against only because of what held that output to account:
+`rally-field-emitted.test.ts` against the hand-written `examples/rally/reference/field.asm`, the
+behaviour and rule tests, and a review in Stella. Never cite it as independent proof that
+something is right.
+
+**Never regenerate a golden to make a test pass.** Find why the two disagree first. `npm run
+golden` writes tank-arena's, which no compiler change can alter. It only *checks* rally's: if the
+output differs it prints the first difference, leaves the file alone and exits 1.
+
+Recording rally's again is legitimate when all of these hold:
+
+1. The difference is explained, and it is the change you meant to make: the game or its input
+   script changed on purpose, or the compiler now emits something different on purpose.
+2. The field band still matches the reference, and the behaviour, rule and coverage tests pass
+   without having been loosened for it. If the field kernel itself is meant to change, change
+   `field.asm` by hand first.
+3. If the picture changed, somebody has looked at it in Stella.
+
+Then run `npm run golden -- --record-rally`. It runs the tests in point 2 and refuses if one
+fails. It cannot check points 1 and 3, so say in the commit why the recording changed. A
+difference nobody can explain is a finding, not a reason to record.
 
 Input scripts are committed alongside their goldens and must exercise the rules they claim
 to cover. An idle script produces a green golden that proves almost nothing.
