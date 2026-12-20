@@ -532,9 +532,9 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
     expect(problems(reference(), CASES, carColours)).toEqual([]);
     // Known-positive: lane 2's car colour written one lane late.
     const late = patch(
-      patch(reference(), "    ldx #YELLOW             ; lane 2's", '    ldx #RED'),
+      patch(reference(), "    ldx #YELLOW             ; lane 2's", "    ldx #RED ; lane 2's"),
       "    ldx #BLUE               ; lane 3's",
-      '    ldx #YELLOW',
+      "    ldx #YELLOW ; lane 3's",
     );
     const found = problems(late, CASES.slice(0, 1), carColours);
     expect(found.some((p) => p.includes('lane 2 line 53'))).toBe(true);

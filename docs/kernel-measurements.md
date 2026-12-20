@@ -1490,6 +1490,109 @@ so every x takes the near path, the landing sweep, the two-line sweep and the `H
 With the near path's `nop` deleted, the landing sweep and the `HMOVE` test fail, and the two-line
 sweep stays green, as it should: that edit moves the car and not the line count.
 
+### The reference lane kernel
+
+`examples/frog-crossing/reference/lanes.asm` is the kernel phase C's emitter is held to. It
+follows the design's picture, and its header carries the frame table, the geometry and the
+equivalent `.p1`. That `.p1` is the design's example with three changes: lane 4 has no traffic,
+lane 7 is `height 9`, and the art is replaced. Its lane colours were chosen so the tests can fail.
+Neighbouring lanes differ, and lanes 3, 4 and 5 (asphalt, verge, tarmac) all differ, so "lane 4's
+colour, not the last traffic lane's" is a check and not a tautology.
+
+The shape:
+- The HUD is the compiler's own `bcd-score-band`, copied write for write.
+- The frog is placed once, after the HUD, with `PosObjectX`.
+- One lane loop, `LaneLines`, is called once per lane. It writes `GRP0` and `GRP1` from two
+  pointers and `COLUBK` from X, in blank.
+- Each lane's setup is written out in straight-line code, so the emitter can produce it lane by
+  lane.
+- The art is stored bottom row first, and a lane's pointer is the art minus the rows below it.
+  The centring is one constant, `ODD_ROW`.
+- `tests/fixtures/lanes/spare-above.asm` is the reference with `ODD_ROW` 0, the spike's
+  centring. A test asserts that this is the only difference between the two once comments are
+  set aside.
+
+`packages/emulator/test/lanes-reference.test.ts` runs 24 RAM cases, each on two consecutive
+frames. The frog is in lanes 0, 1, 4, 7, 8 and 9, and every car is at 0, 149, 150 or 159. The
+scores vary with the case. `NUSIZ1` is a per-lane constant, so every case draws every copies
+setting the reference has. Each check also runs on a ROM it must reject.
+
+| | predicted | measured (`observed`) | Stella |
+|---|---|---|---|
+| ROM, frame | 4096 bytes; 262, 3/37/192/30 in every case | **4096; 262, 3/37/192/30**, 24 cases x 2 frames; spare-above the same | |
+| all 192 `COLUBK` values | the frame table: 0-13 background, 14 black, each boundary's line 1 in the lane above's colour and line 2 black, each lane its colour on every row | **as predicted** in every case | |
+| line 106 | lane 4's colour (verge), not lane 3's (asphalt) | **verge** | |
+| "two background lines, then black" | lines 12 and 13 in the background, 14 black | **as predicted**, with the background patched to $02, because on $00 the check cannot fail | |
+| `GRP0`, `GRP1` on lines 12-14 and all 14 boundary lines | 0 | **0** | |
+| each car's rows | lane lines 4-11 (lane 7: 0-7), top row first, at (x + 3) mod 160 | **as predicted**, at 0, 149, 150 and 159 | |
+| `COLUP1` | each traffic lane's car colour on every row, lane 5 included; the HUD's digits in the HUD colour | **as predicted** | |
+| copies at x = 150 | lit pixels at 16 (lane 2), 32 (lane 3), 32 and 64 (lane 6) and 64 (lane 8) pixels apart, wrapping; lane 2's row 2 lights 153-159, 0 and 9-16 | **as predicted**, from `Objects`' presence | |
+| the frog | lane lines 4-11 (lane 7: 0-7, start: 5-12) at frog_x + 3, and in no other lane; 79 for x = 76 in lanes 1, 7 and 9 | **as predicted** | |
+| the P0/P1 latch | set at overlap; clear with no overlap; clear one lane below a car at the same x; clear with the frog in lane 7 and lane 8's car at its x | **1, 0, 0, 0** on both frames | |
+| the HUD after the lanes | `NUSIZ1` 0 and the background on lines 0-11; the digits' rows from the font on 3-10; P0 at 63, P1 at 95 | **as predicted**, after lane 8 at two wide copies and, patched, at three medium | |
+| writes on lines 12-191 to `COLUBK`, `GRP0`, `GRP1`, `NUSIZ1`, `COLUP1`, and `HMOVE` | all in blank | **all in blank**. A lane line writes at clocks 21, 45, 54; a boundary's line 2 at 6 (`HMOVE`), 39, 48, 57 | |
+| `HMCLR` on an `HMOVE` line | never | **never**: `HMCLR` on 12, 31, 50, 69, 105, 124, 143, 154, and in vertical blank | |
+| the lane loop's blank writes | 19 cycles, not 21, because nothing crosses a page (*derived*) | **19**: `COLUBK`, the last, completes on cycle 19 (clock 54) | |
+| pages | `LaneLines` on one page; every art pointer plus its lane's largest Y on one page | **`LaneLines` $F260-$F26F; art $F300-$F32B; font $F400** | |
+| art | neither table the same upside down | **neither** | |
+
+What spare-above does, against its own predictions (`observed`):
+- It draws every 17-line lane's art on lines 5-12 and lane 7's on 1-8.
+- It holds `GRP0` = $C3 and `GRP1` = $66 on lines 155 and 156 with the frog in lane 7.
+- It sets the latch, 1 on both frames, in the lane-7 case that the reference leaves clear.
+- It draws the frog onto lines 155 and 156, outside lane 7.
+
+Spare time, `observed`, which phase C's emitter has to live within:
+
+| line | ends at (WSYNC's clock) | cycles free of 76 |
+|---|---|---|
+| a lane line | 78 | 49 |
+| a lane's last line, before a traffic lane | 153 | about 24 |
+| a lane's last line, before a lane without traffic | 177 to 180 | about 16 |
+| a boundary's line 2 | 150 | about 25 |
+| line 14, after `PosObjectX` | 132 | about 32 |
+
+#### A contradiction: the plan's known-positive for the blank test is not red
+
+The plan's known-positive for "only in horizontal blank" was one `nop` before a lane's `COLUBK`
+write. It was **predicted not to be caught**, in the test, before the first run:
+- The loop's `COLUBK` write is at clock 54. One `nop` moves it to 60, still 8 clocks inside
+  blank.
+- Measured: **not caught**. The test asserts that, as the recorded resolution of the check.
+
+The margins, `observed`:
+- The loop has 4 cycles to spare. Three `nop`s put `COLUBK` at clock 72, pixel 4, and the check
+  rejects it.
+- A boundary's line 2 has 3 cycles to spare. Two `nop`s ahead of its `COLUBK` put `NUSIZ1` at
+  clock 69, pixel 1, on line 33, and the check names exactly that write.
+
+A check that pinned each write's clock would catch one `nop`. Rally's reference pins its clocks,
+and phase C may want the same here.
+
+#### Watched go red
+
+Each test was also run against the reference edited:
+
+| edit | tests red |
+|---|---|
+| `ODD_ROW` 0 | boundaries' `GRP`, cars' rows, copies (its row-2 probe), frog, latch |
+| lane 5's boundary `COLUBK` write replaced by a read | colours |
+| vertical blank's `NUSIZ1` reset replaced by a read | every check that replays `NUSIZ1` refuses it as never written: colours, boundaries, car colours, copies and HUD |
+| the near path's `nop` deleted from `PosLaneX` | cars' rows |
+| `HMCLR` deleted from `PosLaneX` | frog (moved by the boundaries' `HMOVE`s), and `HMCLR` on an `HMOVE` line |
+| lane 1's frog compare off by one | frog, latch |
+
+In each case, the "spare-above differs only in `ODD_ROW`" test also went red, as it should.
+
+#### Not covered
+
+- `NUSIZ1` mode 3, three close copies. The design allows it, but the reference has no lane that
+  uses it. The copies test covers modes 1, 2, 4 and 6.
+- The HUD after mode 3 or mode 1 is left behind. The test covers mode 4, which lane 8 leaves, and
+  mode 6 through a patched lane 8.
+- A scene with no HUD, where the frog is placed in vertical blank. The design allows it. Phase C
+  can add that fixture.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
