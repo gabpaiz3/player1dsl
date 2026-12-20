@@ -60,6 +60,11 @@
 See [`docs/testing.md`](docs/testing.md) for the full guidelines: what exists, how to run
 it, the golden policy, and how results surface in CI.
 
+- Never skip, focus or delete a test to get a green run. Lint refuses `.skip` and `.only`.
+- Every pull request lists its **Changes to existing tests**, or says "none". A non-empty list
+  gets an independent test audit beside the review: each changed test must still fail on the
+  bug it guards. See discipline 8 in `docs/testing.md`.
+
 ## Before completing a change
 
 - Run the smallest relevant formatter, typecheck, unit tests, and emulator/integration checks that exist.
