@@ -198,3 +198,51 @@ describe('formatter: the lanes block', () => {
     expect(round(src)).toBe(src.replace('at $10', 'at 16'));
   });
 });
+
+/**
+ * `p1 fmt` rewrites the author's file in place, so a kind the formatter has no
+ * case for must throw, not be written as nothing. The statement and band-item
+ * switches had no default until lane crossing's phase A; the type checker
+ * cannot hold a `void` switch, so this holds it, with a forged node.
+ */
+describe('formatter: a kind it has no case for', () => {
+  const forged = { kind: 'teleport', leading: [] } as unknown;
+  const src = [
+    'game "T"',
+    'target ntsc',
+    'cartridge 4k',
+    '',
+    'scene s:',
+    '  background b',
+    '',
+    '  band field:',
+    '    actor a uses s at (1, 2) color c',
+    '',
+    'every frame:',
+    '  a moves with joystick1 speed 1 within field',
+    '',
+  ].join('\n');
+
+  it('throws on a statement kind, rather than deleting the line', () => {
+    const program = parse(src, 't.p1');
+    const decls = program.decls.map((d) =>
+      d.kind === 'everyFrame' ? { ...d, body: [...d.body, forged] } : d,
+    );
+    expect(round(src)).toBe(src); // the unforged program formats
+    expect(() => format({ ...program, decls } as typeof program)).toThrow(
+      /the formatter has no case/,
+    );
+  });
+
+  it('throws on a band item kind, rather than deleting the line', () => {
+    const program = parse(src, 't.p1');
+    const decls = program.decls.map((d) =>
+      d.kind === 'scene'
+        ? { ...d, bands: d.bands.map((b) => ({ ...b, items: [...b.items, forged] })) }
+        : d,
+    );
+    expect(() => format({ ...program, decls } as typeof program)).toThrow(
+      /the formatter has no case/,
+    );
+  });
+});
