@@ -151,6 +151,14 @@ does any of them. Each is now fixed or refused, by `p1 check` as well as `p1 bui
 | `mode asymmetric` | Byte-identical to `mode repeat` | **Refused, `E224`** |
 | An actor placed at a y its field cannot draw, such as `(40, 185)` | It was not drawn, or was drawn cut off. The checker accepts any y from 0 to 191 | **Refused, `E513`**, with the range its movement is clamped to |
 
+**These valid games stopped the build with an internal error, not a diagnostic.** They are not
+the silent kind above, so the playtester does not hold them. The assembler and compiler tests
+do:
+
+| Game | What was wrong | Now |
+|---|---|---|
+| Three bands with a ball, such as a borderless field with two tanks and a ball over two 2-tank bands, heights 24, 24 and the rest. Six such scenes were found on 2026-12-20 | The assembler threw `branch out of range (142 bytes)` at a branch that settles 7 bytes away. It measured the branch on a pass whose addresses a later pass moved, once operands shrank to zero page | **Fixed**: a branch's range, and a zero-page-only operand's value, are judged only on a pass where nothing moved. A source whose addresses never settle is refused instead of returned. `packages/assembler/test/assemble.test.ts` |
+
 `E514` matters most for step 3, which puts actors in each of several bands: a `hits` rule there
 needs the latches read and cleared band by band. The check is one function, `sharedLatches` in
 `packages/compiler/src/latches.ts`, so that is the one to narrow.

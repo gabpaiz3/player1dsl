@@ -371,3 +371,80 @@ describe('registers at the edge of a band', () => {
     expect(original.slice(plain, original.indexOf('; field run', plain))).not.toContain('sta PF');
   });
 });
+
+/**
+ * A valid scene the assembler threw on: `branch out of range (142 bytes)` for
+ * a branch in the third band's sprite fetch that settles 7 bytes away. The
+ * assembler measured it on a pass whose addresses a later pass moved. The
+ * proof is in packages/assembler/test/assemble.test.ts; this scene only
+ * records the case that found it, and stops exercising it if the kernel's
+ * layout changes.
+ */
+describe('a scene whose assembly settles over several passes', () => {
+  const SCENE = `game "Lab"
+target ntsc
+cartridge 4k
+
+palette c:
+  background = $00
+  wall = $0E
+  r0 = $46
+  r1 = $86
+  r2 = $C8
+  r3 = $2A
+  r4 = $74
+  r5 = $9C
+
+sprite s0 8x8:
+  X.......
+  XX......
+  XXX.....
+  XXXX....
+  XXXXX...
+  XXXXXX..
+  XXXXXXX.
+  XXXXXXXX
+
+sprite s1 8x5:
+  ..XXXXXX
+  X......X
+  X.X....X
+  X......X
+  XXXXXX.X
+
+scene sc:
+  background background
+
+  band b0 height 24:
+    actor a0 uses s1 at (12, 11) color r0 controls joystick1
+    actor a1 uses s0 at (57, 11) color r1 controls joystick2
+    actor ball0 is block 2x4 at (100, 11) color wall velocity (1, 1)
+
+  band b1 height 24:
+    actor a2 uses s1 at (21, 11) color r2 controls joystick1
+    actor a3 uses s0 at (66, 11) color r3 controls joystick2
+
+  band b2:
+    actor a4 uses s1 at (30, 11) color r4 controls joystick1
+    actor a5 uses s0 at (75, 11) color r5 controls joystick2
+
+every frame:
+  a0 moves with joystick1 speed 1 within b0
+  a1 moves with joystick2 speed 1 within b0
+  ball0 moves by velocity within b0
+  a2 moves with joystick1 speed 1 within b1
+  a3 moves with joystick2 speed 1 within b1
+  a4 moves with joystick1 speed 1 within b2
+  a5 moves with joystick2 speed 1 within b2
+
+when ball0 touches b0 top or bottom:
+  ball0.vy = -ball0.vy
+
+when ball0 touches b0 left or right:
+  ball0.vx = -ball0.vx
+`;
+
+  it('builds a borderless field with a ball above two 2-tank bands', () => {
+    expect(build(check(parse(SCENE, 'lab.p1'))).rom.byteLength).toBe(4096);
+  });
+});
