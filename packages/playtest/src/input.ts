@@ -9,16 +9,17 @@
  * Every choice comes from a seed. Nothing here reads a clock or `Math.random`.
  */
 
-import type { ActorIr } from '@player1dsl/compiler';
-import { shapeOf, topLine } from './geometry.ts';
+import type { ActorIr, GameIr, Ledger, MoveRule } from '@player1dsl/compiler';
+import { SCREEN_WIDTH, shapeOf, topLine } from './geometry.ts';
 import {
   coordinate,
   type Direction,
   IDLE,
-  type Interpreter,
+  Interpreter,
   type Stick,
   type Sticks,
 } from './interpreter.ts';
+import type { Bindings } from './picture.ts';
 
 /** mulberry32: integer arithmetic only, so every machine draws the same numbers. */
 export class Random {
@@ -123,25 +124,34 @@ const EDGE_FRAMES = 20;
 const CONTACT_FRAMES = 48;
 const OPEN_FRAMES = 360;
 
+/** What a plan is made from. `Subject` has it; a test may give it by hand. */
+export interface Plannable {
+  readonly game: GameIr;
+  readonly ledger: Pick<Ledger, 'rows'>;
+  readonly bindings: Bindings;
+}
+
 /**
  * `frames` frames of runs, planned from one seed.
  *
  * Staged runs first, because they are where a bug shows soonest: every moving
  * actor on, one step from and two steps from each bound it can reach, pushing
- * outward; then every `hits` pair side by side on each side, pushed together and
- * pulled away while nothing else is held; then every actor that moves on both
- * axes sent into each corner, reaching both bounds on one frame. The rest is
- * open play. The bounds are the interpreter's own, never the ROM's, and no stage
- * is outside them: what a game does from a place it cannot get to is not
- * specified.
+ * outward; then the pairs of actors `meetings` names, side by side on each side,
+ * pushed together and pulled away while nothing else is held; then every actor
+ * that moves on both axes sent into each corner, reaching both bounds on one
+ * frame; then every pair a `hits` rule names, meeting on the very frame an edge
+ * rule fires. The rest is open play. The bounds are the interpreter's own, never
+ * the ROM's, and no stage is outside them: what a game does from a place it
+ * cannot get to is not specified.
  */
-export function plan(game: Interpreter, seed: number, frames: number): Run[] {
+export function plan(subject: Plannable, seed: number, frames: number): Run[] {
+  const game = new Interpreter(subject.game, subject.ledger.rows);
   const random = new Random(seed);
   const runs: Run[] = [];
   const add = (name: string, start: Run['start'], input: readonly Sticks[]) => {
     runs.push({ name, seed, budget: frames, start, input });
   };
-  const { everyFrame, collisions, scene } = game.game;
+  const { everyFrame, collisions, touches, scene } = game.game;
   const moves = everyFrame.actions.flatMap((a) => (a.kind === 'move' ? [a] : []));
 
   /** Everything that moves somewhere clear of its bounds, and the first score as given. */
@@ -221,7 +231,7 @@ export function plan(game: Interpreter, seed: number, frames: number): Run[] {
     }
   }
 
-  for (const [a, b] of collisions.flatMap((rule) => meetings(scene.actors, rule))) {
+  for (const [a, b] of meetings(subject.game, subject.bindings)) {
     for (const [i, side] of SIDES.entries()) {
       const start = anywhere(FIRST_SCORES[i] ?? 9);
       placeBeside(game, a, b, side, start);
@@ -242,6 +252,29 @@ export function plan(game: Interpreter, seed: number, frames: number): Run[] {
     }
   }
 
+  // A contact and an edge event on one frame. Open play and the corners reach each
+  // alone, so a ROM in which one rule suppresses the other passed until this.
+  for (const [a, b] of collisions.flatMap(({ a, b }) => [[a, b] as const, [b, a] as const])) {
+    if (bandOf(scene.actors, a) !== bandOf(scene.actors, b)) continue;
+    if (axesOf(moves, a) !== 'both') continue;
+    for (const rule of touches.filter(({ actor }) => actor === a)) {
+      for (const side of SIDES.filter(({ edge }) => rule.edges.includes(edge))) {
+        const vertical = side.edge === 'top' || side.edge === 'bottom';
+        for (const way of vertical ? [left, right] : [top, bottom]) {
+          const start = anywhere(FIRST_SCORES[0]);
+          near(a, side, 1, start);
+          const along = axesOf(moves, b);
+          if (along === 'both' || along === (vertical ? 'vertical' : 'horizontal')) {
+            near(b, side, 0, start);
+          }
+          const input = drive(a, [side, way], start, [5, 3, 6], EDGE_FRAMES, still);
+          if (!startBefore(game, a, b, rule, way, start, input[0])) continue;
+          add(`${a} going ${way.out} into ${b} at the ${side.edge} edge`, start, input);
+        }
+      }
+    }
+  }
+
   let planned = runs.reduce((n, run) => n + run.input.length, 0);
   for (let first = true; planned < frames; first = false) {
     const length = Math.min(OPEN_FRAMES, frames - planned);
@@ -253,20 +286,103 @@ export function plan(game: Interpreter, seed: number, frames: number): Run[] {
   return runs;
 }
 
+function bandOf(actors: readonly ActorIr[], name: string): string | undefined {
+  return actors.find((actor) => actor.name === name)?.band;
+}
+
+function axesOf(moves: readonly MoveRule[], actor: string): MoveRule['axes'] | null {
+  return moves.find((move) => move.actor === actor)?.axes ?? null;
+}
+
 /**
- * The pairs of actors to bring together for a `hits` rule, the first moved to
- * the second. Two actors of different bands cannot meet. What can go wrong there
- * is each of them meeting somebody in its own band, drawn by the object that
- * draws the other, so those are the meetings to play.
+ * The pairs of actors to bring together, the first moved to the second.
+ *
+ * For each `hits` rule, its own two actors, if they share a band and so can meet.
+ * Then every other pair that could set the collision latch the rule is read from.
+ * The latch says which two TIA OBJECTS touched, anywhere in the frame, and each
+ * band hands the same objects to its own actors. So a pair of another band, drawn
+ * by the same two objects, can fire a rule that is not about it.
+ *
+ * Whoever can go furthest is the one moved. A pair in which nobody moves is left
+ * out: it cannot come to meet.
  */
-function meetings(actors: readonly ActorIr[], { a, b }: { a: string; b: string }) {
-  const bandOf = (name: string) => actors.find((actor) => actor.name === name)?.band;
-  if (bandOf(a) === bandOf(b)) return [[a, b] as const];
-  return [a, b].flatMap((one) =>
-    actors
-      .filter(({ name, band }) => name !== one && band === bandOf(one))
-      .map(({ name }) => [one, name] as const),
-  );
+export function meetings(game: GameIr, bindings: Bindings): (readonly [string, string])[] {
+  const { actors } = game.scene;
+  const moves = game.everyFrame.actions.flatMap((a) => (a.kind === 'move' ? [a] : []));
+  const reach = (name: string) => {
+    const axes = axesOf(moves, name);
+    return axes === 'both' ? 2 : axes === null ? 0 : 1;
+  };
+  const found = new Map<string, readonly [string, string]>();
+  const meet = (a: string, b: string) => {
+    const key = [a, b].sort().join(' ');
+    if (reach(a) + reach(b) === 0 || found.has(key)) return;
+    found.set(key, reach(b) > reach(a) ? [b, a] : [a, b]);
+  };
+  for (const { a, b } of game.collisions) {
+    if (bandOf(actors, a) === bandOf(actors, b)) meet(a, b);
+    for (const one of actors.filter(({ name }) => bindings.get(name) === bindings.get(a))) {
+      for (const two of actors.filter(({ name }) => bindings.get(name) === bindings.get(b))) {
+        if (one.band === two.band && one !== two) meet(one.name, two.name);
+      }
+    }
+  }
+  return [...found.values()];
+}
+
+/**
+ * Put `a` where one frame of `sticks` takes it into `b` AND onto the edge `rule`
+ * is about, having touched neither before, and say whether there is such a place.
+ * There is none where the rule sends `a` away before the picture is drawn, as
+ * rally's serve does, or where `b` is never near that edge.
+ *
+ * Found by trying every place along the way `a` is going, with the interpreter
+ * and the actors' own art, so it is the frame the sources say and not the ROM's.
+ */
+function startBefore(
+  game: Interpreter,
+  a: string,
+  b: string,
+  rule: GameIr['touches'][number],
+  way: Side,
+  start: Map<string, number>,
+  sticks: Sticks | undefined,
+): boolean {
+  if (!sticks) return false;
+  const rests = game.restsFor(a);
+  const variable = coordinate(a, way.edge);
+  const [low, high] = [rests[way.edge], rests[way.across]].sort((p, q) => p - q);
+  const ahead = new Interpreter(game.game, game.rows);
+  for (let at = low ?? 0; at <= (high ?? 0); at += 1) {
+    start.set(variable, at);
+    for (const { name, initial } of game.game.variables)
+      ahead.set(name, start.get(name) ?? initial);
+    if (touching(ahead, a, b)) continue;
+    ahead.beforePicture(sticks);
+    if (ahead.get(rule.debounce) === 1 && touching(ahead, a, b)) return true;
+  }
+  return false;
+}
+
+/** Do two actors of one band share a pixel of their art, where `state` has them? */
+function touching(state: Interpreter, a: string, b: string): boolean {
+  const pixels = (name: string): Set<number> => {
+    const actor = state.game.scene.actors.find((x) => x.name === name);
+    if (!actor) throw new Error(`no actor "${name}"`);
+    const { width, rows, drawOffset } = shapeOf(state.game, actor);
+    const item = { band: actor.band, is: 'actor' } as const;
+    const top = topLine(state.rows, item, state.get(`${name}_y`));
+    const left = state.get(`${name}_x`) + drawOffset;
+    return new Set(
+      rows.flatMap((row, i) =>
+        Array.from({ length: width }, (_, j) => j)
+          .filter((j) => (row >> (width - 1 - j)) & 1)
+          .map((j) => (top + i) * SCREEN_WIDTH + left + j),
+      ),
+    );
+  };
+  const others = pixels(b);
+  return [...pixels(a)].some((pixel) => others.has(pixel));
 }
 
 /**

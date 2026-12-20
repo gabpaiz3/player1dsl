@@ -147,6 +147,8 @@ The conventional contract is to read latches after the visible region and clear 
 
 **Every band reuses the same objects, so the latch is only as good as the rest of the frame** (2026-12-19). Read once a frame, it also reports two digits of a HUD touching, or two actors of another band. Until latches are read band by band, a `hits` rule is refused (`E514`) if any other band draws both of its TIA objects, unless that band holds only scores whose digits can share no pixel. Two actors of different bands share no scanline, so a rule about them is refused too (`E223`).
 
+**Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then the picture, then `hits` rules.
+
 ### 4.4 Scenes, bands, and playfields
 
 A scene is a complete rendering/update policy. A scene contains one or more vertical `band`s. Bands express areas whose display behavior is stable, such as a score row, play area, river, or ground.
@@ -659,10 +661,10 @@ deliberately.
 5. **Visual beginner editor:** a browser-based, compiler-backed scene/art/score editor with live feasibility preview. The text DSL remains the canonical source format.
 6. **Advanced kernels:** scrolling/room templates, PAL/PAL60, advanced examples, hardware test guidance.
 
-[The five-genres design](superpowers/specs/2026-12-19-five-genres-design.md) **proposes** a
-different order for the example games, with `frog-crossing` and `space-swarm` before
-`brick-breaker`, and checks for when a genre works. Until the user confirms it, the phases above
-stand.
+[The five-genres design](superpowers/specs/2026-12-19-five-genres-design.md) has a different order
+for the example games, with `frog-crossing` and `space-swarm` before `brick-breaker`, and five
+checks for when a genre works. On 2026-12-19 the user approved the four checks; simulated players as the fifth check; genres 3 to 5 in the order lane crossing, fixed shooter, brick breaker; and building them the same way as before: a separate builder for each, an independent review of each pull request, and a merge only on green CI. So for the example games
+that order replaces the one above.
 
 ## 13. Confirmed implementation decisions
 

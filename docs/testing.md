@@ -32,8 +32,9 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-782 tests across 59 files, regenerated from the suite on 2026-12-19. It had said 116 across
-14, which had been false for months. Regenerate it from `vitest --reporter=json` rather than
+1155 tests across 71 files (6 of them skipped where DASM is not installed), regenerated from
+the suite on 2026-12-20. It had said 782 across 59 on 2026-12-19, and 116 across 14 before that,
+which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.
 
@@ -130,15 +131,19 @@ interpreter to a ROM.
 |---|---|---|
 | `playtest-tank-soak.test.ts` | 1 | 2,000 frames of tank-arena from one seed, with every bound reached by both tanks, contact begun, held and ended, and a score wrapped |
 | `playtest-rally-soak.test.ts` | 1 | The same for the rally surface: every bound, every edge event and both paddle hits fired and ended, both scores wrapped |
-| `playtest-known-positives.test.ts` | 42 | ROMs it must reject, made by editing the emitted assembly: the eight bugs it was built to catch, then one or more for each other thing it compares. The score wrap, a rule firing again on a held edge, and a reflected sprite are caught on edited copies of the corpus games, since neither can show them, and each copy is checked clean first. Border and band sizes the `.p1` did not give; and a failure reporting its seed, plan, frame, start, input and both values |
+| `playtest-known-positives.test.ts` | 46 | ROMs it must reject, made by editing the emitted assembly: the eight bugs it was built to catch, then one or more for each other thing it compares. The score wrap, a rule firing again on a held edge, and a reflected sprite are caught on edited copies of the corpus games, since neither can show them, and each copy is checked clean first. A hit ignored at the top or bottom edge, and a rule fired by a pair of another band, whose ROM is written by hand so that no compiler has to build it. Border and band sizes the `.p1` did not give; and a failure reporting its seed, plan, frame, start, input and both values |
 | `playtest-known-disagreements.test.ts` | 19 | Unedited games the COMPILER once got wrong in silence. Six now build and agree with the interpreter: a band below a walled field, or a ball band that inherited its wall, and a borderless field first. Eight are refused, by code: `E223`, `E224`, `E513`, `E514`. Five near them, the 2026-09-07 scenes included, are not refused and agree |
 | `playtest-cli.test.ts` | 8 | `npm run playtest`'s exit code and output: frame counts that would compare nothing refused, and a failure never followed by "frames agree" |
 | `playtest-interpreter.test.ts` | 9 | The interpreter against the written semantics, with no ROM: clamps, axes, edge events on the frame the edge is reached, once per contact, never across two bands, and the wrap |
 | `playtest-geometry.test.ts` | 9 | Its movement bounds against published numbers, and the lines an actor can be drawn on measured on both games: whole at each rest, a row short one step past; and a recorder that saw nothing refusing to compare |
-| `playtest-input.test.ts` | 19 | The joystick bits; a plan the same for the same seed, with holds that cross the field, no opposite directions, and a start on every bound; and its dependence on the number of frames asked for |
-| `playtest-independence.test.ts` | 10 | Its source importing only an allowlist of names, so nothing that decides a bound or a rule for the compiler; nine imports it must refuse |
+| `playtest-input.test.ts` | 33 | The joystick bits; a plan the same for the same seed, with holds that cross the field, no opposite directions, and a start on every bound; its dependence on the number of frames asked for; which pairs it brings together, another band's included; and, read from the ROM, a hit and an edge event on the same frame for each paddle, edge and side |
+| `playtest-independence.test.ts` | 21 | Its source importing only an allowlist of names, so nothing that decides a bound or a rule for the compiler; nine imports it must refuse; a child process run only on the playtester's own module, and no string naming the compiler's or the runtime's files, with the test audit's two probes and eight more cases refused and the one real fork allowed |
+| `playtest-simulate.test.ts` | 30 | The simulated players: a short game on the real ROM, the same every time and in other processes, in the order asked whichever finishes first; the two seats played alike on a game turned round; seats and random numbers swapped; the ball carried forward, the same for both sides; the aiming error drawn again on a serve; the games they refuse; and the command's exit codes, with "not enough data" never called even, nor anything judged from points in one pair of games, or from one pair holding nearly all of them |
+| `playtest-simulate-rejects.test.ts` | 4 | Games they must turn down, on the real ROM: one paddle a line tall, on each side in turn, and paddles that ignore the sticks, beside the same game with paddles that do not |
+| `playtest-statistics.test.ts` | 18 | The 95% interval against streaky points whose true share is known, beside the naive interval that fails it; never narrower than the binomial one; nothing said from too few games with points, too few points, or points carried by one game; the size it says it can detect; and the verdicts |
 
-`npm run playtest -- --frames 200000` runs longer ones locally.
+`npm run playtest -- --frames 200000` runs longer ones locally. `npm run simulate -- <game.p1>` is
+the long statistical run of the simulated players, which CI does not do.
 
 ### CLI — `packages/cli/test/`
 

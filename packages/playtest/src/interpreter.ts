@@ -15,9 +15,8 @@
  * A DISAGREEMENT WITH A ROM IS A FINDING. Settle it from those texts; never
  * edit this file until the two agree.
  *
- * INFERRED, not written anywhere: rules of one kind run in the order they are
- * declared, and each sees what the ones before it stored. Neither corpus game
- * can tell that from any other order.
+ * Rules of one kind run in the order they are written, and each sees what the ones
+ * before it stored (SPEC 4.3). Neither corpus game can tell that from any other order.
  */
 
 import type {

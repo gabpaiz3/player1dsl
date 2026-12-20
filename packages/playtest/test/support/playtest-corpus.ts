@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { GameIr } from '@player1dsl/compiler';
 import { expect } from 'vitest';
 import { compile, type Subject } from '../../src/index.ts';
 
@@ -53,6 +54,97 @@ export function compileTankOneTread(mutate?: Mutate): Subject {
   const text = edited(readFileSync(TANK, 'utf8'), '  XX....XX\n', '  XX......\n');
   return compile(text, TANK, mutate);
 }
+
+/**
+ * A HUD and two bands of two tanks, and `when b0 hits b1`, which is about the
+ * lower pair while only the upper pair can move. All four are drawn by P0 and P1,
+ * so the rule is right only if it ignores the latch the upper pair sets.
+ *
+ * The COMPILER IS NOT ASKED to build the rule, because it gets such a game wrong
+ * or refuses it. It builds the scene and the moves; the rule is written here twice
+ * by hand, as IR for the interpreter and as assembly for the ROM. The assembly
+ * clears the latches between the bands, which is what makes it right.
+ */
+export function compileTwoBands(mutate: Mutate = (source) => source): Subject {
+  const tank = readFileSync(TANK, 'utf8');
+  const field = tank.indexOf('  # No height');
+  expect(field).toBeGreaterThan(0);
+  const text = `${tank.slice(0, field)}
+  band upper height 70:
+    actor a0 uses tank at (40, 40) color red controls joystick1
+    actor a1 uses tank at (60, 40) color blue controls joystick2
+
+  band lower:
+    actor b0 uses tank at (40, 40) color red
+    actor b1 uses tank at (110, 40) color blue
+
+every frame:
+  a0 moves with joystick1 speed 1 within upper
+  a1 moves with joystick2 speed 1 within upper
+`;
+  const rule = [
+    '    bit CXPPMM',
+    '    bpl .hitNoContact',
+    '    lda b0_b1_hit',
+    '    bne .hitDone',
+    '    lda #20',
+    '    sta a0_x',
+    '    lda #1',
+    '    sta b0_b1_hit',
+    '    jmp .hitDone',
+    '.hitNoContact',
+    '    lda #0',
+    '    sta b0_b1_hit',
+    '.hitDone',
+    '    sta CXCLR',
+    '    sta WSYNC',
+  ].join('\n');
+  const withRule = (source: string) => {
+    const ruled = edited(source, '    ldx #30\n.overscan', `${rule}\n    ldx #29\n.overscan`);
+    const flag = edited(ruled, '\nMainLoop\n', '\nb0_b1_hit = $F0\nMainLoop\n');
+    const entering = ';   repositioning 2 objects entering lower\n';
+    return edited(flag, entering, `${entering}${CLEARS_BETWEEN_BANDS}`);
+  };
+  const built = compile(text, 'two-bands.p1', (source) => mutate(withRule(source)));
+  const { game } = built;
+  const debounce = 'b0_b1_hit';
+  const actions = [{ kind: 'assign', variable: 'a0_x', value: { kind: 'literal', value: 20 } }];
+  const hits = { a: 'b0', b: 'b1', debounce, actions } as GameIr['collisions'][number];
+  const variables = [...game.variables, { name: debounce, type: 'bool', initial: 0 } as const];
+  return { ...built, game: { ...game, collisions: [hits], variables } };
+}
+
+/*
+ * Games for the simulated players to judge. Not rally itself: nobody can return its
+ * first serve, so the left takes the first point of every game, and a few points of
+ * it look lopsided whatever else is done to it. This one's puck starts lower, and can
+ * be met. Nothing else differs.
+ */
+export function rallyToJudge(...edits: readonly (readonly [string, string])[]): string {
+  const text = edited(
+    readFileSync(RALLY, 'utf8'),
+    'block 2x4 at (75, 96)',
+    'block 2x4 at (75, 60)',
+  );
+  return edits.reduce((so, [from, to]) => edited(so, from, to), text);
+}
+
+/** One paddle a single line tall, where the other has sixteen. */
+export const shortPaddle = (paddle: 0 | 1) =>
+  rallyToJudge(
+    ['scene court:', 'sprite stub 8x1:\n  ...XX...\n\nscene court:'],
+    [`actor paddle${paddle} uses paddle`, `actor paddle${paddle} uses stub`],
+  );
+
+/** Paddles that stay where they are, whatever is done with the sticks. */
+export const deafPaddles = () =>
+  rallyToJudge(
+    ['  paddle0 moves vertically with joystick1 speed 1 within field\n', ''],
+    ['  paddle1 moves vertically with joystick2 speed 1 within field\n', ''],
+  );
+
+/** What `compileTwoBands` adds between its bands. Without it, the rule is wrong. */
+export const CLEARS_BETWEEN_BANDS = '    sta CXCLR               ; between bands\n';
 
 /** Frames a game's CI soak plays, at about 5 ms each. */
 export const SOAK_FRAMES = 2000;
