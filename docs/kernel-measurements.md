@@ -1593,6 +1593,37 @@ In each case, the "spare-above differs only in `ODD_ROW`" test also went red, as
 - A scene with no HUD, where the frog is placed in vertical blank. The design allows it. Phase C
   can add that fixture.
 
+### The Stella ROMs
+
+`npx tsx tools/lanes-stella.ts` writes them to `build/stella/<name>.bin`, which is not committed.
+Each is a fixture with constants patched in its source.
+- Our assembler builds each one. DASM builds the same patched source, and all 16 were
+  byte-identical on 2026-12-20.
+- The tool prints our emulator's answer beside what Stella should show.
+- The frog's x is always 149 or less. For a car at 150 to 159, the frog's x is chosen from the art
+  so that their lit columns overlap at the car's predicted landing. The table is in the tool's
+  header.
+- Verdicts are whole-screen or band colours and Stella's frame counter, never a sprite column read
+  off a screenshot.
+- A capture whose window is not about 1220x949 has failed.
+
+| ROM | should show | ours | Stella |
+|---|---|---|---|
+| `lanes-reference` | **262**; the HUD's two digits on black; two background lines and one black; a black line above each traffic lane only; lane 4 meeting lane 3 with no black line between them; lane 7 about half the others' height; the start one line taller | 262 | |
+| `lanes-hit` (`SHOW_HIT` 1, the frog on lane 1's car at 40) | **262**, HUD background red | 262, red | |
+| `lanes-near` (`SHOW_HIT` 1, the frog in lane 2 at the same x, lane 2's car at 100) | **262**, HUD background black | 262, black | |
+| `lanes-x150` (car 150, frog 149) / `-off` (frog 141) | **262**, red / black | 262, red / black | |
+| `lanes-x153` (car 153, frog 0) / `-off` (frog 8) | **262**, red / black | 262, red / black | |
+| `lanes-x156` (car 156, frog 0) / `-off` (frog 8) | **262**, red / black | 262, red / black | |
+| `lanes-x159` (car 159, frog 0) / `-off` (frog 8) | **262**, red / black | 262, red / black | |
+| `lanes-copies` (lanes 2, 3, 6 and 8 at x 150) | **262**; a car at both edges in each | 262 | |
+| `lane-position-150` (control) | **262** | 262 | |
+| `posobjectx-150` (known-positive) | **263** | 263 | |
+| `collide-ball-x0` / `-x2` (the batch's known-positive and known-negative) | red / black | red / black | |
+
+The x = 153 pair is the sharpest. The car lands at 156, so its last column wraps to pixel 3, and
+the frog at 0 lands at 3. Red there means a column the car drew at the left edge, after wrapping.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.

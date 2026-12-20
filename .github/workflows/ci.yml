@@ -68,6 +68,8 @@ jobs:
           sh tools/build-asm.sh tests/fixtures/timing/golden-base.asm
           sh tools/build-asm.sh tests/fixtures/timing/golden-late.asm
           sh examples/tank-arena/reference/build.sh
+          sh tools/build-asm.sh tests/fixtures/tia/lane-position.asm
+          sh tools/build-asm.sh examples/frog-crossing/reference/lanes.asm
 
       - name: Byte parity against DASM
         run: npm test -- --reporter=default --reporter=github-actions

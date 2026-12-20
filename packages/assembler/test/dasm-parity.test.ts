@@ -46,6 +46,8 @@ describe('DASM parity', () => {
     ['golden-base', 'tests/fixtures/timing/golden-base.asm'],
     ['golden-late', 'tests/fixtures/timing/golden-late.asm'],
     ['tank-arena', 'examples/tank-arena/reference/tank-arena.asm'],
+    ['lane-position', 'tests/fixtures/tia/lane-position.asm'],
+    ['lanes', 'examples/frog-crossing/reference/lanes.asm'],
   ];
 
   for (const [name, source] of cases) {
