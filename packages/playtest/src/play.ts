@@ -84,6 +84,29 @@ export interface RunResult {
  */
 export const FIRST_COMPARED_FRAME = 2;
 
+/** Where a variable is in the machine's 128 bytes of RAM. */
+export interface Slot {
+  readonly name: string;
+  readonly at: number;
+  readonly signed: boolean;
+}
+
+/** Every variable of the game, where the assembled ROM keeps it. */
+export function slotsOf({ game, symbols }: Subject): Slot[] {
+  return game.variables.map(({ name, type }) => {
+    const address = symbols.get(name);
+    if (address === undefined || address < 0x80 || address > 0xff) {
+      throw new Error(`the ROM has no RAM symbol for "${name}"`);
+    }
+    return { name, at: address - 0x80, signed: type === 'int8' };
+  });
+}
+
+export function valueIn(ram: Uint8Array, { at, signed }: Pick<Slot, 'at' | 'signed'>): number {
+  const byte = ram[at] ?? 0;
+  return signed && byte >= 0x80 ? byte - 0x100 : byte;
+}
+
 const IDLE_STICKS: Sticks = { joystick1: IDLE, joystick2: IDLE };
 
 /** A ROM and the interpreter, stepped together. */
@@ -91,20 +114,14 @@ class Pair {
   readonly interpreter: Interpreter;
   private readonly picture: Picture;
   private readonly recorder: Recorder;
-  private readonly slots: readonly { name: string; at: number; signed: boolean }[];
+  private readonly slots: readonly Slot[];
 
   constructor(private readonly subject: Subject) {
-    const { game, ledger, bindings, symbols } = subject;
+    const { game, ledger, bindings } = subject;
     this.interpreter = new Interpreter(game, ledger.rows);
     this.picture = new Picture(game, ledger.rows, bindings);
     this.recorder = new Recorder(new Machine(subject.rom));
-    this.slots = game.variables.map(({ name, type }) => {
-      const address = symbols.get(name);
-      if (address === undefined || address < 0x80 || address > 0xff) {
-        throw new Error(`the ROM has no RAM symbol for "${name}"`);
-      }
-      return { name, at: address - 0x80, signed: type === 'int8' };
-    });
+    this.slots = slotsOf(subject);
     this.recorder.frame(swcha(IDLE_STICKS)); // frame 0: reset. No rule runs.
     this.step(IDLE_STICKS); // frame 1: played by both, not compared.
   }
@@ -150,8 +167,7 @@ class Pair {
     if (typeof result === 'string') return found; // no frame, so nothing else to compare
     // After every rule of the frame: see the observation point in `Recorder`.
     for (const { name, at, signed } of this.slots) {
-      const byte = this.recorder.machine.riot.ram[at] ?? 0;
-      const actual = signed && byte >= 0x80 ? byte - 0x100 : byte;
+      const actual = valueIn(this.recorder.machine.riot.ram, { at, signed });
       const expected = this.interpreter.get(name);
       if (actual === expected) continue;
       const pair = { expected: String(expected), actual: String(actual) };
@@ -192,7 +208,7 @@ export function soak(subject: Subject, seed: number, frames: number): SoakResult
   const events = new Map<string, number>();
   let played = 0;
   let runs = 0;
-  for (const run of plan(new Interpreter(subject.game, subject.ledger.rows), seed, frames)) {
+  for (const run of plan(subject, seed, frames)) {
     const result = play(subject, run);
     played += result.frames;
     runs += 1;

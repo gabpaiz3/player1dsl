@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { P1Error } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
-import { compile, formatFailure, Interpreter, plan, play } from '../src/index.ts';
+import { compile, formatFailure, plan, play } from '../src/index.ts';
 import { edited, RALLY, SOAK_SEED, SOAK_TIMEOUT, TANK } from './support/playtest-corpus.ts';
 
 /**
@@ -118,8 +118,8 @@ describe('games it does not refuse', () => {
  */
 function agrees(text: string): void {
   const subject = compile(text, 'known.p1');
-  const runs = plan(new Interpreter(subject.game, subject.ledger.rows), SOAK_SEED, 1).filter(
-    ({ name }) => / 0 from the |^\S+ going /.test(name),
+  const runs = plan(subject, SOAK_SEED, 1).filter(({ name }) =>
+    / 0 from the |^\S+ going /.test(name),
   );
   for (const edge of ['left', 'right', 'top', 'bottom']) {
     expect(runs.some(({ name }) => name.includes(`0 from the ${edge} bound`))).toBe(true);

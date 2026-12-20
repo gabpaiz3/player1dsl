@@ -5,17 +5,18 @@ import {
   type Disagreement,
   type Failure,
   formatFailure,
-  Interpreter,
   plan,
   play,
   type Subject,
   soak,
 } from '../src/index.ts';
 import {
+  CLEARS_BETWEEN_BANDS,
   compileFile,
   compileRallyHeldLeft,
   compileRallyScoringThree,
   compileTankOneTread,
+  compileTwoBands,
   edited,
   RALLY,
   SOAK_FRAMES,
@@ -377,6 +378,33 @@ const EVERY_CHECK: readonly Case[] = [
       { kind: 'state', what: 'puck_left_touch', expected: '1', actual: '0' },
     ],
   },
+  ...[0, 1].map((paddle) => ({
+    // Open play never met it: the soak agreed on all four seeds tried.
+    bug: `a hit on paddle${paddle} ignored while the puck is on the top or bottom edge`,
+    subject: rally,
+    run: `puck going ${paddle === 0 ? 'left' : 'right'} into paddle${paddle} at the top edge`,
+    edit: swap(
+      `    bit CXP${paddle}FB\n`,
+      `    lda puck_y\n    cmp #173\n    bcs .hit${paddle}Done\n    cmp #6\n    bcc .hit${paddle}Done\n` +
+        `    bit CXP${paddle}FB\n`,
+    ),
+    wants: [
+      { kind: 'state' as const, what: `puck_paddle${paddle}_hit`, expected: '1', actual: '0' },
+    ],
+    only: ['state' as const],
+  })),
+  {
+    // Found by open play on only some seeds until the pair was staged.
+    bug: 'a rule about two actors fired by two of another band, drawn by the same objects',
+    subject: compileTwoBands,
+    run: 'a0 going left into a1',
+    edit: swap(CLEARS_BETWEEN_BANDS, ''),
+    wants: [
+      { kind: 'state', what: 'b0_b1_hit', expected: '0', actual: '1' },
+      { kind: 'state', what: 'a0_x', actual: '20' },
+    ],
+    only: ['state'],
+  },
   ...(
     [
       ['in score mode, each half in a player`s colour', '$03', '011'],
@@ -428,7 +456,7 @@ const EVERY_CHECK: readonly Case[] = [
 function caught({ subject, edit, run, wants, only }: Case): Failure {
   const broken = subject(edit);
   expect(Buffer.from(broken.rom).equals(Buffer.from(subject().rom)), 'the same ROM').toBe(false);
-  const planned = plan(new Interpreter(broken.game, broken.ledger.rows), SOAK_SEED, SOAK_FRAMES);
+  const planned = plan(broken, SOAK_SEED, SOAK_FRAMES);
   const staged = planned.find(({ name }) => name.startsWith(run));
   if (!staged) throw new Error(`CI plans no run called "${run}"`);
   const { failure } = play(broken, staged);
@@ -459,13 +487,11 @@ describe('the bugs it was built to catch', () => {
       ['held: puck touches left', 'wrapped: p1_score'],
     ],
     ['tank-arena with one tread', compileTankOneTread, /^tank0 \d from the (left|top) bound/, []],
+    // Nothing fires: the rule's own two never meet, and the pair that does is another.
+    ['two bands of tanks', compileTwoBands, /^a[01] (\d from the left|going .* into)/, []],
   ] as const)('agrees with %s when it is not broken', (_, compileGame, runs, happened) => {
     const subject = compileGame();
-    const planned = plan(
-      new Interpreter(subject.game, subject.ledger.rows),
-      SOAK_SEED,
-      SOAK_FRAMES,
-    ).filter(({ name }) => runs.test(name));
+    const planned = plan(subject, SOAK_SEED, SOAK_FRAMES).filter(({ name }) => runs.test(name));
     expect(planned.length).toBeGreaterThan(4);
     const seen = new Set<string>();
     for (const run of planned) {
