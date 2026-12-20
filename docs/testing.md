@@ -65,6 +65,7 @@ layer they need.
 | `rally-golden.test.ts` | 12 | Rally against its golden, recorded from the COMPILER (see "Goldens" below): the frames and inputs are the committed script's; today's ROM matches all 340; every GRP0, GRP1 and ENABL write is in horizontal blank, so none can miss a deadline; the header says whose output it is. Seven faults edited into the emitted assembly, each rejected on the frame it first matters, and a field loop that overruns its line. One cycle more in that loop is not seen, which is asserted too |
 | `rally-golden-coverage.test.ts` | 13 | That golden's input script, read from the drawn frames and not from its notes: each paddle held at each bound with the joystick still pushing, left and right held and doing nothing, a top and a bottom bounce, a one-frame return from paddle 1, a three-frame contact with paddle 0 that turns the puck once, and a miss on each side scored and served. Its frame numbers are pinned here |
 | `golden-strobes.test.ts` | 57 | The ten registers whose value the hardware ignores, held to what the emulator does with all 256 values of every TIA register. On both goldens: three edits that only change what a strobe is left holding are accepted; a strobe missing, doubled or a line late is rejected, and so is a wrong value in each register that carries one |
+| `golden-generator.test.ts` | 13 | `npm run golden` itself, run on copies of both traces in a temporary directory: both kept byte for byte; a change refused unless asked, and one the comparison allows left alone; a review named outside a recording refused; a recording refused past a missing gating test or a gate that skipped one, and made, marked NOT YET REVIEWED, past one that passed. Real vitest runs show what the gate's verdict reads: a run with tests filtered out is refused |
 | `rally-recording.test.ts` | 9 | The guards on `--record-rally`: every test it rests on exists, and a renamed one is noticed; new frames are marked NOT YET REVIEWED until a review is named, and the committed frames keep the committed text byte for byte |
 | `tank-arena-rows.test.ts` | 3 | tank-arena's vertical bounds held to what the tank kernel draws: both clamps read from the compiled source, a whole tank mid-field, whole at yMin and yMax and a row short one step past either |
 | `scene-shapes.test.ts` | 7 | Scenes one edit away from the example, compiled and run: actors in the first band, and one of them drawn where its rule moved it; fewer scores than objects, a named movement bound, actors drawn from different sprites |
@@ -289,7 +290,7 @@ Recording rally's again is legitimate when all of these hold:
 3. If the picture changed, somebody has looked at it in Stella.
 
 Then run `npm run golden -- --record-rally`. It runs the tests in point 2 and refuses if one
-fails or is missing. It cannot check points 1 and 3. So say in the commit why the recording
+fails, is missing, or is skipped, filtered out or marked todo. It cannot check points 1 and 3. So say in the commit why the recording
 changed; and the new header says the picture is NOT YET REVIEWED, until somebody has looked and
 runs `npm run golden -- --record-rally --stella-review "who, when, what"`. A difference nobody can explain is a
 finding, not a reason to record.
