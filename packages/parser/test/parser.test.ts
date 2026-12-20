@@ -454,6 +454,30 @@ describe('parser: the lanes block', () => {
     }
   });
 
+  // `in color green` read `color` as the lane and refused `green` as an unknown
+  // attribute (E118); `in height color green` and `in with color green` parsed.
+  it.each(['color', 'height', 'with'])(
+    'E117 for a crosser "in %s", a word that opens a lane, not a lane',
+    (word) => {
+      const src = edited(
+        'in start color green',
+        `in ${word === 'color' ? '' : `${word} `}color green`,
+      );
+      try {
+        parse(src, 't.p1');
+        throw new Error('should have thrown');
+      } catch (error) {
+        if (!(error instanceof P1Error)) throw error;
+        expect(error.diagnostics.map((d) => d.code)).toEqual(['E117']);
+        const [found] = error.diagnostics;
+        expect(found?.message).toBe(
+          `expected a lane after "in", found "${word}", which opens a lane's attributes`,
+        );
+        expect(found?.hint).toContain('`at X in LANE`');
+      }
+    },
+  );
+
   it('E110 for color twice on the crosser', () => {
     expect(parseCodes(edited('color green', 'color green color red'))).toEqual(['E110']);
   });

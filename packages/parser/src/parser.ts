@@ -511,6 +511,17 @@ class Parser {
       this.error(`expected "in" and a lane after the crosser's x`, 'E117', this.peek().span, hint);
     }
     this.next();
+    // No lane is named one of these (`parseLane`), so `in color green` has left
+    // its lane out. Read as a name, `color` became the lane and `green` an
+    // unknown attribute; `in height color green` parsed.
+    if (this.at('name') && LANE_KEYWORDS.has(this.peek().text)) {
+      this.error(
+        `expected a lane after "in", found "${this.peek().text}", which opens a lane's attributes`,
+        'E117',
+        this.peek().span,
+        hint,
+      );
+    }
     const lane = this.name();
     let color = '';
     let controls: string | null = null;
