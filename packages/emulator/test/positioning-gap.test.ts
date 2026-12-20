@@ -4,7 +4,8 @@ import { build, buildStatic, check } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import { NTSC_FIRST_VISIBLE_LINE, POSITIONABLE_X_MAX } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
-import { Machine, registerName } from '../src/index.ts';
+import { Machine } from '../src/index.ts';
+import { registerName } from '../src/trace.ts';
 import { drawn } from './support/drawn.ts';
 import { fixtureSource, ROM_SOURCES, romFor } from './support/roms.ts';
 
