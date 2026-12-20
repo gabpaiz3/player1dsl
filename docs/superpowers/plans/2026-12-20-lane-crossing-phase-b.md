@@ -31,39 +31,42 @@
 2. A traffic lane that follows the lane without traffic, so lane 5 after lane 4. Its first boundary line has lane 4's colour, not the last traffic lane's. Test in Task 3.
 3. The HUD on the frame after a lane left `NUSIZ1` at three copies, or at wide. Its digits are one copy at their x + 3, on the background. Test in Task 3, on two consecutive frames.
 4. The frog in the top lane, and in the start lane, where no boundary is next to it. It is whole, and in no other lane. Test in Task 3.
-5. **Our assembler may refuse the reference with "branch out of range".** A separate fix, in parallel, corrects branch-range checks on early passes. Do not work around it in the kernel. Until it lands, record the failure. DASM assembles the kernel in CI (Task 4).
+5. **Our assembler may refuse the reference with "branch out of range".** A separate fix, in parallel, corrects branch-range checks on early passes. Do not work around it in the kernel. DASM assembles the kernel in CI (Task 4). `romFor` uses our assembler, though, so if this happens every reference test is red, and **B's PR waits for that fix** before it merges.
 
 ## The reference frame, derived (predictions)
 
 The visible lines are 0 to 191, which are frame lines 40 to 231.
 
-The equivalent `.p1` goes in the kernel's header for C to compile. It is the design's example with two changes: lane 4 has no traffic, and the art is replaced.
-- The frog is 8 rows, and the car is 7. Neither equals its own rows reversed, and a test asserts that on the tables.
-- The car has four placements: 6 copies 2 close, 2 copies 2 medium, 6 copies 3 medium, and 8 copies 2 wide. The rest have one copy.
+The equivalent `.p1` goes in the kernel's header for C to compile. It is the design's example with three changes:
+- lane 4 has no traffic;
+- lane 7 is `height 9`;
+- the art is replaced. Frog and car are both 8 rows, and neither equals its own rows reversed. A test asserts that on the tables.
+
+The car has four placements: lane 2 copies 2 close, lane 3 copies 2 medium, lane 6 copies 3 medium, and lane 8 copies 2 wide. The rest have one copy.
+
+Lane 7 is the case that separates the design from the spike. Its art has exactly one spare row. The design puts that row below, so the lane's last line is blank. The spike puts it above, so the art's last row is drawn on the lane's last line and smears through the next boundary.
 
 | Lines | What | Height |
 |---|---|---|
 | 0-11 | HUD: `p0` at x 60 and `p1` at x 92, one digit each, on the background | 12 |
 | 12-13, 14 | after the HUD: background, then black (P0 placed) | 3 |
-| 15-30 | lane 0, `goal`, no traffic | 16 |
-| 31, 32 / 33-48 | boundary (goal colour, black) / lane 1 | 2 + 16 |
-| 49, 50 / 51-66 | boundary / lane 2 | 2 + 16 |
-| 67, 68 / 69-84 | boundary / lane 3 | 2 + 16 |
-| 85-100 | lane 4, **no traffic and no boundary** | 16 |
-| 101 (lane 4's colour), 102 / 103-118 | boundary / lane 5 | 2 + 16 |
-| 119, 120 / 121-136 | boundary / lane 6 | 2 + 16 |
-| 137, 138 / 139-154 | boundary / lane 7 | 2 + 16 |
-| 155, 156 / 157-172 | boundary / lane 8 | 2 + 16 |
-| 173-191 | lane 9, `start`, no traffic | **19** |
+| 15-31 | lane 0, `goal`, no traffic | 17 |
+| 32 (goal colour), 33 / 34-50 | boundary / lane 1 | 2 + 17 |
+| 51, 52 / 53-69 | boundary / lane 2 | 2 + 17 |
+| 70, 71 / 72-88 | boundary / lane 3 | 2 + 17 |
+| 89-105 | lane 4, **no traffic and no boundary** | 17 |
+| 106 (lane 4's colour), 107 / 108-124 | boundary / lane 5 | 2 + 17 |
+| 125, 126 / 127-143 | boundary / lane 6 | 2 + 17 |
+| 144, 145 / 146-154 | boundary / lane 7, `height 9` | 2 + **9** |
+| 155, 156 / 157-173 | boundary / lane 8 | 2 + 17 |
+| 174-191 | lane 9, `start`, no traffic | **18** |
 
-So 192 = 15 + 7 × 2 + 9 × 16 + 19. Two heights appear, 16 and 19.
+The unsized lanes share 192 - 15 - 14 - 9 = 154 lines: 17 each, and the spare line goes to the start.
 
 Centring follows from that:
-- A car in a 16-line lane has 9 spare rows: 4 above and 5 below, so its rows are lane lines 4 to 10.
-- The frog in 16 lines has 8 spare rows: 4 and 4, so lines 4 to 11.
-- The frog in 19 lines has 11 spare rows: 5 and 6, so lines 5 to 12.
-
-The spike's way would put the car on lines 5 to 11.
+- Art in 17 lines has 9 spare rows: 4 above and 5 below, so lane lines 4 to 11. The spike's way gives 5 to 12.
+- Art in 18 lines has 10 spare rows: 5 and 5, so lines 5 to 12.
+- Art in 9 lines has 1 spare row, so lines 0 to 7, and line 8 is blank. The spike's way gives 1 to 8.
 
 **Lane boundary, predicted 2 lines (*spike*).**
 - The loop's last line loads the car's x.
@@ -85,7 +88,7 @@ The known-positive is `PosObjectX` at x 150: 263 lines, already measured (`docs/
 |---|---|
 | `tests/fixtures/tia/lane-position.asm` | `PosLaneX` alone: one boundary, P1 at `CAR_X`, patched 0 to 159 |
 | `examples/frog-crossing/reference/lanes.asm` | the reference kernel, with the frame above. RAM sets every case |
-| `tests/fixtures/lanes/spare-above.asm` | known-positive: the reference with the spike's centring, so an odd spare row goes above |
+| `tests/fixtures/lanes/spare-above.asm` | known-positive: the reference with the spike's centring, so an odd spare row goes above. In lane 7 that lights the lane's last line |
 | `packages/emulator/test/support/lane-rows.ts` | `laneRows(frame: FrameResult): LaneRow[]`, one per visible line: `{ line, colubk, grp0, grp1, nusiz1 }`, held at the line's first visible pixel, replayed from the trace like `drawn()` |
 | `packages/emulator/test/lanes-reference.test.ts` | the tests in Task 3 |
 | `packages/emulator/test/positioning-gap.test.ts` | `lane-position` in the page-safety list, and the 0-159 sweep |
@@ -103,6 +106,7 @@ The known-positive is `PosObjectX` at x 150: 263 lines, already measured (`docs/
   - "PosLaneX places P1 at (x + 3) mod 160 for every x from 0 to 159". Read through `drawn()`. Assert 160 cases ran.
   - "a lane boundary is 2 lines at every x, and the frame 262". Use `CAR_X` 0, 149, 150, 153, 156 and 159, plus the full sweep.
   - "HMOVE is strobed at cycle 3 of the line after the strobe, at x 149 and at 150".
+  - "PosObjectX in the same boundary at x 150 gives 263 lines". This is the in-suite known-positive for the sweep, built through `fixtureSource`.
   - "PosLaneX's divide loop is page-safe", in the existing list.
 - [ ] Record each result beside its prediction. A contradiction is recorded, never tuned away. Commit.
 
@@ -117,18 +121,22 @@ The known-positive is `PosObjectX` at x 150: 263 lines, already measured (`docs/
 ### Task 3: Hold the kernel to the predictions
 
 Every test runs on two consecutive frames. The RAM cases are:
-- the frog in lanes 0, 1, 4, 8 and 9;
+- the frog in lanes 0, 1, 4, 7, 8 and 9;
 - cars at x 0, 149, 150 and 159;
 - each `NUSIZ1` setting.
 
 - [ ] Write the failing tests in `lanes-reference.test.ts`:
   - "is 4096 bytes, 262 lines split 3/37/192/30, in every case".
   - "colours every visible line as the frame table says". All 192 `colubk` values: boundary line 1 has the previous lane's colour, line 101 has lane 4's, and lines 14 and every boundary line 2 are $00.
-  - "holds GRP0 and GRP1 at 0 on every boundary line and the three after the HUD". The known-positive is `spare-above`, whose smear makes `grp1` non-zero on a boundary line.
-  - "draws each car's top row first, on lane lines 4 to 10, at (traffic_x_i + 3) mod 160". `spare-above` is the known-positive, with its car on lines 5 to 11.
+  - "holds GRP0 and GRP1 at 0 on every boundary line and the three after the HUD". The known-positive is `spare-above`: lane 7's last row smears, so `grp1` (and `grp0`, with the frog in lane 7) is non-zero on lines 155 and 156.
+  - "draws each car's top row first, at (traffic_x_i + 3) mod 160". It is on lane lines 4 to 11, and 0 to 7 in lane 7. `spare-above` is the known-positive, with lines 5 to 12 and 1 to 8.
   - "wraps copies 16, 32 and 64 pixels apart". A car at 150 with 2 close lights pixels at both edges. Use `Objects`' presence, not a screenshot.
-  - "draws the frog only in its lane, at frog_x + 3, at lines 4 to 11, or 5 to 12 in the start lane". P0's pixel is the same in lanes 1 and 9, so no boundary `HMOVE` moved it.
-  - "sets the P0/P1 latch exactly when the frog overlaps a car in its own lane". Set at overlap; clear with the frog one lane below a car at the same x; clear with no overlap. This test reads RAM `hit`, a comment says why, and the latch is the subject.
+  - "draws the frog only in its lane, at frog_x + 3". It is on lines 4 to 11, 0 to 7 in lane 7, and 5 to 12 in the start lane. P0's pixel is the same in lanes 1, 7 and 9, so no boundary `HMOVE` moved it.
+  - "sets the P0/P1 latch exactly when the frog overlaps a car in its own lane". It reads RAM `hit`, with a comment saying why: the latch is the subject. The cases:
+    - set at overlap;
+    - clear with no overlap;
+    - clear with the frog one lane below a car at the same x;
+    - clear with the frog in lane 7, lane 7's car away from it, and lane 8's car at the frog's x. `spare-above` sets it: the frog's and lane 7's car's last rows smear through lines 155 and 156, where P1 already sits at lane 8's x. That is the known-positive.
   - "redraws the HUD after the lanes". It checks `NUSIZ1` 0, the background, each digit's GRP rows from the font, and P0 and P1 at 63 and 95.
   - "writes COLUBK, GRP0, GRP1, NUSIZ1 and COLUP1 only in horizontal blank on lane and boundary lines". Use `findLateWrites` and `timingClass`. The known-positive is the reference patched with one `nop` before a lane's `COLUBK` write, through `fixtureSource`.
   - "places the lane loop and the art tables on single pages".
@@ -138,17 +146,17 @@ Every test runs on two consecutive frames. The RAM cases are:
 ### Task 4: DASM, Stella, docs
 
 - [ ] Add both ROMs to `dasm-parity.test.ts` and to CI's "Assemble every ROM with DASM" step.
-- [ ] `tools/lanes-stella.ts` writes these ROMs. The orchestrator runs Stella through `scripts/stella-shot.ps1`.
+- [ ] `tools/lanes-stella.ts` writes these ROMs. **The frog's x is always 149 or less**, because it is placed with `PosObjectX`, and at 150 it would add a line and spoil every 262. For a car at 150 to 159, choose the frog's x from the art so their lit columns overlap at the predicted landing (149 for a car at 150, 0 for a car at 159, since 159 lands at 2). Choose the near misses the same way. The orchestrator runs Stella through `scripts/stella-shot.ps1`.
   - Verdicts are whole-screen or band colours and Stella's frame counter, never a sprite column read off a screenshot.
   - A window that is not about 1220x949 is a failed capture.
   - Every batch includes `collide-ball` as a known-positive.
 
 | ROM | Should show |
 |---|---|
-| `lanes-reference` | **262**; the HUD's two digits on black; two background lines and one black; the 16-line goal; a black line above each traffic lane only; lane 4 meeting lanes 3 and 5 with no black line above it; the start visibly taller (19 lines) |
+| `lanes-reference` | **262**; the HUD's two digits on black; two background lines and one black; a black line above each traffic lane only; lane 4 meeting lane 3 with no black line between them; lane 7 about half the others' height; the start one line taller |
 | `lanes-hit` (`SHOW_HIT` 1, frog on a car in lane 1) | **262**, HUD background red |
 | `lanes-near` (`SHOW_HIT` 1, frog one lane below that car, same x) | **262**, HUD background black |
-| `lanes-x150`, `-x153`, `-x156`, `-x159` (`SHOW_HIT` 1, frog over the predicted landing pixel) | **262**, red. The same ROMs with the frog 8 pixels off show black |
+| `lanes-x150`, `-x153`, `-x156`, `-x159` (`SHOW_HIT` 1, a car at that x and the frog over its predicted landing) | **262**, red. The same ROMs with the frog 8 pixels off show black |
 | `lanes-copies` (lanes 2, 3, 6 and 8 at x 150) | **262**; a car at both edges in each |
 | `posobjectx-150` (known-positive) | **263** |
 

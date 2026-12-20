@@ -22,7 +22,7 @@
 ## Review Focus
 
 1. `when traffic hits frog`, written backwards, gets `E241` with the right order in the hint. It does not get `E204` "no actor named traffic". Test in Task 3.
-2. Comment lines above a `lane` line or the crosser, and blank lines inside the block, survive `p1 fmt`. Test in Task 2.
+2. Comment lines above a `lane` line or the crosser survive `p1 fmt`. Blank lines inside the block are accepted, and normalised as they are in a band. Test in Task 2.
 3. A file with a band below the lanes, or two lanes blocks, keeps its order through `p1 fmt`, because `fmt` runs before `check`. It is then refused with `E231`. Tests in Tasks 2 and 3.
 4. A rule that writes `frog.x`, `frog.lane`, `frog_held` or `traffic_x_1` gets `E236`. It does not check clean, and it does not get a misleading `E208`. Test in Task 3.
 5. A `hits` rule whose holder has no binding makes the latch check throw, instead of the check passing silently. Test in Task 4.
@@ -116,6 +116,7 @@ Reused codes:
   - Test that `sharedLatches` on the example returns `[]`. The digits are 32 apart, like tank-arena's.
   - Test that the same scene with `score p1 at (64, 2)` returns `E514`, on `p1 build --static` too.
   - Task 4's throw makes a missed `traffic` binding loud. Keep it.
+  - Update SPEC §4.3's `E514` paragraph for the lanes exception: the crosser is drawn in only one lane a frame.
 - **Report.** The build report shows every lane's height. `E516`'s tests (16-row and 15-row art in a 16-line lane) belong in `layout.test.ts`.
 
 ## Notes for phase D
@@ -214,11 +215,12 @@ Reused codes:
 - [ ] Write the failing tests:
   - "p1 check and p1 build refuse the fixture with E515". The exit code is 1.
   - "a hop, a traffic move and a return in every frame and in a hits rule each throw E708". Use a hand-built IR, as the existing per-action switch tests do.
-  - "sharedLatches throws for a hits rule whose holder has no binding". This is tank-arena's layout with tank1's binding removed. Watch it pass first, where today's code returns `[]`, before making it throw.
+  - "sharedLatches throws for a hits rule whose holder has no binding". This is tank-arena's layout with tank1's binding removed. Watch it fail first: today's code returns `[]` and does not throw.
 - [ ] Implement it.
   - Replace `!a || !b → return []` with an `Error` naming the holder. It is not a `P1Error`: the checker should already have stopped such a rule, so a missing binding is the compiler's bug.
   - Keep `a.object === b.object → []`.
-- [ ] Run `npx vitest run packages/compiler packages/cli`. Commit.
+- [ ] Confirm that `bindObjects` throws its own diagnostics (`E508`, `E511`, `E510`) before `sharedLatches` can see an unbound holder.
+- [ ] Run the whole suite, `npm test`. A test that newly throws is a game that relied on the silent `[]`: report it, and do not loosen the throw. Commit.
 
 ### Task 5: SPEC, inventory, byte identity
 
