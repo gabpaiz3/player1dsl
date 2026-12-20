@@ -240,15 +240,26 @@ function parseOperand(raw: string): Operand {
 }
 
 /**
- * DASM's limit, reported as `nMaxPasses = 10` in its main.c (not checked here).
+ * DASM's limit: v2.20.17's src/main.c declares `int nMaxPasses = 10` (line
+ * 132), starts at `pass = 1` (399) and gives up `if (pass > nMaxPasses)` (717).
  * Each pass can settle one more operand whose size depends on an address the
  * previous pass's shrink moved, so a chain of n of them needs n + 2 passes
  * (test/assemble.test.ts). At 8, chains DASM accepts were refused.
  */
 const MAX_PASSES = 10;
 
-/** A byte operand may be written signed or unsigned: -128 to 255. */
-const fitsByte = (value: number): boolean => value >= -128 && value <= 0xff;
+/**
+ * The values DASM v2.20.17 accepts for one byte, and emits as `value & $FF`.
+ * An immediate is refused below -$FF (src/ops.c:314) and above $FF (ops.c:321,
+ * no wider form, error at 358); `dc.b` outside -$FF to $FF (ops.c:839). So
+ * `and #~$80`, -129, is $7F, as it is in DASM.
+ *
+ * `(zp),Y` and `(zp,X)` have no lower bound there: the negative check
+ * (ops.c:309-318) lists neither mode, and a negative value sizes as one byte
+ * (ops.c:180-183), so it never enters the loop at 321 that refuses above $FF.
+ */
+const fitsByte = (value: number): boolean => value >= -0xff && value <= 0xff;
+const fitsPointer = (value: number): boolean => value <= 0xff;
 
 const show = (value: number): string =>
   value < 0 ? String(value) : `$${value.toString(16).toUpperCase()}`;
@@ -307,8 +318,8 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
       /** The first address-dependent error, raised only if this pass settles. */
       pending: AssemblyError | null;
     } = { unsettled: null, pending: null };
-    /** Where each symbol was defined in this pass, and whether by `=`. */
-    const defined = new Map<string, { source: SourceLine; equate: boolean }>();
+    /** Where and as what each symbol was first defined in this pass. */
+    const defined = new Map<string, { source: SourceLine; value: number }>();
 
     const emit = (byte: number): void => {
       if (emitting) emitted.set(pc, byte & 0xff);
@@ -329,23 +340,32 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
         state.pending ??= new AssemblyError(message, source.file, source.line);
       };
       /** A byte operand, judged once addresses settle: it may still be moving. */
-      const byte = (value: number): number => {
-        if (!fitsByte(value)) defer(`value ${show(value)} does not fit in one byte`);
+      const byte = (value: number, fits = fitsByte): number => {
+        if (!fits(value)) defer(`value ${show(value)} does not fit in one byte`);
         return value;
       };
-      // Defining a name twice is a mistake in the source, not in an address,
-      // so it is refused at once. Left to the passes, the two definitions
-      // overwrote each other every pass and surfaced as "did not settle".
-      const define = (name: string, equate: boolean): void => {
+      // A name defined again, by a label or `=`, is accepted when the values
+      // agree and refused at the second definition when they do not, as DASM
+      // does (symbols.c:190 for a label, ops.c:1072 for `=`). Values can differ
+      // only on a pass that has not settled, so the first is kept and the two
+      // are judged once nothing moves. Overwriting each other every pass, they
+      // used to surface as "did not settle", at the first.
+      const define = (name: string, value: number): boolean => {
         const first = defined.get(name);
-        if (first && !(first.equate && equate)) {
+        if (!first) {
+          defined.set(name, { source, value });
+          return true;
+        }
+        if (first.value !== value) {
           const where =
             first.source.file === source.file
               ? `line ${first.source.line}`
               : `${basename(first.source.file)}:${first.source.line}`;
-          fail(`"${name}" is already defined, at ${where}`);
+          defer(
+            `"${name}" is already defined, at ${where}, as ${show(first.value)}, not ${show(value)}`,
+          );
         }
-        if (!first) defined.set(name, { source, equate });
+        return false;
       };
       const start = pc;
 
@@ -366,9 +386,10 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
       if (label && !equate) {
         const full = label.startsWith('.') ? `${scope}${label}` : label;
         if (!label.startsWith('.')) scope = label;
-        define(full, false);
-        if (symbols.get(full) !== pc) unsettle();
-        symbols.set(full, pc);
+        if (define(full, pc)) {
+          if (symbols.get(full) !== pc) unsettle();
+          symbols.set(full, pc);
+        }
       }
 
       if (words === '') return;
@@ -381,20 +402,10 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
         const equateExpr = equate?.[1];
         if (equateExpr && label) {
           const value = evaluate(equateExpr, symbols, pc, scope);
-          if (defined.has(label)) {
-            define(label, true);
-            // Redefined with `=`: harmless if the values agree. They may
-            // disagree only because an address has not settled, so keep the
-            // first and judge them when nothing moves.
-            const was = symbols.get(label);
-            if (was !== value) {
-              defer(`"${label}" is already defined as ${show(was ?? 0)}, not ${show(value)}`);
-            }
-            return;
+          if (define(label, value)) {
+            if (symbols.get(label) !== value) unsettle();
+            symbols.set(label, value);
           }
-          define(label, true);
-          if (symbols.get(label) !== value) unsettle();
-          symbols.set(label, value);
           return;
         }
 
@@ -520,8 +531,10 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
           const offset = value - (instructionPc + 2);
           if (offset < -128 || offset > 127) defer(`branch out of range (${offset} bytes)`);
           emit(offset & 0xff);
-        } else if (mode === 'imm' || mode === 'izx' || mode === 'izy') {
+        } else if (mode === 'imm') {
           emit(byte(value));
+        } else if (mode === 'izx' || mode === 'izy') {
+          emit(byte(value, fitsPointer));
         } else if (size === 2) {
           emit(value & 0xff);
         } else {

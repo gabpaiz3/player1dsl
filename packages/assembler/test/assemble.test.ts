@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AssemblyError, assembleSource } from '../src/index.ts';
 
@@ -161,24 +163,33 @@ describe('an operand with only a zero-page form', () => {
 
 describe('a one-byte operand', () => {
   // Immediates, indirect pointers and `.byte` data used to be cut to their low
-  // byte without a word: `lda #label` loaded half an address.
+  // byte without a word: `lda #label` loaded half an address. The limits are
+  // DASM v2.20.17's, read from its source (see fitsByte in assemble.ts).
   const one = (line: string) => `    org $F000\n${line}\n`;
   const bytes = (line: string) => [...assembleSource(one(line), 'x.asm').rom];
 
-  it('accepts -128 to 255, signed or unsigned', () => {
+  it('accepts an immediate or a .byte from -255 to 255, as its low byte', () => {
     expect(bytes('    lda #255')).toEqual([0xa9, 0xff]);
-    expect(bytes('    lda #-128')).toEqual([0xa9, 0x80]);
-    expect(bytes('    .byte 0, 255, -128')).toEqual([0x00, 0xff, 0x80]);
+    expect(bytes('    lda #-255')).toEqual([0xa9, 0x01]);
+    expect(bytes('    lda #-129')).toEqual([0xa9, 0x7f]);
+    // The case that found the limit: a mask written as a complement.
+    expect(bytes('    and #~$80')).toEqual([0x29, 0x7f]);
+    expect(bytes('    .byte 0, 255, -255, ~$80')).toEqual([0x00, 0xff, 0x01, 0x7f]);
     expect(bytes('    dc.b -1')).toEqual([0xff]);
-    expect(bytes('    lda ($FF),y')).toEqual([0xb1, 0xff]);
-    expect(bytes('    lda ($80,x)')).toEqual([0xa1, 0x80]);
   });
 
-  it('refuses a value outside it, at the line that uses it', () => {
+  it('refuses an immediate or a .byte outside it, at the line that uses it', () => {
     expect(failure(one('    lda #256'))).toBe('x.asm:2: value $100 does not fit in one byte');
-    expect(failure(one('    lda #-129'))).toBe('x.asm:2: value -129 does not fit in one byte');
+    expect(failure(one('    lda #-256'))).toBe('x.asm:2: value -256 does not fit in one byte');
     expect(failure(one('    .byte 1, 256'))).toBe('x.asm:2: value $100 does not fit in one byte');
-    expect(failure(one('    dc.b -129'))).toBe('x.asm:2: value -129 does not fit in one byte');
+    expect(failure(one('    dc.b -256'))).toBe('x.asm:2: value -256 does not fit in one byte');
+  });
+
+  it('accepts an indirect pointer up to 255, with no lower limit, and refuses one above', () => {
+    expect(bytes('    lda ($FF),y')).toEqual([0xb1, 0xff]);
+    expect(bytes('    lda ($80,x)')).toEqual([0xa1, 0x80]);
+    expect(bytes('    lda (-1),y')).toEqual([0xb1, 0xff]);
+    expect(bytes('    lda (-256,x)')).toEqual([0xa1, 0x00]);
     expect(failure(one('    lda ($100),y'))).toBe('x.asm:2: value $100 does not fit in one byte');
     expect(failure(one('    lda ($100,x)'))).toBe('x.asm:2: value $100 does not fit in one byte');
   });
@@ -202,32 +213,96 @@ describe('a one-byte operand', () => {
 });
 
 describe('a name defined twice', () => {
-  // Each definition overwrote the other on every pass, so this surfaced as
-  // "addresses did not settle", at the first definition.
-  it('refuses a second label, at the second', () => {
-    const source = '    org $F000\nfoo\n    nop\nfoo\n    nop\n';
-    expect(failure(source)).toBe('x.asm:4: "foo" is already defined, at line 2');
-  });
-
-  it('refuses a label and an equate of the same name, at the second', () => {
-    expect(failure('    org $F000\nfoo\n    nop\nfoo = 3\n')).toBe(
-      'x.asm:4: "foo" is already defined, at line 2',
-    );
-    expect(failure('foo = 3\n    org $F000\nfoo\n    nop\n')).toBe(
-      'x.asm:3: "foo" is already defined, at line 1',
-    );
-  });
-
-  it('refuses an equate given a different value, and accepts the same one', () => {
-    expect(failure('a = 1\na = 2\n    org $F000\n    nop\n')).toBe(
-      'x.asm:2: "a" is already defined as $1, not $2',
-    );
+  // DASM accepts a second definition with the same value and refuses one with
+  // another. The two used to overwrite each other every pass, which surfaced
+  // as "addresses did not settle" at the first.
+  it('accepts a label or an equate given the same value again', () => {
+    expect(failure('    org $F000\nL\nL   nop\n')).toBeNull();
+    expect([...assembleSource('    org $F000\nL   nop\nL = $F000\n', 'x.asm').rom]).toEqual([0xea]);
     expect(failure('a = 1\na = 1\n    org $F000\n    nop\n')).toBeNull();
   });
 
-  it('accepts one local label under two scopes', () => {
+  it('refuses a second label at another address, at the second', () => {
+    const source = '    org $F000\nfoo\n    nop\nfoo\n    nop\n';
+    expect(failure(source)).toBe(
+      'x.asm:4: "foo" is already defined, at line 2, as $F000, not $F001',
+    );
+  });
+
+  it('refuses a label and an equate of the same name and another value, at the second', () => {
+    expect(failure('    org $F000\nfoo\n    nop\nfoo = 3\n')).toBe(
+      'x.asm:4: "foo" is already defined, at line 2, as $F000, not $3',
+    );
+    expect(failure('foo = 3\n    org $F000\nfoo\n    nop\n')).toBe(
+      'x.asm:3: "foo" is already defined, at line 1, as $3, not $F000',
+    );
+  });
+
+  it('refuses an equate given another value, citing the first definition', () => {
+    expect(failure('a = 1\na = 2\n    org $F000\n    nop\n')).toBe(
+      'x.asm:2: "a" is already defined, at line 1, as $1, not $2',
+    );
+    // A repeat that agrees is not the definition the next one is held to.
+    expect(failure('a = 1\na = 1\na = 2\n    org $F000\n    nop\n')).toBe(
+      'x.asm:3: "a" is already defined, at line 1, as $1, not $2',
+    );
+  });
+
+  it('names the other file when the two definitions are in different files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'p1-asm-'));
+    writeFileSync(join(dir, 'inc.asm'), 'a = 1\n');
+    const main = join(dir, 'main.asm');
+    const error = (source: string) => {
+      try {
+        assembleSource(source, main);
+      } catch (e) {
+        if (!(e instanceof AssemblyError)) throw e;
+        return e.message.slice(dir.length + 1);
+      }
+      return null;
+    };
+    try {
+      expect(error('    include "inc.asm"\na = 2\n')).toBe(
+        'main.asm:2: "a" is already defined, at inc.asm:1, as $1, not $2',
+      );
+      expect(error('a = 2\n    include "inc.asm"\n')).toBe(
+        'inc.asm:1: "a" is already defined, at main.asm:1, as $2, not $1',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // DASM differs here: only SUBROUTINE opens a scope for its local labels, so
+  // it would see `.l` twice. This assembler also opens one at every global
+  // label, which predates this file; the test pins that, not agreement.
+  it('accepts one local label under two global labels, which DASM would not', () => {
     const source = '    org $F000\nA\n.l\n    bne .l\nB\n.l\n    bne .l\n';
     expect([...assembleSource(source, 'x.asm').rom]).toEqual([0xd0, 0xfe, 0xd0, 0xfe]);
+  });
+});
+
+describe('a ds whose count is not known yet', () => {
+  // DASM's v_ds emits nothing for a count it does not know yet. Which room a
+  // first pass gives it can decide the answer: both of the layouts below are
+  // self-consistent, and only one is DASM's.
+  const source = (org: number, count: number) =>
+    `    org $${org.toString(16)}\n    lda L\n    ds N\n    nop\nL   nop\nN = ${count}\n`;
+
+  it('takes no room until the count is known', () => {
+    // With none, `L` is $FD on pass 1, so the load is zero page and settles
+    // at $FF. With 3 bytes, `L` is $100, and the load settles absolute.
+    expect([...assembleSource(source(0xf9, 3), 'x.asm').rom]).toEqual([
+      0xa5, 0xff, 0, 0, 0, 0xea, 0xea,
+    ]);
+  });
+
+  it("settles the review's source zero page, as DASM would", () => {
+    // Base gave `ad 00 01`, 9 bytes. Giving the `ds` 3 bytes alone would not
+    // reach that here: it took the extra byte of the load's old overcount too.
+    expect([...assembleSource(source(0xf8, 4), 'x.asm').rom]).toEqual([
+      0xa5, 0xff, 0, 0, 0, 0, 0xea, 0xea,
+    ]);
   });
 });
 
