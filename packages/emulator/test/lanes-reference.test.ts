@@ -629,6 +629,28 @@ describe('the reference lane kernel, examples/frog-crossing/reference/lanes.asm'
     expect(problems(keepNusiz, CASES.slice(0, 1), hud).length).toBeGreaterThan(0);
     const keepP1 = patch(reference(), '    lda #HUD1_X\n    ldx #1\n    jsr PosObjectX\n', '');
     expect(problems(keepP1, CASES.slice(0, 1), hud).length).toBeGreaterThan(0);
+
+    // And each leftover WRITTEN wrong, so every register is written, the frame
+    // is 262 lines, and it is the HUD's own checks that fire, by value. Case 0
+    // has every car at 0 and the scores 0 and 9.
+    const case0 = CASES.slice(0, 1);
+    const wide = patch(
+      reference(),
+      '    sta NUSIZ1              ; one copy',
+      '    lda #$04\n    sta NUSIZ1              ; one copy',
+    );
+    const wideFound = problems(wide, case0, hud);
+    expect(wideFound).toHaveLength(2 * HUD_LINES);
+    expect(wideFound.every((p) => /HUD line \d+ NUSIZ1 4$/.test(p))).toBe(true);
+    const grass = patch(reference(), '    lda HudBackground,x', '    lda #GRASS');
+    const grassFound = problems(grass, case0, hud);
+    expect(grassFound).toHaveLength(2 * HUD_LINES);
+    expect(grassFound.every((p) => /HUD line \d+ COLUBK 210$/.test(p))).toBe(true);
+    const atCar = patch(reference(), '    lda #HUD1_X\n', '    lda traffic_x_8\n');
+    expect(problems(atCar, case0, frameLength)).toEqual([]);
+    const atCarFound = problems(atCar, case0, hud);
+    expect(atCarFound).toHaveLength(2);
+    expect(atCarFound.every((p) => p.includes('digit 9 at [[3,3,'))).toBe(true);
   });
 
   it('writes COLUBK, GRP0, GRP1, NUSIZ1 and COLUP1 only in horizontal blank on lane and boundary lines', () => {

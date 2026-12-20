@@ -1529,7 +1529,7 @@ setting the reference has. Each check also runs on a ROM it must reject.
 | copies at x = 150 | lit pixels at 16 (lane 2), 32 (lane 3), 32 and 64 (lane 6) and 64 (lane 8) pixels apart, wrapping; lane 2's row 2 lights 153-159, 0 and 9-16 | **as predicted**, from `Objects`' presence | |
 | the frog | lane lines 4-11 (lane 7: 0-7, start: 5-12) at frog_x + 3, and in no other lane; 79 for x = 76 in lanes 1, 7 and 9 | **as predicted** | |
 | the P0/P1 latch | set at overlap; clear with no overlap; clear one lane below a car at the same x; clear with the frog in lane 7 and lane 8's car at its x | **1, 0, 0, 0** on both frames | |
-| the HUD after the lanes | `NUSIZ1` 0 and the background on lines 0-11; the digits' rows from the font on 3-10; P0 at 63, P1 at 95 | **as predicted**, after lane 8 at two wide copies and, patched, at three medium | |
+| the HUD after the lanes | `NUSIZ1` 0 and the background on lines 0-11; the digits' rows from the font on 3-10; P0 at 63, P1 at 95 | **as predicted**, after lane 8 at two wide copies and, patched, at three medium. Rejected by value: `NUSIZ1` written 4, `COLUBK` written grass, and P1 placed at a car's x, each in a 262-line frame | |
 | writes on lines 12-191 to `COLUBK`, `GRP0`, `GRP1`, `NUSIZ1`, `COLUP1`, and `HMOVE` | all in blank | **all in blank**. A lane line writes at clocks 21, 45, 54; a boundary's line 2 at 6 (`HMOVE`), 39, 48, 57 | |
 | `HMCLR` on an `HMOVE` line | never | **never**: `HMCLR` on 12, 31, 50, 69, 105, 124, 143, 154, and in vertical blank | |
 | the lane loop's blank writes | 19 cycles, not 21, because nothing crosses a page (*derived*) | **19**: `COLUBK`, the last, completes on cycle 19 (clock 54) | |
@@ -1578,6 +1578,7 @@ Each test was also run against the reference edited:
 | `ODD_ROW` 0 | boundaries' `GRP`, cars' rows, copies (its row-2 probe), frog, latch |
 | lane 5's boundary `COLUBK` write replaced by a read | colours |
 | vertical blank's `NUSIZ1` reset replaced by a read | every check that replays `NUSIZ1` refuses it as never written: colours, boundaries, car colours, copies and HUD |
+| vertical blank's `NUSIZ1` written 4, `COLUBK` written grass, or P1 placed at `traffic_x_8` (in the suite) | HUD, by the value it checks: `NUSIZ1 4` and `COLUBK 210` on all 12 HUD lines, the digit at pixel 3 |
 | the near path's `nop` deleted from `PosLaneX` | cars' rows |
 | `HMCLR` deleted from `PosLaneX` | frog (moved by the boundaries' `HMOVE`s), and `HMCLR` on an `HMOVE` line |
 | lane 1's frog compare off by one | frog, latch |
