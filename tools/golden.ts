@@ -100,13 +100,17 @@ export interface VitestOptions {
   readonly extra?: readonly string[];
   /** The directory vitest runs in, and finds its config from. The repository by default. */
   readonly cwd?: string;
-  /** Keep vitest's own output off the caller's: for tests. */
+  /**
+   * Keep vitest's own output off the caller's. By default it is kept off when the
+   * caller is itself a vitest run, where a nested "FAIL" would read as the outer
+   * run's own.
+   */
   readonly quiet?: boolean;
 }
 
 /** Run test files through vitest and read back its JSON report and exit status. */
 export function runVitest(paths: readonly string[], options: VitestOptions = {}): GateReport {
-  const { extra = [], cwd = root, quiet = false } = options;
+  const { extra = [], cwd = root, quiet = process.env.VITEST !== undefined } = options;
   const scratch = mkdtempSync(join(tmpdir(), 'p1-gate-'));
   const out = join(scratch, 'report.json');
   try {
