@@ -370,7 +370,7 @@ describe('lowerCollision', () => {
 
   it('clears the flag when the contact ends, or it never scores twice', () => {
     const code = lowerCollision(RULE, LATCH, '.c0', ACTIONS);
-    const noContact = code.findIndex((l) => l === '.c0NoContact');
+    const noContact = code.indexOf('.c0NoContact');
     expect(noContact).toBeGreaterThan(0);
     expect(code.slice(noContact).join('\n')).toContain('lda #0');
     expect(code.slice(noContact).join('\n')).toContain('sta tank0_tank1_hit');
