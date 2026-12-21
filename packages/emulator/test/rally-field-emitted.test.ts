@@ -227,11 +227,9 @@ describe("the compiler's rally field band, measured", () => {
  * the same `direction()` shape. Rally's own rules are run in rally-rules.test.ts.
  */
 describe('movement bounds in the ball kernel', () => {
+  const SERVED = 'actor puck is block 2x4 at (14, 45) color white velocity (1, -1)';
   const ruled = surface()
-    .replace(
-      'actor puck is block 2x4 at (75, 96) color white velocity (1, 1)',
-      'actor puck is block 2x4 at (75, 96) color white controls joystick2',
-    )
+    .replace(SERVED, 'actor puck is block 2x4 at (75, 96) color white controls joystick2')
     .replace(
       /\nevery frame:[\s\S]*$/,
       [
@@ -241,6 +239,11 @@ describe('movement bounds in the ball kernel', () => {
         '',
       ].join('\n'),
     );
+
+  it('is read from a variant that really steers the puck', () => {
+    expect(surface()).toContain(SERVED);
+    expect(ruled).toContain('controls joystick2');
+  });
 
   /** The constant a clamp compares against, by variable and branch. */
   function clamp(source: string, variable: string, branch: 'bcc' | 'bcs'): number {
@@ -328,10 +331,10 @@ describe('an x the positioning routine cannot place in two lines', () => {
     };
     const at = (x: number) =>
       surface().replace(
-        'actor puck is block 2x4 at (75, 96)',
-        `actor puck is block 2x4 at (${x}, 96)`,
+        'actor puck is block 2x4 at (14, 45)',
+        `actor puck is block 2x4 at (${x}, 45)`,
       );
-    expect(at(150)).toContain('at (150, 96)');
+    expect(at(150)).toContain('at (150, 45)');
     expect(code(at(149))).toBeUndefined();
     expect(code(at(150))).toBe('E510');
     // A score is positioned by the same routine, from its authored x.
