@@ -3,6 +3,7 @@ import {
   copyFileSync,
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   unlinkSync,
@@ -117,7 +118,21 @@ describe('npm run golden', { timeout: 30_000 }, () => {
   it.each([[['--golden-dir']], [['--golden-dir', '--record-rally']], [['--golden-dir=']]])(
     'refuses %j, which names no directory',
     (argv) => {
-      expect(runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) })).toBe(1);
+      // In an empty working directory, because a directory of '' is the current
+      // one: a run that got past the refusal wrote tank-arena.trace there.
+      const home = process.cwd();
+      const empty = mkdtempSync(join(tmpdir(), 'p1-golden-cwd-'));
+      process.chdir(empty);
+      let code: number;
+      try {
+        code = runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) });
+      } finally {
+        process.chdir(home);
+      }
+      const left = readdirSync(empty);
+      rmSync(empty, { recursive: true, force: true });
+      expect(left).toEqual([]);
+      expect(code).toBe(1);
       expect(said.join('\n')).toContain('--golden-dir needs a directory');
       // Refused before any work: tank-arena's trace is the first thing written.
       expect(said.join('\n')).not.toMatch(/wrote .*tank-arena\.trace/);
