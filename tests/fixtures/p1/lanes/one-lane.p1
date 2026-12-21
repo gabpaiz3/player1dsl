@@ -1,0 +1,56 @@
+# Refused with E517 in phase C: one lane after a HUD is 177 lines, and the
+# lane kernel's art page would need 177 + 177 = 354 bytes (the blank, and the
+# frog centred in its lane), more than one page. LaneLines counts with `bpl`,
+# so it could not draw a lane taller than 128 lines either. The block is
+# refused, never drawn wrong. frog-crossing-reference.p1 with every lane but
+# the start removed, and the rules that need them.
+game "Frog Crossing"
+target ntsc
+cartridge 4k
+
+palette road:
+  night = $00
+  hud = $0E
+  grass = $D2
+  asphalt = $04
+  tarmac = $06
+  verge = $C4
+  green = $C8
+  red = $46
+  yellow = $1E
+  blue = $86
+
+sprite frog 8x8:
+  X..XX..X
+  .XXXXXX.
+  ..XXXX..
+  XXXXXXXX
+  .XXXXXX.
+  ..XXXX..
+  .XX..XX.
+  XX....XX
+
+sprite car 8x8:
+  ..XXXX..
+  .XXXXXX.
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XX....XX
+  .XX..XX.
+
+scene crossing:
+  background night
+
+  band hud height 12:
+    score p0 at (60, 2) digits 1 start 0 color hud
+    score p1 at (92, 2) digits 1 start 0 color hud
+
+  lanes road:
+    lane start color grass
+    actor frog uses frog at 76 in start color green controls joystick1
+
+when frog hits traffic:
+  score p1 += 1
+  frog returns to start

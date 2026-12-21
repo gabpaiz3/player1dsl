@@ -235,14 +235,60 @@ describe('p1 check and p1 build refuse the same games', () => {
 });
 
 /**
- * Lane crossing, phase A: the design's example parses and checks, and both
- * commands refuse it at the layout until phase C draws lanes.
+ * Lane crossing: the design's example parses and checks. Phase A refused it at
+ * the layout with E515 in all three commands; phase C's layout and ledger
+ * accept it in `p1 check`, and both builds still refuse it with E515 until the
+ * lane kernel is emitted (phase C, Task 4).
  */
-describe('p1 check and p1 build refuse a lanes block until phase C', () => {
+describe('p1 check accepts a lanes block, and p1 build refuses it until the kernel is emitted', () => {
   const FROG = 'tests/fixtures/p1/frog-crossing-surface.p1';
 
+  it("p1 check accepts the design's example and prints every lane's height", async () => {
+    const io = capture();
+    const exit = await run(['check', FROG]);
+    const out = io.out();
+    const errors = io.errors();
+    io.restore();
+    expect(errors).toBe('');
+    expect(exit).toBe(0);
+    const lanes = out.split('\n').filter((line) => /^road\s+lane\s/.test(line));
+    expect(lanes).toHaveLength(10);
+    expect(lanes.map((line) => Number(line.split(/\s+/)[2]))).toEqual([
+      16, 16, 16, 16, 16, 16, 16, 16, 16, 17,
+    ]);
+    expect(out).toContain('192 of 192 visible scanlines');
+  });
+
+  it('p1 check gives E515 with the line count for 20 lanes', async () => {
+    const text = readFileSync(FROG, 'utf8');
+    const all = text.split('\n');
+    const start = all.indexOf('  lanes road:');
+    const crosser = all.findIndex((line) => line.startsWith('    actor frog '));
+    const rules = all.indexOf('every frame:');
+    expect([start, crosser, rules].every((i) => i > 0)).toBe(true);
+    // 20 lanes and no traffic, so no boundaries: 192 - 12 - 3 = 177 lines,
+    // 8 each, and 8-row art needs 9.
+    const twenty = [
+      ...all.slice(0, start + 1),
+      '    lane goal color grass',
+      ...new Array(18).fill('    lane color asphalt'),
+      '    lane start color grass',
+      ...all.slice(crosser, rules),
+    ].join('\n');
+    const path = join(mkdtempSync(join(tmpdir(), 'p1-')), 'twenty.p1');
+    writeFileSync(path, twenty);
+    const io = capture();
+    const exit = await run(['check', path]);
+    const errors = io.errors();
+    io.restore();
+    expect(exit).toBe(1);
+    expect(errors).toContain('E515');
+    expect(errors).toContain('177');
+    expect(errors).toContain('20 lanes');
+    expect(errors).toContain('1 error');
+  });
+
   it.each([
-    ['check', ['check']],
     ['build --static', ['build', '--static']],
     ['build', ['build']],
   ])('p1 %s refuses the fixture with E515, and exits 1', async (_, command) => {

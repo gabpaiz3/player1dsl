@@ -1,8 +1,23 @@
 import { readFileSync } from 'node:fs';
-import { type P1Error, parse } from '@player1dsl/parser';
+import { type Diagnostic, P1Error, parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
+import { checkLayout, kernelObjects } from '../src/build.ts';
 import { check } from '../src/check.ts';
+import { laneArt } from '../src/lanes.ts';
+import { sharedLatches } from '../src/latches.ts';
 import { bindObjects, layout } from '../src/layout.ts';
+import { buildLedger } from '../src/ledger.ts';
+import {
+  addSprite,
+  edit,
+  lanes,
+  NO_HUD,
+  ONE_LANE,
+  REFERENCE,
+  read,
+  resize,
+  rules,
+} from './support/lane-scenes.ts';
 
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
 
@@ -200,28 +215,191 @@ describe('a band holding both scores and actors', () => {
 });
 
 /**
- * Lane crossing, phase A: no kernel draws a lanes block yet, so the layout
- * refuses every one, as E508 refused every block until rally's phase C. Phase
- * C narrows E515 to "more lanes than fit".
+ * Lane crossing, phase C: a lanes block is laid out below its band of scores.
+ * Phase A refused every one with E515 here; phase C narrows E515 to shared
+ * lanes shorter than their art (the ledger's), and adds the refusals below. A
+ * test for one code uses a scene that passes every earlier stage: layout()
+ * raises E518 and E502, buildLedger E503, E504 and E515, and checkLayout E516
+ * and E517 together.
  */
 describe('layout: a lanes block', () => {
-  const FROG = 'tests/fixtures/p1/frog-crossing-surface.p1';
-
-  it("E515 from layout() for the fixture's lanes block, at the block", () => {
-    const text = readFileSync(FROG, 'utf8');
-    const game = check(parse(text, FROG));
-    expect(game.scene.lanes?.name).toBe('road'); // the checker let it through to here
+  const game = (text: string) => check(parse(text, 'lanes.p1'));
+  /** layout, the ledger and checkLayout, as p1 check runs them. */
+  const accepted = (text: string) => {
+    const g = game(text);
+    const ir = layout(g.scene);
+    const ledger = buildLedger(ir);
+    checkLayout(g, ir, ledger);
+    return { game: g, ir, ledger };
+  };
+  /** The diagnostics a stage refuses with, or [] if nothing does. */
+  const refused = (run: () => unknown): Diagnostic[] => {
     try {
-      layout(game.scene);
-      throw new Error('should have thrown');
+      run();
+      return [];
     } catch (error) {
-      const found = (error as P1Error).diagnostics;
-      expect(found?.map((d) => d.code)).toEqual(['E515']);
-      expect(found?.[0]?.message).toContain('"road"');
-      const line = text.split(/\r?\n/).indexOf('  lanes road:') + 1;
-      expect(line).toBeGreaterThan(0);
-      expect(found?.[0]?.span).toMatchObject({ file: FROG, line });
+      if (error instanceof P1Error) return [...error.diagnostics];
+      throw error;
     }
+  };
+
+  it('E518 for a scene with no band, at the lanes block', () => {
+    const text = read(NO_HUD);
+    const found = refused(() => layout(game(text).scene));
+    expect(found.map((d) => d.code)).toEqual(['E518']);
+    expect(found[0]?.message).toBe('lanes block "road" needs a band of scores above it');
+    expect(found[0]?.hint).toContain('C2');
+    expect(found[0]?.hint).toContain('height');
+    const line = text.split('\n').indexOf('  lanes road:') + 1;
+    expect(line).toBeGreaterThan(0);
+    expect(found[0]?.span).toMatchObject({ line });
+  });
+
+  it('E502 for a HUD with no height beside lanes, naming the lanes block', () => {
+    const found = refused(() =>
+      layout(game(edit(read(REFERENCE), 'band hud height 12:', 'band hud:')).scene),
+    );
+    expect(found.map((d) => d.code)).toEqual(['E502']);
+    expect(found[0]?.message).toContain('"road"');
+    expect(found[0]?.message).toContain('"hud"');
+    // The known-positive: the same scene with its height.
+    expect(() => accepted(read(REFERENCE))).not.toThrow();
+  });
+
+  // Lane 7 at height 16 holds a 16-row truck; every other lane keeps the 8-row
+  // car. The shared lanes are (192 - 12 - 3 - 14 - 16) / 9 = 16 lines and the
+  // start 19, so E515 does not fire first.
+  const truck = (rows: number) =>
+    addSprite(
+      edit(
+        read(REFERENCE),
+        'lane height 9 color tarmac with car at 120',
+        'lane height 16 color tarmac with truck at 120',
+      ),
+      'truck',
+      rows,
+    );
+
+  it('E516 for art as tall as its authored lane', () => {
+    const found = refused(() => accepted(truck(16)));
+    expect(found.map((d) => d.code)).toEqual(['E516']);
+    expect(found[0]?.message).toBe(
+      'sprite "truck" is 16 rows, and lane 7 is 16 lines; art must be shorter than its lane',
+    );
+    expect(found[0]?.hint).toBe(
+      'art is centred with at least one blank row below it, so a lane of H lines holds art of at most H - 1 rows',
+    );
+    expect(() => accepted(truck(15))).not.toThrow();
+    // A 15-row crosser too: the shortest lane is 16 lines.
+    expect(() => accepted(resize(truck(15), 'frog', 15))).not.toThrow();
+  });
+
+  it('E516 for a crosser as tall as the shortest lane', () => {
+    const found = refused(() => accepted(resize(read(REFERENCE), 'frog', 9)));
+    expect(found.map((d) => d.code)).toEqual(['E516']);
+    expect(found[0]?.message).toBe(
+      'sprite "frog" is 9 rows, and lane 7 is 9 lines; art must be shorter than its lane',
+    );
+    expect(() => accepted(resize(read(REFERENCE), 'frog', 8))).not.toThrow();
+  });
+
+  it('names a named lane in E516', () => {
+    const found = refused(() =>
+      accepted(
+        resize(
+          edit(read(REFERENCE), 'lane start color grass', 'lane start height 10 color grass'),
+          'frog',
+          10,
+        ),
+      ),
+    );
+    expect(found.map((d) => d.message)).toContain(
+      'sprite "frog" is 10 rows, and lane 9 ("start") is 10 lines; art must be shorter than its lane',
+    );
+  });
+
+  it('E510 for a crosser at x 150, and traffic at 159 accepted', () => {
+    const found = refused(() =>
+      layout(
+        game(edit(read(REFERENCE), 'actor frog uses frog at 76', 'actor frog uses frog at 150'))
+          .scene,
+      ),
+    );
+    expect(found.map((d) => d.code)).toEqual(['E510']);
+    expect(found[0]?.message).toContain('frog');
+    expect(() =>
+      accepted(edit(read(REFERENCE), 'with car at 140', 'with car at 159')),
+    ).not.toThrow();
+  });
+
+  it("binds the crosser to P0 and traffic to P1, in the lanes block's band", () => {
+    const { ir } = accepted(read(REFERENCE));
+    expect(ir.bindings.map((b) => [b.holder, b.object, b.band])).toEqual([
+      ['score p0', 'p0', 'hud'],
+      ['score p1', 'p1', 'hud'],
+      ['frog', 'p0', 'road'],
+      ['traffic', 'p1', 'road'],
+    ]);
+    // The crosser is placed after the HUD, not in vertical blank.
+    expect(ir.vblank.map((b) => b.holder)).toEqual(['score p0', 'score p1']);
+    expect(kernelObjects(ir, game(read(REFERENCE)).scene)).toBe(2);
+  });
+
+  const twoLanes = rules(
+    lanes(read(REFERENCE), ['lane goal color grass', 'lane start color grass']),
+    'when frog hits traffic:\n  score p1 += 1\n',
+  );
+
+  it('binds traffic to P1 when no lane has traffic', () => {
+    const { game: g, ir } = accepted(twoLanes);
+    expect(ir.bindings.find((b) => b.holder === 'traffic')?.object).toBe('p1');
+    expect(sharedLatches(g, ir)).toEqual([]);
+  });
+
+  // Blank 120; the frog 56 + 8 + 56; the car, in the 20-line lane, 6 + 8 + 6.
+  // 12 + 3 + 120 + 2 + 20 + 35 = 192, so E503 does not fire first.
+  const threeLanes = (car: number) =>
+    resize(
+      rules(
+        lanes(read(REFERENCE), [
+          'lane goal height 120 color grass',
+          'lane height 20 color asphalt with car at 0 color red moving right speed 1',
+          'lane start height 35 color grass',
+        ]),
+      ),
+      'car',
+      car,
+    );
+
+  it('E516 and E517 are reported together', () => {
+    const found = refused(() => accepted(threeLanes(20)));
+    expect(found.map((d) => d.code)).toEqual(['E516', 'E517']);
+    expect(found[0]?.message).toContain('sprite "car" is 20 rows, and lane 1 is 20 lines');
+    expect(found[1]?.message).toContain('260');
+  });
+
+  // Review Focus 4.
+  it('E517 for one lane after a HUD', () => {
+    const found = refused(() => accepted(read(ONE_LANE)));
+    expect(found.map((d) => d.code)).toEqual(['E517']);
+    expect(found[0]?.message).toContain('354');
+    expect(found[0]?.message).toContain('"road"');
+    expect(buildLedger(layout(game(read(ONE_LANE)).scene)).rows.at(-1)?.lines).toBe(177);
+  });
+
+  it('accepts two lanes, of 88 and 89 lines, in 178 bytes of art', () => {
+    const { game: g, ledger } = accepted(twoLanes);
+    expect(ledger.rows.filter((r) => r.kind === 'lane').map((r) => r.lines)).toEqual([88, 89]);
+    expect(laneArt(g, ledger).bytes).toBe(178);
+    expect(laneArt(accepted(read(REFERENCE)).game, accepted(read(REFERENCE)).ledger).bytes).toBe(
+      53,
+    );
+  });
+
+  it('E517 for authored heights whose art outgrows the page while every lane is under 128', () => {
+    const found = refused(() => accepted(threeLanes(8)));
+    expect(found.map((d) => d.code)).toEqual(['E517']);
+    expect(found[0]?.message).toContain('260');
   });
 
   it('lays out a scene without lanes as before', () => {

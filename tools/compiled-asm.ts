@@ -62,6 +62,8 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
 export const REFUSED_SCENES: readonly RefusedScene[] = [
   { p1: 'tests/fixtures/p1/frog-crossing-reference.p1', code: 'E515' },
   { p1: 'tests/fixtures/p1/frog-crossing-surface.p1', code: 'E515' },
+  { p1: 'tests/fixtures/p1/lanes/no-hud.p1', code: 'E518' },
+  { p1: 'tests/fixtures/p1/lanes/one-lane.p1', code: 'E517' },
 ];
 
 /** One scene, built as `p1 build` builds it. */

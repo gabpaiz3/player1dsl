@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { check } from '../src/check.ts';
 import { layout } from '../src/layout.ts';
 import { buildLedger, formatLedger, NTSC_VISIBLE_LINES } from '../src/ledger.ts';
+import { DESIGN, edit, REFERENCE, read, resize } from './support/lane-scenes.ts';
 
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
 
@@ -131,5 +132,86 @@ describe('formatLedger', () => {
     expect(text).toContain('157');
     expect(text).toContain('solved');
     expect(text).toContain('192');
+  });
+});
+
+/**
+ * Lane crossing, phase C: a lanes block's lines. The HUD, then three lines
+ * after it, then each lane, with two boundary lines before every lane that has
+ * traffic. Lanes without a height share what is left equally, and the spare
+ * lines go to the last of them. Predicted in the phase C plan, "The reference
+ * frame, derived"; rows are frame lines, visible + 40.
+ */
+describe('the line ledger for lanes', () => {
+  const lanesLedger = (text: string) => buildLedger(layout(check(parse(text, 'lanes.p1')).scene));
+  const rowsOf = (text: string) =>
+    lanesLedger(text).rows.map((r) => [r.kind, r.lane ?? null, r.lines, r.firstLine]);
+
+  it('lays out the reference .p1 as its frame table', () => {
+    expect(rowsOf(read(REFERENCE))).toEqual([
+      ['glyphs', null, 12, 40],
+      ['lane-entry', null, 3, 52],
+      ['lane', 0, 17, 55],
+      ['lane-boundary', 1, 2, 72],
+      ['lane', 1, 17, 74],
+      ['lane-boundary', 2, 2, 91],
+      ['lane', 2, 17, 93],
+      ['lane-boundary', 3, 2, 110],
+      ['lane', 3, 17, 112],
+      ['lane', 4, 17, 129],
+      ['lane-boundary', 5, 2, 146],
+      ['lane', 5, 17, 148],
+      ['lane-boundary', 6, 2, 165],
+      ['lane', 6, 17, 167],
+      ['lane-boundary', 7, 2, 184],
+      ['lane', 7, 9, 186],
+      ['lane-boundary', 8, 2, 195],
+      ['lane', 8, 17, 197],
+      ['lane', 9, 18, 214],
+    ]);
+    expect(lanesLedger(read(REFERENCE)).total).toBe(NTSC_VISIBLE_LINES);
+  });
+
+  it("shares 161 lines among the design's 10 lanes: 16 each, 17 for the start", () => {
+    const lanes = lanesLedger(read(DESIGN)).rows.filter((r) => r.kind === 'lane');
+    expect(lanes.map((r) => r.lines)).toEqual([16, 16, 16, 16, 16, 16, 16, 16, 16, 17]);
+    expect(lanes.reduce((sum, r) => sum + r.lines, 0)).toBe(161);
+  });
+
+  // Review Focus 1: the spare lines go to the last UNSIZED lane, which here is
+  // lane 8, not the start at the bottom. 12 + 3 + 7 * 2 + 20 = 49 fixed, so 143
+  // lines are left for 9 lanes: 15 each, and 8 spare.
+  it('gives the spare lines to the last unsized lane, not the bottom one', () => {
+    const uneven = edit(
+      edit(read(REFERENCE), 'lane start color grass', 'lane start height 20 color grass'),
+      'lane height 9 color tarmac with car at 120',
+      'lane color tarmac with car at 120',
+    );
+    const lanes = lanesLedger(uneven).rows.filter((r) => r.kind === 'lane');
+    expect(lanes.map((r) => r.lines)).toEqual([15, 15, 15, 15, 15, 15, 15, 15, 23, 20]);
+    expect(lanes.map((r) => r.firstLine - 40)).toEqual([
+      15, 32, 49, 66, 81, 98, 115, 132, 149, 172,
+    ]);
+  });
+
+  // Review Focus 2: the design's 16-line lanes cannot hold 16-row art, which
+  // needs a blank row below it.
+  it('E515 when the shared lanes are shorter than their art', () => {
+    const tall = resize(resize(read(DESIGN), 'frog', 16), 'car', 16);
+    try {
+      lanesLedger(tall);
+      throw new Error('should have thrown');
+    } catch (error) {
+      expect(error).toBeInstanceOf(P1Error);
+      const [found, ...more] = (error as P1Error).diagnostics;
+      expect(more).toEqual([]);
+      expect(found?.code).toBe('E515');
+      expect(found?.message).toContain('161');
+      expect(found?.message).toContain('10');
+      expect(found?.message).toContain('16');
+      expect(found?.message).toContain('17');
+    }
+    // 15-row art fits the same lanes.
+    expect(() => lanesLedger(resize(resize(read(DESIGN), 'frog', 15), 'car', 15))).not.toThrow();
   });
 });
