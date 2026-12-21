@@ -29,6 +29,13 @@ describe('the tests a recording rests on', () => {
 });
 
 describe('what a recording says of the Stella review', () => {
+  /**
+   * What the committed trace says of the review. Its frames were recorded on
+   * 2026-12-20 for rally's new serve, and nobody has looked at them in Stella
+   * yet. When somebody has and names it, this line changes with it.
+   */
+  const COMMITTED_REVIEW =
+    '# behaviour tests passed, but the picture is NOT YET REVIEWED in Stella.';
   const committed = readRepo(RALLY_TRACE);
   const frames = parseGolden(committed);
   const changed: GoldenFrame[] = frames.map((frame, i) =>
@@ -42,12 +49,16 @@ describe('what a recording says of the Stella review', () => {
   });
 
   it('claims none for frames nobody has seen', () => {
-    expect(reviewLines(committed)).toEqual([
-      '# behaviour tests passed, and the picture was reviewed in Stella.',
-    ]);
+    expect(reviewLines(committed)).toEqual([COMMITTED_REVIEW]);
     const none = ['# behaviour tests passed, but the picture is NOT YET REVIEWED in Stella.'];
     expect(reviewLines(rallyTraceText(changed, committed))).toEqual(none);
     expect(reviewLines(rallyTraceText(frames, null))).toEqual(none);
+    // Nor do new frames inherit a review the committed ones had.
+    const reviewed = rallyTraceText(frames, committed, 'somebody, once, every frame');
+    expect(reviewLines(reviewed)).toEqual([
+      '# behaviour tests passed, and the picture was reviewed in Stella: somebody, once, every frame',
+    ]);
+    expect(reviewLines(rallyTraceText(changed, reviewed))).toEqual(none);
   });
 
   it('goes on saying so until a review is named, and then names it', () => {
@@ -79,8 +90,13 @@ describe('what a recording says of the Stella review', () => {
     const old = headerOf(committed);
     const end = old.indexOf(TANK_LINE);
     expect(end).toBeGreaterThan(5);
-    expect(differing(old.slice(0, end + 1), fresh)).toEqual([
-      '9: # behaviour tests passed, and the picture was reviewed in Stella. -> ' +
+    // The committed header is itself unreviewed, so nothing differs, the review
+    // line included; from a reviewed one, only that line would.
+    expect(old[9]).toBe(COMMITTED_REVIEW);
+    expect(differing(old.slice(0, end + 1), fresh)).toEqual([]);
+    const reviewed = headerOf(rallyTraceText(frames, committed, 'somebody, once'));
+    expect(differing(reviewed.slice(0, end + 1), fresh)).toEqual([
+      '9: # behaviour tests passed, and the picture was reviewed in Stella: somebody, once -> ' +
         '# behaviour tests passed, but the picture is NOT YET REVIEWED in Stella.',
     ]);
   });
@@ -105,13 +121,13 @@ describe('what a recording says of the Stella review', () => {
       const end = old.indexOf(TANK_LINE);
       expect(end).toBeGreaterThan(5);
       expect(differing(old.slice(0, end + 1), headerOf(after))).toEqual([
-        `9: # behaviour tests passed, and the picture was reviewed in Stella. -> ${named}`,
+        `9: ${COMMITTED_REVIEW} -> ${named}`,
       ]);
     }
     // The committed frames: the committed header, but for its review line.
     expect(
       differing(headerOf(committed), headerOf(rallyTraceText(frames, committed, review))),
-    ).toEqual([`9: # behaviour tests passed, and the picture was reviewed in Stella. -> ${named}`]);
+    ).toEqual([`9: ${COMMITTED_REVIEW} -> ${named}`]);
   });
 
   it.each(['', '  ', '--record-rally', 'one\ntwo'])('refuses %j as the name of one', (review) => {

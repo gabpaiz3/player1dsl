@@ -2,7 +2,9 @@
 # are written against. examples/rally/rally.p1 is the same program with its
 # comments, and rally-behaviour.test.ts holds the two to the same assembly:
 # change both together. Kept in canonical form, so p1 fmt reproduces it byte
-# for byte.
+# for byte. Its serve is no longer the design's: on 2026-12-20 the user chose
+# the one rally.p1 has, from (14, 45) heading down, and from x 134 or x 14
+# after a miss.
 game "Rally"
 target ntsc
 cartridge 4k
@@ -42,7 +44,7 @@ scene court:
   band field:
     actor paddle0 uses paddle at (8, 90) color red controls joystick1
     actor paddle1 uses paddle at (133, 90) color blue controls joystick2
-    actor puck is block 2x4 at (75, 96) color white velocity (1, 1)
+    actor puck is block 2x4 at (14, 45) color white velocity (1, -1)
 
 every frame:
   paddle0 moves vertically with joystick1 speed 1 within field
@@ -60,8 +62,12 @@ when puck touches field top or bottom:
 
 when puck touches field left:
   score p1 += 1
-  puck.x = 75
+  puck.x = 134
+  puck.y = 45
+  puck.vy = -1
 
 when puck touches field right:
   score p0 += 1
-  puck.x = 75
+  puck.x = 14
+  puck.y = 45
+  puck.vy = -1
