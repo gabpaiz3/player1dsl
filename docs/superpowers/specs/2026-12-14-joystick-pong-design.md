@@ -207,6 +207,11 @@ each, as drawn in play. The serve at 75 is one column nearer one paddle than the
 there is an odd number of columns between them. The fragments under
 [Surface syntax](#surface-syntax) above keep the numbers they were proposed with.
 
+*Serve changed 2026-12-20, by the user.* Nobody could return the serve below on the first point.
+`examples/rally/rally.p1` now starts the puck at (14, 45) with `velocity (1, -1)`, and a miss
+serves it from x 134 (left edge) or x 14 (right edge), at y 45 with `vy` -1. The example below
+keeps the serve it was proposed with.
+
 ```p1
 game "Rally"
 target ntsc
@@ -586,6 +591,33 @@ comparison against extracted data first asserts that the extraction found someth
    is falling when it arrives, so the paddle has to be below it, and no route through a bound gets
    it there in time (348). So paddle 0 takes it, and its rule is covered at no extra cost. The last
    four frames show the puck leaving. The serve was the user's decision and was not moved for this.
+
+   **Recorded again 2026-12-20: 521 frames, 627 KB, not yet reviewed in Stella.** The user changed
+   the serve that day (candidate "c7b": from (14, 45) heading right and down, and after a miss from
+   x 134 or x 14 at y 45, heading down). Every serve now crosses the whole court, so a miss on each
+   side with a return between them takes longer, and the script was planned again so that every
+   claim above still happens. The table above is the 2026-12-19 recording's. These are the frames
+   `rally-golden-coverage.test.ts` pins now:
+
+   | Frame | Event |
+   |---|---|
+   | 38 | bounce off the bottom |
+   | 73-123 | paddle 0 held at the bottom bound, the joystick still pushing |
+   | 83-123 | paddle 1 held at the top bound |
+   | 133 | the serve passes under paddle 1; p0 scores; the puck is served again from x 14 |
+   | 255 | paddle 1 returns the puck, a contact of one frame |
+   | 280-399 | paddle 0 held at the top bound |
+   | 340-399 | paddle 1 held at the bottom bound |
+   | 341 | bounce off the top |
+   | 391 | miss on the left; p1 scores; served again from x 134 |
+   | 514-516 | paddle 0 returns the puck once, over three frames of contact |
+
+   The fault table below was measured on the 2026-12-19 recording and has not been measured again,
+   except for the three faults `rally-golden.test.ts` edits into the emitted assembly. The `touches`
+   debounce never cleared is now first red at 174, the second bottom bounce. The `hits` debounce
+   never set is first red at 516. The edges tested before the moves are first red at 133, as a
+   `clock` mismatch rather than a `record`: the puck is served one step late, at x 15 instead of 14,
+   which is one more pass of the divide loop, so the ball's coarse strobe moves.
 
    **What turns it red, and what does not.** One fault at a time, put into `rules.ts`, `build.ts`
    or `emit.ts`:
