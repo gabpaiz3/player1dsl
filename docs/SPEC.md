@@ -438,6 +438,11 @@ reachable by name: `static-build.test.ts` holds it to golden frame 0. Either way
 prints the line ledger and the vertical-blank budget alongside the byte count — a build that
 emits a ROM without saying how it spent 192 scanlines gives nobody anything to check it against.
 
+Each command takes only its own flags (`fmt --check`; `build --static`, `-o`, `--output`) and
+refuses another's with exit 2 rather than ignoring it: `check <path> -o x` used to exit 0
+having written nothing, and `build --check` built. A bare `--` is refused too, as an unknown
+option: no path a project uses starts with `-`, so there is nothing for it to protect.
+
 `scripts/stella.sh` builds and opens the result, honouring `P1_EMULATOR`.
 
 ### 7.1 Score display (early kernel)

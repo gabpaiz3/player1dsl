@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { allocateGameRam, check, kernelObjects, layout } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import { describe, expect, it, vi } from 'vitest';
@@ -257,5 +257,53 @@ describe('p1 check and p1 build refuse a lanes block until phase C', () => {
     expect(errors).toContain('E515');
     expect(errors).toContain('lanes block "road"');
     expect(errors).toContain('1 error');
+  });
+});
+
+/**
+ * A flag of another command was ignored: `check ... -o x` exited 0 having
+ * written nothing, and `build --check` built a ROM. Each runs in an empty
+ * working directory, which is where a default `build/<name>.bin`, or an `-o x`,
+ * would land.
+ */
+describe('a flag the command does not take', () => {
+  it.each([
+    [['check', '-o', 'x'], '-o'],
+    [['check', '--output=x'], '--output'],
+    [['check', '--static'], '--static'],
+    [['build', '--check'], '--check'],
+    [['fmt', '--static'], '--static'],
+    [['fmt', '-o', 'x'], '-o'],
+  ])('refuses %j with exit 2, and writes nothing', async ([command = '', ...flags], flag) => {
+    const home = process.cwd();
+    const empty = mkdtempSync(join(tmpdir(), 'p1-flags-'));
+    const io = capture();
+    let code: number;
+    let left: string[];
+    let errors = '';
+    try {
+      process.chdir(empty);
+      code = await run([command, resolve(home, example), ...flags]);
+    } finally {
+      process.chdir(home);
+      errors = io.errors();
+      io.restore();
+      left = readdirSync(empty);
+      rmSync(empty, { recursive: true, force: true });
+    }
+    expect(left).toEqual([]);
+    expect(code).toBe(2);
+    expect(errors).toContain(`p1 ${command} does not take ${flag}`);
+  });
+
+  // Decided, not inherited: no path a project uses starts with `-`, so a `--`
+  // that ends the options protects nothing, and is refused like any other.
+  it('refuses a bare --', async () => {
+    const io = capture();
+    const code = await run(['check', '--', example]);
+    const errors = io.errors();
+    io.restore();
+    expect(code).toBe(2);
+    expect(errors).toContain('unknown option --');
   });
 });
