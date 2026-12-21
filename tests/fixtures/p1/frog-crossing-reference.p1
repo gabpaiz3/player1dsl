@@ -1,0 +1,74 @@
+# The .p1 in examples/frog-crossing/reference/lanes.asm's header: the scene
+# that hand-written lane kernel draws, for lane crossing's phase C to compile
+# and hold to it write for write. It is the design's example with lane 4
+# without traffic, lane 7 at height 9, and art that is not the same upside
+# down. Kept in canonical form, so p1 fmt reproduces it byte for byte, and
+# equal to the header line for line (lanes-comparator.test.ts). Until phase C's
+# lane kernel is emitted, p1 check and p1 build refuse it with E515.
+game "Frog Crossing"
+target ntsc
+cartridge 4k
+
+palette road:
+  night = $00
+  hud = $0E
+  grass = $D2
+  asphalt = $04
+  tarmac = $06
+  verge = $C4
+  green = $C8
+  red = $46
+  yellow = $1E
+  blue = $86
+
+sprite frog 8x8:
+  X..XX..X
+  .XXXXXX.
+  ..XXXX..
+  XXXXXXXX
+  .XXXXXX.
+  ..XXXX..
+  .XX..XX.
+  XX....XX
+
+sprite car 8x8:
+  ..XXXX..
+  .XXXXXX.
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XX....XX
+  .XX..XX.
+
+scene crossing:
+  background night
+
+  band hud height 12:
+    score p0 at (60, 2) digits 1 start 0 color hud
+    score p1 at (92, 2) digits 1 start 0 color hud
+
+  lanes road:
+    lane goal color grass
+    lane color asphalt with car at 0 color red moving right speed 1
+    lane color tarmac with car at 20 color yellow moving left speed 1 copies 2 close
+    lane color asphalt with car at 40 color blue moving right speed 2 copies 2 medium
+    lane color verge
+    lane color tarmac with car at 80 color yellow moving right speed 3
+    lane color asphalt with car at 100 color blue moving left speed 1 copies 3 medium
+    lane height 9 color tarmac with car at 120 color red moving right speed 1
+    lane color asphalt with car at 140 color yellow moving left speed 2 copies 2 wide
+    lane start color grass
+    actor frog uses frog at 76 in start color green controls joystick1
+
+every frame:
+  traffic moves within road
+  frog hops with joystick1 within road
+
+when frog hits traffic:
+  score p1 += 1
+  frog returns to start
+
+when frog reaches goal:
+  score p0 += 1
+  frog returns to start

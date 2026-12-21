@@ -60,6 +60,7 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
  * own test, not this list's.
  */
 export const REFUSED_SCENES: readonly RefusedScene[] = [
+  { p1: 'tests/fixtures/p1/frog-crossing-reference.p1', code: 'E515' },
   { p1: 'tests/fixtures/p1/frog-crossing-surface.p1', code: 'E515' },
 ];
 
