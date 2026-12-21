@@ -55,7 +55,7 @@ The reference is `examples/frog-crossing/reference/lanes.asm`. Every mention of 
   - Phase F owns the interpreter's lookup of `rule.a` and `rule.b`.
 - **Predictions first.** Every task commits its test, with its expected values written in, before the code that makes it pass. The commit order is the record.
 - **Never skip, focus or delete a test.** Do not hand-edit the count line in `docs/testing.md` ("1155 tests across 71 files" on `3108603`).
-- New diagnostic codes: `E516` (reserved by phase A), `E517` and `E518`. `E517` and `E518` were confirmed free on every pushed branch on 2026-12-20, `ci-hardening` included. `followups-2026-12-20` was not yet pushed: check it before Task 3.
+- New diagnostic codes: `E516` (reserved by phase A), `E517` and `E518`. `E517` and `E518` were confirmed free on every remote branch on 2026-12-20, `followups-2026-12-20` included.
 - **Run `npm install` in a fresh worktree before anything else.** Without its own `node_modules`, `@player1dsl/*` resolves to the main checkout's packages, whatever branch that is on. On 2026-12-20 this made `p1 check` refuse every `lanes` block with `E106`, as if phase A had never merged.
 
 ## Review Focus
@@ -262,7 +262,8 @@ Vertical blank and overscan writes are not compared. The reference marks them as
 **Files:**
 - Create `packages/runtime/src/lanes.ts` and `packages/runtime/test/lanes.test.ts`, with `laneBelow`, `laneArtBytes` and `LaneArtRegion` (moved here from Task 4: `E517` needs them, and their tests come before the code that uses them).
 - Modify `packages/runtime/src/catalog.ts`, `entries.ts` and `select.ts`, only if selection needs it.
-- Modify `packages/compiler/src/layout.ts` and `ledger.ts`, and `build.ts` only to keep refusing lanes until Task 4.
+- Modify `packages/compiler/src/layout.ts` and `ledger.ts`.
+- Modify `packages/compiler/src/build.ts`: `checkLayout` gains `E516` and `E517`, `kernelObjects` counts the lanes block's objects, and `build()` keeps refusing lanes with `E515` until Task 4.
 - Create the fixtures `tests/fixtures/p1/lanes/no-hud.p1` (`E518`) and `one-lane.p1` (`E517`), each with a header comment naming its refusal, and add both to `REFUSED_SCENES`.
   - `no-hud.p1` is the reference `.p1` with `band hud` removed **and both `score ... += 1` actions removed**, keeping `frog returns to start`. With the scores gone those actions are `E208` in the checker, which would hide `E518`. Phase C2 reuses this file.
 - Tests: `packages/compiler/test/layout.test.ts`, `ledger.test.ts`, `latches.test.ts`, `packages/cli/test/cli.test.ts`, and `packages/runtime/test/entries.test.ts` and `select.test.ts`.
@@ -308,7 +309,7 @@ Vertical blank and overscan writes are not compared. The reference marks them as
     - "E510 for a crosser at x 150". Traffic at x 159 is accepted.
     - "binds the crosser to P0 and traffic to P1, in the lanes block's band".
     - "binds traffic to P1 when no lane has traffic". Use two lanes and `when frog hits traffic: score p1 += 1`. `sharedLatches` returns `[]` and does not throw. On `3108603`, the checker accepts this scene, and only `E515` stops it.
-    - "E516 and E517 are reported together": one scene with both, both codes in one `P1Error`.
+    - "E516 and E517 are reported together", both codes in one `P1Error`. Use the 120/20/35 scene below with a 20-row car in the 20-line lane: `E516` for 20 rows in 20 lines, and `E517` for 120 + 120 + 20 = 260 bytes.
     - **Review Focus 4:** "E517 for one lane after a HUD" (`tests/fixtures/p1/lanes/one-lane.p1`, listed in `REFUSED_SCENES` under `E517`). The lane is 177 lines, so the page needs 177 + 177 = 354 bytes, and the message says 354. On `3108603` the checker accepts a one-lane block, so this test is reachable.
     - "Two lanes are accepted": 88 and 89 lines, 89 + 89 = 178 bytes.
     - "E517 for authored heights whose art outgrows the page while every lane is under 128". Use three lanes of heights 120, 20 and 35, with traffic in the 20-line lane: Blank 120, the frog 56 + 8 + 56, and the car 6 + 8 + 6, which is 260 bytes.
@@ -378,14 +379,15 @@ Vertical blank and overscan writes are not compared. The reference marks them as
     - "a static build of the reference .p1 matches lanes.asm in every case, on both frames": `compareLaneFrames` returns `[]` for each of the 44 cases. This is decision 2's test.
     - "the art page, LaneLines and PosLaneX's loops each sit on one page", read back from the assembled symbols. Known-positive: the build's source with `align 256` removed before `LaneArt` and 200 bytes of padding put before it; the check names `LaneArt`.
     - "the compiled reference spends 19 cycles of blank writes a lane line": `COLUBK` at clock 54. Known-positive: Task 2's `nop` before `stx COLUBK`, applied to the emitted source.
-    - "every lane's NUSIZ1 is the table's", including mode 3 through a one-line edit of the reference `.p1`. Known-positive: the emitted source with lane 2's `ldy #1` changed to `ldy #2`; the check names lane 2.
+    - "every lane's NUSIZ1 is the table's", including mode 3 through a one-line edit of the reference `.p1`. Known-positive: the emitted source with lane 2's `NUSIZ1` load changed from 1 to 2; the check names lane 2. Patch the text as it actually appears in `build(...).source` (likely `ldy #$01`, not `ldy #1`), and assert first that the patch matched exactly once.
     - "every lane line's COLUBK is its ledger row's colour". Known-positive: the reference `.p1` built, then its source patched so lane 4's colour constant is lane 5's; the check names lane 4.
     - "every boundary's HMOVE is at clock 6 when its car x is 150 or more". Known-positive: Task 2's second `nop` on the far path, applied to the emitted source.
     - "the vertical-blank clean-up is charged one line". The build's vertical-blank line count includes it, and its `GRP0`, `GRP1`, `NUSIZ1` and `COLUBK` writes are on frame lines 3 to 39. The known-positive is the same build with that line not charged: it gives a 263-line frame.
     - "each WSYNC is on the line the ledger gives, with a margin". A clock bound alone cannot fail: the trace clock runs 0 to 227, and a store that is too late lands on the next line at a low clock. So, for each lane's last line and each boundary's second line:
       - exactly one `WSYNC` is written on that frame line, and none of that row's writes spill onto the next;
       - its clock is at most the reference's clock for the same row plus 3, the branch-placement allowance. Measure the reference's clocks first and record them, with each one's margin to clock 227, in `kernel-measurements.md`; that is the stated margin.
-      - Known-positive: the emitted source with enough `nop`s before the last lane's closing `sta WSYNC` to push the store past clock 227 (count them from the reference's measured clock). The check reports line 231 with no `WSYNC`, and names it.
+      - **Known-positive for the count half:** the emitted source with enough `nop`s before the last lane's closing `sta WSYNC` to push the store past clock 227 (count them from the reference's measured clock). The check reports line 231 with no `WSYNC`, and names it.
+      - **Known-positive for the +3 bound:** the emitted source with **one** `nop` before the last lane's closing `sta WSYNC`. In the reference that store lands at clock 93 on frame line 231: `LaneLines` returns at cycle 29, the store completes on cycle 32, and the clock is (32 - 1) × 3. One `nop` gives clock 99, still on line 231, so the count half passes; the bound 93 + 3 = 96 must fail, naming line 231 and clock 99. `compareLaneFrames` cannot catch this, because of the `WSYNC` exception, so this is the only proof that the bound can fail.
   - `cli.test.ts`: "p1 build --static writes a 4096-byte ROM for the design's example", and "p1 build refuses it with E708, naming the `reaches` rule". `lowerRules` throws on `game.reaches` before any action is lowered (`build.ts`, about lines 751-752), so the message names `"when frog reaches"`, not the hop.
   - **Decision 7's wiring, in `lanes-emitted.test.ts`.** Use `tests/fixtures/p1/lanes/hits-only.p1`: the reference `.p1` with `every frame` and `reaches` removed, and the hits rule reduced to `score p1 += 1`. It is a **full** build, so the latch is read in overscan by the existing `lowerCollision`.
     - "p1_score rises by exactly 1 over 5 frames with the frog on lane 1's car". Set `frog_lane` 1, `frog_x` 40 and `traffic_x_1` 40. `frog_traffic_hit` debounces it.
@@ -414,7 +416,7 @@ Every scene runs on two consecutive frames, after two to settle. Each `expect` h
   - Every scene: "is 262 lines, 3/37/192/30".
   - Every scene: "its COLUBK on every visible line is the ledger's lane colour, or black on a boundary's second line, or the previous lane's colour on its first". This is phase B's frame table, rebuilt from the ledger rows.
   - **Review Focus 1, `uneven.p1`:** "lane 8 is 23 lines, visible 149-171, and its car's top row is on lane line 7". Its BELOW is ⌊16 / 2⌋ = 8. Lane 7 is 15 lines, at 132-146, and the start is 20, at 172-191.
-  - **Review Focus 2, `max-art.p1`:** the design's 16-line lanes, a 15-row car and a 15-row frog.
+  - **Review Focus 2, `max-art.p1`:** the design's 16-line lanes, a 15-row car and a 15-row frog. The 44 cases have no `carX` for lane 4, so `traffic_x_4` stays at its authored 60 in every case; the test carries a comment saying so.
     - "each car is on lane lines 0 to 14, and line 15 is blank".
     - "the frog is on lane lines 0 to 14 of a 16-line lane". In the default state the frog sits in the 17-line start, so this reads the cases whose `frogLane` is not the start: those place it in 16-line lanes through RAM.
     - "GRP0 and GRP1 are 0 on every boundary line".
