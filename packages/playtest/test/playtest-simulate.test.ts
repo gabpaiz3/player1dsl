@@ -16,6 +16,7 @@ import {
   type Score,
   type Seat,
   SKILLS,
+  type Skill,
   shapeOf,
   simulate,
   whyNot,
@@ -125,7 +126,7 @@ describe('a player', () => {
   };
   const frame = (y: number, paddle: number, points = 0) =>
     new Map(Object.entries({ puck_y: y, paddle0_y: paddle, p0_score: 0, p1_score: points }));
-  const player = (skill: Partial<typeof average>, seed = 1) =>
+  const player = (skill: Partial<Skill>, seed = 1) =>
     new Player(still, 0, { ...average, error: 0, ...skill }, new Random(seed), court);
 
   it('sees what happened its delay ago, and its own paddle now', () => {

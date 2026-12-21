@@ -109,7 +109,9 @@ every frame:
   const { game } = built;
   const debounce = 'b0_b1_hit';
   const actions = [{ kind: 'assign', variable: 'a0_x', value: { kind: 'literal', value: 20 } }];
-  const hits = { a: 'b0', b: 'b1', debounce, actions } as GameIr['collisions'][number];
+  // Through unknown: the literal's `kind` strings widen to string, and it has no
+  // span, which nothing that plays the game reads. Adding one would change the data.
+  const hits = { a: 'b0', b: 'b1', debounce, actions } as unknown as GameIr['collisions'][number];
   const variables = [...game.variables, { name: debounce, type: 'bool', initial: 0 } as const];
   return { ...built, game: { ...game, collisions: [hits], variables } };
 }

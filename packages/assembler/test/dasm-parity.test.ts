@@ -55,8 +55,10 @@ describe('DASM parity', () => {
       const reference = dasmOutput(name);
       if (!reference) {
         // DASM is optional locally; CI's dasm-parity job runs it. Where it has
-        // not been run, skip loudly rather than passing vacuously.
-        context.skip(`build/reference/${name}.bin absent -- run sh tools/build-asm.sh first`);
+        // not been run, skip loudly rather than passing vacuously. The reason:
+        // build/reference/<name>.bin absent -- run sh tools/build-asm.sh first.
+        // It is a comment because vitest 2's skip() takes no note.
+        context.skip();
         return;
       }
       const mine = ours(source);

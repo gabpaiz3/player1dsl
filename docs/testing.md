@@ -15,7 +15,7 @@ already provides everything used here.
 | `vitest` | Test runner and assertions |
 | `tsx` | Runs one-off TypeScript scripts (`npm run golden`) |
 | `biome` | Lint and format, gated in pre-commit |
-| `tsc --build` | Typecheck, gated in pre-commit |
+| `tsc` | Typecheck. `npm run typecheck` is `tsc --build` (the packages' `src/`, gated in pre-commit) then `tsc -p tsconfig.test.json` (every test file and `tools/`, in CI and `npm run check` only: it takes seconds, not the hook's fraction of one) |
 | DASM | Cross-check for assembler byte parity. Never a runtime dependency, and not needed locally: the parity test skips loudly without it. CI's `dasm-parity` job installs it, so that is where parity is held. Its output goes to `build/reference/`, kept apart from `build/<name>.bin` where `p1 build` writes the compiler's own ROM — one shared name meant a compiler run silently replaced the baseline. |
 | Stella | **Dev-only** reference emulator, used to validate our own emulator by agreement |
 
@@ -32,8 +32,8 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-1155 tests across 71 files (6 of them skipped where DASM is not installed), regenerated from
-the suite on 2026-12-20. It had said 782 across 59 on 2026-12-19, and 116 across 14 before that,
+1165 tests across 72 files (8 of them skipped where DASM is not installed), regenerated from
+the suite on 2026-12-20. It had said 1155 across 71 earlier the same day, 782 across 59 on 2026-12-19, and 116 across 14 before that,
 which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
 testable without the layer above it.
@@ -151,6 +151,7 @@ the long statistical run of the simulated players, which CI does not do.
 |---|---|---|
 | `cli.test.ts` | 17 | `p1 check` and `p1 fmt` exit codes and output, including E503 on a frame that does not balance, and the rally fixture's report with its puck drawn by the ball; `check` refusing what `build` refuses, at the source line, for `E223`, `E224`, `E513` and `E514`; `p1 check`, `p1 build --static` and `p1 build` refusing the lane-crossing fixture with `E515` |
 | `build.test.ts` | 9 | `p1 build --static`, and its ledger agreeing with `p1 check`'s |
+| `rom-manifest.test.ts` | 10 | `npm run rom-manifest` (`tools/rom-manifest.ts`): the committed `roms.sha256` naming every ROM it builds; the format read back as written, and a malformed line or a name given twice refused; the real rally `--static` build rejected against its line with one digit changed and accepted against the line itself; and, through a stand-in CLI, a ROM that differs between two builds, and a report that does, rejected and never written, beside one that builds alike accepted |
 
 `run()` returns an exit code and never calls `process.exit`, so the CLI is tested without
 spawning a process.
@@ -281,7 +282,16 @@ silently. That is the worst failure mode a golden has, and it is the reason
 `git add --dry-run` is used to *verify* a new golden is committable rather than assuming it.
 
 - **ROM bytes** are stored as SHA-256 manifests. A ROM diff is unreadable, so storing the
-  bytes costs repository size and buys nothing a hash does not.
+  bytes costs repository size and buys nothing a hash does not. `tests/goldens/roms.sha256`
+  holds what `p1 build` makes of `examples/tank-arena` and `examples/rally`, each with rules
+  and `--static`, in `sha256sum`'s format. `npm run rom-manifest` builds each of them twice,
+  in separate processes, and fails if the two ROMs or the two reports differ or a ROM differs
+  from its line; CI runs it. When a ROM is meant to change (an example edited, or the
+  compiler emitting something else on purpose), **one command** writes it again:
+  `npm run rom-manifest -- --write`, which refuses if the builds disagree with themselves.
+  Say in the commit why the bytes moved. Two branches that both move a ROM conflict here,
+  or pass apart and fail together: whichever merges second merges `main` in, runs the
+  command, and commits the result.
 - **Human-readable artifacts** — TIA write traces, listings, reports — are stored whole,
   because those diff usefully when a test fails.
 
@@ -334,12 +344,18 @@ See [SPEC §11.1](SPEC.md) for the equivalence contract the golden comparator im
 ## Continuous integration
 
 CI runs on **every branch push**, not only on pull requests, so a broken build surfaces
-while the branch is still in progress. Two jobs:
+while the branch is still in progress. Three jobs:
 
 | Job | Runs |
 |---|---|
-| `check` | `npm run lint` (`packages/` and `tools/`), `npm run typecheck`, `npm test` |
-| `dasm-parity` | Installs DASM, assembles every ROM with it, then reruns the suite so the parity tests compare against real DASM output instead of skipping |
+| `check` | `npm run lint` (`packages/` and `tools/`), `npm run typecheck` (the packages, then the tests and `tools/` through `tsconfig.test.json`), `npm test` |
+| `rom-fingerprints` | `npm run rom-manifest`: tank-arena and rally, with rules and `--static`, each built twice in separate processes; fails if the two ROMs or the two printed reports differ, or a ROM differs from `tests/goldens/roms.sha256` |
+| `dasm-parity` | Downloads DASM v2.20.17 and refuses it unless its SHA-256 is the pinned one, assembles every ROM with it, then reruns the suite so the parity tests compare against real DASM output instead of skipping |
+
+The workflow's token is read-only (`permissions: contents: read`), and every action is pinned
+to a full commit SHA with its release in a comment. `.github/dependabot.yml` proposes updates
+to those actions and to the npm workspace weekly, minor and patch grouped; each is a pull
+request like any other and goes through the same jobs.
 
 ### Test results in GitHub
 
