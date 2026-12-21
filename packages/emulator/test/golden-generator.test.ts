@@ -306,6 +306,17 @@ describe("the gate's verdict", { timeout: 60_000 }, () => {
     expect(gateVerdict(passing([]), [])).toMatch(/0 of 0/);
   });
 
+  // The count guard alone: every test listed passed, and only the totals say one
+  // more was counted than ran. The real partial run above is also caught by the
+  // per-test statuses, so it cannot show this guard working on its own.
+  it('refuses a report that counts more tests than passed, with every listed one passed', () => {
+    const verdict = gateVerdict({ ...passing([file]), numTotalTests: 2, numPassedTests: 1 }, [
+      file,
+    ]);
+    expect(verdict).toContain('1 of 2 tests passed');
+    expect(verdict).not.toMatch(/skipped:/);
+  });
+
   it.each([
     ['exits non-zero', { exitStatus: 1 }, 'vitest exited 1'],
     ['says it failed', { success: false }, 'failed suites'],
