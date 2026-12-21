@@ -48,7 +48,7 @@ export function compile(
   const source = mutate(built.source);
   const { rom, symbols } = assembleSource(source, `${game.title}.asm`);
   const bindings = new Map(
-    layout(game.scene).bindings.map(({ holder, object }) => {
+    layout(game.scene, game.sprites).bindings.map(({ holder, object }) => {
       const bit = OBJECT_BITS.get(object);
       if (bit === undefined) throw new Error(`unknown TIA object "${object}"`);
       return [holder, bit] as const;

@@ -646,8 +646,9 @@ when ball1 touches b1 left or right:
 /**
  * Lane crossing, phase A: the three lanes rule kinds reach no lowering until
  * phase D. Each is refused in every context, with E708, rather than dropped.
- * The layout refuses every lanes block first (E515), so the IR is tank-arena's
- * with the action added by hand, as the exhaustive-switch tests above do.
+ * The IR is tank-arena's with the action added by hand, as the
+ * exhaustive-switch tests above do, so each form is refused on its own rather
+ * than behind the reaches rule a lanes scene's lowering meets first.
  */
 describe('build refuses the lanes rule forms with E708, until phase D', () => {
   const lanesActions: readonly (readonly [string, RuleAction])[] = [

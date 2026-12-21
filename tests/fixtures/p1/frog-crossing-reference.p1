@@ -3,8 +3,8 @@
 # and hold to it write for write. It is the design's example with lane 4
 # without traffic, lane 7 at height 9, and art that is not the same upside
 # down. Kept in canonical form, so p1 fmt reproduces it byte for byte, and
-# equal to the header line for line (lanes-comparator.test.ts). Until phase C's
-# lane kernel is emitted, p1 check and p1 build refuse it with E515.
+# equal to the header line for line (lanes-comparator.test.ts). A --static
+# build is held to lanes.asm write for write (lanes-emitted.test.ts).
 game "Frog Crossing"
 target ntsc
 cartridge 4k

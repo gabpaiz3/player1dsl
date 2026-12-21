@@ -13,6 +13,7 @@
  */
 
 import type { ObjectBinding, RowGroupKind, TemplateEntry, TiaObject } from './catalog.ts';
+import { emitLane, emitLaneBoundary, emitLaneEntry, type LaneContent } from './lanes.ts';
 import { registerMnemonic } from './registers.ts';
 
 /** A value written to a TIA register or a RAM symbol, by name. */
@@ -44,6 +45,8 @@ export interface RowGroupContent {
   readonly leading?: number;
   /** Zero-page symbol the field loop parks its counter in. Loop groups only. */
   readonly scratch?: string;
+  /** What a lane-kernel row group draws. Lane kinds only. */
+  readonly lane?: LaneContent;
 }
 
 export interface EmitContext {
@@ -84,7 +87,7 @@ export interface RowGroupCode {
   readonly body: readonly string[];
 }
 
-function hex(value: number): string {
+export function hex(value: number): string {
   return `$${value.toString(16).padStart(2, '0').toUpperCase()}`;
 }
 
@@ -514,20 +517,11 @@ const EMITTERS: Readonly<
   'solid-run': { run: emitRun },
   'bcd-score-band': { glyphs: emitGlyphs },
   'lane-kernel': {
-    'lane-entry': laneKernelPending,
-    'lane-boundary': laneKernelPending,
-    lane: laneKernelPending,
+    'lane-entry': emitLaneEntry,
+    'lane-boundary': emitLaneBoundary,
+    lane: emitLane,
   },
 };
-
-/**
- * Lane crossing's phase C lays lanes out (Task 3) before it emits them
- * (Task 4). `build()` refuses a lanes block with E515 before any row group is
- * emitted, so nothing reaches this; it throws rather than drawing nothing.
- */
-function laneKernelPending(ctx: EmitContext): RowGroupCode {
-  throw new Error(`the lane kernel's ${ctx.kind} code is not written yet`);
-}
 
 export function emitRowGroup(entry: TemplateEntry, ctx: EmitContext): RowGroupCode {
   const byKind = EMITTERS[entry.id];

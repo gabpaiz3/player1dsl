@@ -9,9 +9,15 @@
  * 0 to H - 1. See examples/frog-crossing/reference/lanes.asm.
  */
 
-import { type LaneArtRegion, laneArtBytes, laneBelow } from '@player1dsl/runtime';
-import type { GameIr, LanesIr } from './ir.ts';
-import { laneSprites } from './layout.ts';
+import {
+  type LaneArtRegion,
+  type LaneContent,
+  laneArtBytes,
+  laneBelow,
+  laneNusiz,
+} from '@player1dsl/runtime';
+import type { GameIr, LanesIr, SceneIr } from './ir.ts';
+import { laneSprites, type RowGroup } from './layout.ts';
 import type { Ledger } from './ledger.ts';
 
 export interface LaneArt {
@@ -58,4 +64,96 @@ export function laneArt(game: GameIr, ledger: Ledger): LaneArt {
 
   const tallest = Math.max(0, ...heights);
   return { tallest, regions, bytes: laneArtBytes(tallest, regions), heights };
+}
+
+/** The pointer a lane reads its crosser's art through: an equate on the art page. */
+const crosserPointer = (lane: number) => `Lane${lane}Crosser`;
+/** The pointer a lane reads its traffic's art through. */
+const trafficPointer = (lane: number) => `Lane${lane}Traffic`;
+
+/**
+ * Each lane's pointers as equates, lanes.asm's `FROG_17 = FrogArt - BELOW_17`:
+ * the art's label minus the blank rows below it in THIS lane, so a lane of H
+ * lines read with Y from H - 1 down to 0 draws its art centred, the odd row
+ * below. One pair a lane, so a listing (and a test's patch) names the lane.
+ */
+export function lanePointerEquates(game: GameIr, art: LaneArt): string[] {
+  const lanes = game.scene.lanes;
+  if (!lanes) return [];
+  const rows = (name: string) => game.sprites.find((s) => s.name === name)?.height ?? 0;
+  return lanes.lanes.flatMap((lane) => {
+    const height = art.heights[lane.index] ?? 0;
+    const pointer = (label: string, sprite: string) =>
+      `${label.padEnd(16)}= LaneArt_${sprite} - ${laneBelow(height, rows(sprite))}`;
+    return [
+      pointer(crosserPointer(lane.index), lanes.crosser.sprite),
+      ...(lane.traffic ? [pointer(trafficPointer(lane.index), lane.traffic.sprite)] : []),
+    ];
+  });
+}
+
+/**
+ * What one lane-kernel row group draws, from the scene. The line counts come
+ * from the ledger through `EmitContext.lines`, never from here.
+ */
+export function laneContentFor(scene: SceneIr, group: RowGroup): LaneContent {
+  const lanes = scene.lanes;
+  if (!lanes) throw new Error(`a ${group.kind} row group in a scene with no lanes block`);
+  if (group.kind === 'lane-entry') {
+    return {
+      part: 'entry',
+      crosserColor: lanes.crosser.color,
+      crosserX: lanes.crosser.state.x,
+    };
+  }
+  const lane = lanes.lanes[group.lane ?? -1];
+  if (!lane) throw new Error(`a ${group.kind} row group names no lane`);
+  if (group.kind === 'lane-boundary') {
+    if (!lane.traffic) throw new Error(`lane ${lane.index} has a boundary and no traffic`);
+    return {
+      part: 'boundary',
+      trafficColor: lane.traffic.color,
+      nusiz: laneNusiz(lane.traffic.copies, lane.traffic.spacing),
+      trafficX: lane.traffic.variable,
+    };
+  }
+  return {
+    part: 'lane',
+    index: lane.index,
+    color: lane.color,
+    crosserLane: lanes.crosser.state.lane,
+    crosserArt: crosserPointer(lane.index),
+    trafficArt: lane.traffic ? trafficPointer(lane.index) : 'LaneBlank',
+    last: lane.index === lanes.lanes.length - 1,
+  };
+}
+
+/** One 6502 page. */
+const page = (address: number) => address >> 8;
+
+/**
+ * The placement the lane kernel's cycle counts rest on, read back from the
+ * assembled symbols, after `checkBallKernelPlacement`: the art page on one page
+ * (every `(ptr),y` read stays on it), LaneLines' loop on one page (a taken
+ * `bpl` pays by the address after it, `.done`), and both PosLaneX divide loops
+ * (`sbc #15 / bcs` is four bytes) on one page. A crossing anywhere moves a
+ * write by a cycle a line or a pass, with the ledger still balanced.
+ */
+export function lanePlacementProblems(symbols: ReadonlyMap<string, number>): string[] {
+  const at = (name: string) => {
+    const address = symbols.get(name);
+    if (address === undefined) throw new Error(`the assembled ROM has no label ${name}`);
+    return address;
+  };
+  const spans: readonly (readonly [string, number, number])[] = [
+    ['LaneArt', at('LaneArt'), at('LaneArtEnd') - 1],
+    ['LaneLines', at('LaneLines.line'), at('LaneLines.done')],
+    ['PosLaneX.divide', at('PosLaneX.divide'), at('PosLaneX.divide') + 4],
+    ['PosLaneX.farDivide', at('PosLaneX.farDivide'), at('PosLaneX.farDivide') + 4],
+  ];
+  return spans.flatMap(([name, start, end]) =>
+    page(start) === page(end)
+      ? []
+      : [`${name} runs from $${start.toString(16)} to $${end.toString(16)}, across a page`],
+  );
 }

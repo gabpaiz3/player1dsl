@@ -30,6 +30,9 @@ import {
   emitTransition,
   entryById,
   fragmentCosts,
+  laneArtPage,
+  laneCleanup,
+  laneLinesRoutine,
   type MovementBounds,
   movementBounds,
   NTSC_OVERSCAN_LINES,
@@ -42,6 +45,7 @@ import {
   paddedSpriteTable,
   positioningRoutine,
   positionLines,
+  posLaneRoutine,
   type RowGroupCode,
   type Store,
   stores,
@@ -58,8 +62,9 @@ import type {
   SceneIr,
   ScoreIr,
   SpriteIr,
+  Variable,
 } from './ir.ts';
-import { laneArt } from './lanes.ts';
+import { laneArt, laneContentFor, lanePlacementProblems, lanePointerEquates } from './lanes.ts';
 import { sharedLatches } from './latches.ts';
 import { type LayoutIr, laneSprites, layout, type RowGroup } from './layout.ts';
 import { buildLedger, type Ledger, type LedgerRow } from './ledger.ts';
@@ -426,8 +431,22 @@ const SCRATCH = 'lineTmp';
  * exists to prevent, arriving through the parameter list instead.
  */
 export function allocateGameRam(game: GameIr, objects: number, scores: number): RamMap {
-  return allocateRam([...game.variables, ...kernelScratch(objects, scores)]);
+  return allocateRam([
+    ...game.variables,
+    ...kernelScratch(objects, scores),
+    ...(game.scene.lanes ? LANE_POINTERS : []),
+  ]);
 }
+
+/**
+ * The lane kernel's two art pointers, `(lanePtr0),y` for the crosser and
+ * `(lanePtr1),y` for the traffic, each low byte then high byte ADJACENT, as
+ * the digit pointers are. The high bytes are `>LaneArt`, written once at reset.
+ */
+const LANE_POINTERS: readonly Variable[] = ['lanePtr0', 'lanePtr1'].flatMap((name) => [
+  { name, type: 'byte', initial: 0 },
+  { name: `${name}Hi`, type: 'byte', initial: 0 },
+]);
 
 /**
  * The widest band's object count: how many graphics bytes the kernel needs. A
@@ -697,6 +716,17 @@ function codeFor(
     );
   }
 
+  if (group.kind === 'lane-entry' || group.kind === 'lane-boundary' || group.kind === 'lane') {
+    return emitRowGroup(template, {
+      kind: group.kind,
+      lines: row.lines,
+      bindings,
+      content: { playfield: [0, 0, 0], objects: [], lane: laneContentFor(scene, group) },
+      label,
+      note: row.note,
+    });
+  }
+
   const scores = scene.scores.filter((s) => s.band === group.band);
   const actors = scene.actors.filter((a) => a.band === group.band);
 
@@ -948,18 +978,6 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
 
   checkLayout(game, ir, ledger);
 
-  // Lane crossing, phase C: laid out and checked, and not yet emitted.
-  if (game.scene.lanes) {
-    throw new P1Error([
-      {
-        code: 'E515',
-        message: `lanes block "${game.scene.lanes.name}": the lane kernel is not emitted yet`,
-        span: game.scene.lanes.span,
-        hint: "`p1 check` lays it out; lane crossing's phase C emits it",
-      },
-    ]);
-  }
-
   const objects = kernelObjects(ir, scene);
   const ram = allocateGameRam(game, objects, scene.scores.length);
 
@@ -1061,13 +1079,32 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // blocks, disagree, so the first block speaks for all of them.
   const block = scene.actors.find((a) => a.shape.kind === 'block');
   const ballWidth = block?.shape.kind === 'block' ? block.shape.width : null;
-  const init = emitInit(
-    scene,
-    playfield?.color ?? block?.color ?? 0,
-    (playfield ? CTRLPF_MODE[playfield.mode] : 0) |
-      (ballWidth === null ? 0 : ballSizeBits(ballWidth)),
-    initialState(game),
-  );
+  const init = [
+    ...emitInit(
+      scene,
+      playfield?.color ?? block?.color ?? 0,
+      (playfield ? CTRLPF_MODE[playfield.mode] : 0) |
+        (ballWidth === null ? 0 : ballSizeBits(ballWidth)),
+      initialState(game),
+    ),
+    // Every lane pointer is on the art page, so its high byte never changes.
+    ...(scene.lanes ? ['    lda #>LaneArt', '    sta lanePtr0Hi', '    sta lanePtr1Hi'] : []),
+  ];
+
+  // The lane kernel's routines and its art page, after the font: the page is
+  // aligned, and its pointers are equates on it.
+  const art = scene.lanes ? laneArt(game, ledger) : null;
+  const laneData = art
+    ? [
+        '',
+        ...laneLinesRoutine(),
+        '',
+        ...posLaneRoutine(),
+        '',
+        ...laneArtPage(art.tallest, art.regions),
+        ...lanePointerEquates(game, art),
+      ]
+    : [];
 
   const ballBands = new Set(
     ledger.rows.filter((r) => r.kind === 'loop' && r.template === BALL_FIELD).map((r) => r.band),
@@ -1098,6 +1135,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ...game.sprites
       .filter((sprite) => ballKernelSprites.has(sprite.name))
       .flatMap((sprite) => ['', ...paddedSpriteTable(paddedLabel(sprite.name), sprite.rows)]),
+    ...laneData,
   ];
 
   // Rule lines are MEASURED from the emitted text, not multiplied out from a
@@ -1109,22 +1147,28 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const blankRuleLines = ruleLines(rules.blank, ram, 'vertical-blank');
   const overscanRuleLines = ruleLines(rules.overscan, ram, 'overscan');
 
+  // A lanes block's leftovers are undone first, on vertical blank's first
+  // line, which the clean-up ends and is charged (decision 3).
+  const cleanup = scene.lanes ? laneCleanup(scene.background) : [];
+  const cleanupLines = cleanup.length > 0 ? 1 : 0;
+
   // A movement rule ends on a WSYNC, so with any of them the block starts on a
-  // fresh line; without them it shares the line the VSYNC write is on.
+  // fresh line; without them it shares the line the VSYNC write is on. So
+  // does the lanes' clean-up.
   const glyphs = lineGlyphPointers(
     pointerBlocks,
-    rules.blank.length > 0 ? [] : vblankFirstLine(),
+    rules.blank.length > 0 || cleanupLines > 0 ? [] : vblankFirstLine(),
     afterGlyphPointers(setup),
     new Set(ram.slots.keys()),
   );
-  const setupLines = positioning + blankRuleLines + glyphs.lines;
+  const setupLines = cleanupLines + positioning + blankRuleLines + glyphs.lines;
 
   // Overscan's rules are NOT in this sum. They spend overscan's lines, and
   // charging their cycles against vertical blank reported a region's pressure
   // using another region's code.
   const budget = checkBudget(
-    [...rules.blank, ...glyphs.code, ...lead],
-    positioning,
+    [...cleanup, ...rules.blank, ...glyphs.code, ...lead],
+    cleanupLines + positioning,
     ram,
     blankRuleLines,
     glyphs.lines,
@@ -1148,7 +1192,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const source = emitFrame({
     ram: ramEquates(ram),
     init,
-    setup: [...rules.blank, ...glyphs.code, ...setup],
+    setup: [...cleanup, ...rules.blank, ...glyphs.code, ...setup],
     setupLines,
     overscan: rules.overscan,
     overscanLines: overscanRuleLines,
@@ -1164,6 +1208,11 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     );
   }
   checkBallKernelPlacement(ir, symbols, [...ballKernelSprites].map(paddedLabel));
+  if (scene.lanes) {
+    const misplaced = lanePlacementProblems(symbols);
+    if (misplaced.length > 0)
+      throw new Error(`the lane kernel is misplaced: ${misplaced.join('; ')}`);
+  }
 
   return { rom, source: `${source}\n`, ledger, budget };
 }

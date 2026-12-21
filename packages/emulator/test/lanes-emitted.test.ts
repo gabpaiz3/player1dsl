@@ -194,8 +194,14 @@ describe('the compiled lane kernel against lanes.asm', () => {
 
   it('places the art page, LaneLines and PosLaneX loops each on one page', () => {
     expect(lanePlacementProblems(assemble(compiled.source).symbols)).toEqual([]);
-    // Known-positive: the page unaligned and pushed 200 bytes on.
-    const moved = patched(compiled.source, '    align 256\nLaneArt\n', '    ds 200\nLaneArt\n');
+    // Known-positive: the page pushed 230 bytes into an aligned page, so its
+    // 53 bytes cross the next. (The plan's "unaligned, 200 bytes on" lands
+    // wherever the code before it ends, and on this build did not cross.)
+    const moved = patched(
+      compiled.source,
+      '    align 256\nLaneArt\n',
+      '    align 256\n    ds 230\nLaneArt\n',
+    );
     const { symbols } = assembleSource(moved, 'moved.asm');
     const start = symbols.get('LaneArt') ?? 0;
     const end = (symbols.get('LaneArtEnd') ?? 0) - 1;
@@ -221,7 +227,7 @@ describe('the compiled lane kernel against lanes.asm', () => {
   });
 
   it("writes every lane's NUSIZ1 from the table, mode 3 included", () => {
-    expect(inEveryCase(compiled.source, LANE_CASES, nusizProblems)).toEqual([]);
+    expect(inEveryCase(compiled.source, LANE_CASES, (frames) => nusizProblems(frames))).toEqual([]);
     // Three close copies, through a one-line edit of the .p1.
     const three = buildStatic(
       check(
@@ -240,7 +246,7 @@ describe('the compiled lane kernel against lanes.asm', () => {
     ).toEqual([]);
     // Known-positive: lane 2's load changed from 1 to 2.
     const wrong = patched(compiled.source, '    ldy #$01\n', '    ldy #$02\n');
-    const found = inEveryCase(wrong, SOME, nusizProblems);
+    const found = inEveryCase(wrong, SOME, (frames) => nusizProblems(frames));
     expect(found.length).toBe(SOME.length * 2);
     expect(found.every((p) => p.includes('lane 2 NUSIZ1 $2'))).toBe(true);
   });
