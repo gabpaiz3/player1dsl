@@ -8,8 +8,6 @@
 file: assertions, expected values, scenes, timeouts and helpers. Or "none".
 A non-empty list gets an independent test audit (docs/testing.md, discipline 8). -->
 
-none
-
 ## Predictions and results
 
 <!-- What you expected each check or measurement to show before running it, and what
