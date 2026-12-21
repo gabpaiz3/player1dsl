@@ -33,7 +33,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { argValue, names, unknownArg } from './args.ts';
+import { argValue, names, repeatedFlag, unknownArg } from './args.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const TSX = join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
@@ -177,6 +177,11 @@ export async function runRomManifest(options: RomManifestOptions): Promise<numbe
   const unknown = unknownArg(argv, ['--write'], ['--manifest']);
   if (unknown !== null) {
     log(`unknown argument ${unknown}: expected --write and --manifest <path>`);
+    return 2;
+  }
+  const twice = repeatedFlag(argv, ['--write'], ['--manifest']);
+  if (twice !== null) {
+    log(`${twice} is given twice`);
     return 2;
   }
   const write = argv.includes('--write');

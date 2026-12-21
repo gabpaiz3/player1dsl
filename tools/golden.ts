@@ -30,7 +30,7 @@ import {
   rallyScript,
   rallyTraceText,
 } from '../packages/emulator/test/support/rally-golden.ts';
-import { argValue, names, unknownArg } from './args.ts';
+import { argValue, names, repeatedFlag, unknownArg } from './args.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const TANK_SOURCE = 'examples/tank-arena/reference/tank-arena.asm';
@@ -207,8 +207,20 @@ export function runGolden(options: GoldenOptions): number {
     );
     return 1;
   }
+  const twice = repeatedFlag(argv, ['--record-rally'], ['--golden-dir', '--stella-review']);
+  if (twice !== null) {
+    error(`REFUSED: ${twice} is given twice.`);
+    return 1;
+  }
   if (dirArg !== undefined && !names(dirArg)) {
     error('REFUSED: --golden-dir needs a directory after it.');
+    return 1;
+  }
+  // Unchecked, `--stella-review --record-rally` took the flag as the review, and
+  // `--stella-review=` an empty one: tank-arena's trace was written, then the
+  // run crashed.
+  if (review !== undefined && !names(review)) {
+    error('REFUSED: --stella-review needs the review after it: "who, when, what".');
     return 1;
   }
   if (review !== undefined && !record) {

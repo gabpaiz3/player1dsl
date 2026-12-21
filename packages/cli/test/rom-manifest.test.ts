@@ -183,6 +183,28 @@ describe('npm run rom-manifest', () => {
     expect(said.join('\n')).toContain(why);
   });
 
+  // Read once each, `--manifest d1 --manifest=d2` wrote d1, and
+  // `--manifest=e1 --manifest e2` wrote e2. D1 and D2 stand for two paths.
+  it.each([
+    [['--write', '--manifest', 'D1', '--manifest=D2'], '--manifest'],
+    [['--write', '--manifest=D1', '--manifest', 'D2'], '--manifest'],
+    [['--write', '--manifest', 'D1', '--write'], '--write'],
+  ])(
+    'refuses %j, a flag given twice, and writes nothing',
+    async (given, flag) => {
+      const committed = readFileSync(MANIFEST);
+      const [d1, d2] = [join(dir, 'd1.sha256'), join(dir, 'd2.sha256')];
+      const argv = given.map((arg) => arg.replace('D1', d1).replace('D2', d2));
+      const cli = fakeCli('1, 2, 3', "'the same report'");
+      const code = await runRomManifest({ argv, cli, cases: ONE, log });
+      expect([existsSync(d1), existsSync(d2)]).toEqual([false, false]);
+      expect(readFileSync(MANIFEST).equals(committed)).toBe(true);
+      expect(code).toBe(2);
+      expect(said.join('\n')).toContain(`${flag} is given twice`);
+    },
+    60_000,
+  );
+
   it('rejects a report that differs between two builds of the same bytes', async () => {
     const cli = fakeCli('1, 2, 3', 'Math.random()');
     // --manifest even here: were the gate to pass, --write would replace the committed one.

@@ -56,6 +56,17 @@ function resolveSource(path: string): string {
   throw new Error(`E401: ${candidates.length} .p1 files in ${path}; name the one to use`);
 }
 
+/**
+ * The flags each command takes. Another command's flag is refused, not ignored:
+ * `check ... -o x` exited 0 having written nothing, and `build --check` built.
+ */
+const TAKES: Readonly<Record<'check' | 'fmt' | 'build', readonly string[]>> = {
+  check: [],
+  fmt: ['--check'],
+  build: ['--static', '-o', '--output'],
+};
+const FLAGS: readonly string[] = ['--check', '--static', '-o', '--output'];
+
 export async function run(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
   if (command !== 'check' && command !== 'fmt' && command !== 'build') {
@@ -72,6 +83,12 @@ export async function run(argv: readonly string[]): Promise<number> {
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i] ?? '';
     const joined = /^(-o|--output)=(.*)$/.exec(arg);
+    const flag = joined?.[1] ?? arg;
+    if (FLAGS.includes(flag) && !TAKES[command].includes(flag)) {
+      console.error(`p1 ${command} does not take ${flag}`);
+      console.error(USAGE);
+      return 2;
+    }
     if (arg === '--check') checkOnly = true;
     else if (arg === '--static') staticOnly = true;
     else if (arg === '-o' || arg === '--output' || joined) {
