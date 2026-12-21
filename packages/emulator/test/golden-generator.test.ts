@@ -125,13 +125,16 @@ describe('npm run golden', { timeout: 30_000 }, () => {
       const empty = mkdtempSync(join(tmpdir(), 'p1-golden-cwd-'));
       process.chdir(empty);
       let code: number;
+      let left: string[];
+      // The removal sits in the `finally`: after it, a throw from runGolden left
+      // the directory behind in the system's temp folder.
       try {
         code = runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) });
       } finally {
         process.chdir(home);
+        left = readdirSync(empty);
+        rmSync(empty, { recursive: true, force: true });
       }
-      const left = readdirSync(empty);
-      rmSync(empty, { recursive: true, force: true });
       expect(left).toEqual([]);
       expect(code).toBe(1);
       expect(said.join('\n')).toContain('--golden-dir needs a directory');
