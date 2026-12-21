@@ -43,3 +43,30 @@ export function unknownArg(
   }
   return null;
 }
+
+/**
+ * The first of `switches` or `valued` given more than once, in either form: null
+ * when none is. Read once each, `--manifest d1 --manifest=d2` wrote d1 and
+ * `--manifest=e1 --manifest e2` wrote e2; which one wins is not for a reader of
+ * the command to work out.
+ */
+export function repeatedFlag(
+  argv: readonly string[],
+  switches: readonly string[],
+  valued: readonly string[],
+): string | null {
+  const seen = new Set<string>();
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? '';
+    let flag: string | undefined;
+    if (switches.includes(arg)) flag = arg;
+    else if (valued.includes(arg)) {
+      flag = arg;
+      i += 1;
+    } else flag = valued.find((name) => arg.startsWith(`${name}=`));
+    if (flag === undefined) continue;
+    if (seen.has(flag)) return flag;
+    seen.add(flag);
+  }
+  return null;
+}

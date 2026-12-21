@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -159,6 +160,28 @@ describe('npm run golden', { timeout: 30_000 }, () => {
       expect(said.join('\n')).toContain(`unknown argument ${argv[0]}`);
     },
   );
+
+  // Read once each, `--golden-dir d1 --golden-dir=d2` used d1 and the other
+  // order used the second. D1 and D2 stand for two empty directories.
+  it.each([
+    [['--golden-dir', 'D1', '--golden-dir=D2'], '--golden-dir'],
+    [['--golden-dir=D1', '--golden-dir', 'D2'], '--golden-dir'],
+    [['--golden-dir', 'D1', '--record-rally', '--record-rally'], '--record-rally'],
+    [
+      ['--golden-dir', 'D1', '--record-rally', '--stella-review', 'a', '--stella-review=b'],
+      '--stella-review',
+    ],
+  ])('refuses %j, a flag given twice, and writes to neither directory', (given, flag) => {
+    const [d1, d2] = [join(dir, 'd1'), join(dir, 'd2')];
+    mkdirSync(d1);
+    mkdirSync(d2);
+    const argv = given.map((arg) => arg.replace('D1', d1).replace('D2', d2));
+    const log = (l: string) => said.push(l);
+    const code = runGolden({ argv, rallyFrames: frames, log, error: log });
+    expect([readdirSync(d1), readdirSync(d2)]).toEqual([[], []]);
+    expect(code).toBe(1);
+    expect(said.join('\n')).toContain(`${flag} is given twice`);
+  });
 
   it('reads --stella-review=<text> as --stella-review <text>', () => {
     expect(run(['--stella-review=six captures'])).toBe(1);
