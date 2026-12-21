@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -132,6 +133,17 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     expect(said.join('\n')).toContain(`wrote ${join(dir, 'tank-arena.trace')}`);
     expect(said.join('\n')).toContain(`${join(dir, 'rally.trace')}: unchanged`);
   });
+
+  // Ignored, `--record-rally=yes` checked and did not record, saying nothing.
+  it.each([[['--record-rally=yes']], [['--golden-dirr', 'x']], [['--record']]])(
+    'refuses %j, an argument it does not know, before any work',
+    (argv) => {
+      unlinkSync(join(dir, 'tank-arena.trace'));
+      expect(run(argv)).toBe(1);
+      expect(existsSync(join(dir, 'tank-arena.trace'))).toBe(false);
+      expect(said.join('\n')).toContain(`unknown argument ${argv[0]}`);
+    },
+  );
 
   it('reads --stella-review=<text> as --stella-review <text>', () => {
     expect(run(['--stella-review=six captures'])).toBe(1);
