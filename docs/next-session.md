@@ -43,6 +43,18 @@ wants more detail than the prompt carries.
 > see. **Some kinds of game still build silently wrong: the five-genres design has the table.
 > The two about `hits` rules and several bands would break a lane-crossing game directly.**
 >
+> **Lane crossing** (`docs/superpowers/specs/2026-12-19-lane-crossing-design.md`, phases A to G):
+> A, the language surface, is merged (#37), and every lanes form is refused until its phase
+> (`E515`, `E708`). B, the hand-written lane kernel `examples/frog-crossing/reference/lanes.asm`
+> measured in 44 cases, is merged (#38). C, the compiler's layout, ledger, refusals and lane kernel
+> held to that reference, is planned (`docs/superpowers/plans/2026-12-20-lane-crossing-phase-c.md`)
+> and was opened as #53 at the end of 2026-12-20, for review and a Stella check. C2 (no HUD) is
+> planned and must land before G. D (movement and hops), E, F (the playtester for lanes) and G
+> (SPEC) follow. `docs/session-logs/2026-12-20.md` has phase A's shared-state names.
+>
+> **Open with the user:** whether to turn on branch protection for `main` (require the CI checks
+> and a pull request) and CodeQL. Ask; do not change repository settings without a yes.
+>
 > Read these first, in order:
 > - `docs/roadmap.md` — the three foundation steps and what closed each
 > - `docs/SPEC.md` §12 — the delivery phases; phase 2 is "productive games"
@@ -189,7 +201,8 @@ wants more detail than the prompt carries.
 > 133) are placed for the court rather than the screen, which leaves 11 columns behind each
 > paddle in play. `rally-behaviour.test.ts` measures that from the trace.
 >
-> **The serve is "c7b", by the user's decision on 2026-12-20.** The old one, from x 75, could not
+> **The serve is "c7b"**, the coordinator's recommendation, adopted under the user's 2026-12-20
+> instruction to go with its recommendations. The old one, from x 75, could not
 > be returned on the first point, so the left took the first point of every game. Now the puck
 > starts at (14, 45) heading right and down, and after a miss it is served from in front of the
 > scorer's paddle (x 134 or x 14), at y 45 heading down, towards whoever missed. Every serve can
@@ -386,7 +399,8 @@ debt — SPEC §13 defines `E0xx` through `E7xx`.
 Installed outside the repo, all dev-only: DASM v2.20.17 at
 `C:\Users\gabpa\tools\dasm\dasm.exe` and Stella 7.0c at
 `C:\Users\gabpa\tools\stella\Stella-7.0c\Stella.exe`, plus jq and the GitHub CLI. Node 22.12+
-with npm. Neither DASM nor Stella is on `PATH`; the scripts default to those paths and honour
+with npm (`engines`: `^22.12 || ^24 || >=26`; CI runs Node 24, TypeScript 7, vitest 5 and Biome 2.6,
+with a 30-minute limit on each job). Neither DASM nor Stella is on `PATH`; the scripts default to those paths and honour
 `DASM` and `P1_EMULATOR` overrides.
 
 - `sh scripts/stella.sh` — build `examples/tank-arena` from its `.p1` and open the result
