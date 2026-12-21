@@ -155,7 +155,7 @@ The conventional contract is to read latches after the visible region and clear 
 
 A scene is a complete rendering/update policy. A scene contains one or more vertical `band`s. Bands express areas whose display behavior is stable, such as a score row, play area, river, or ground.
 
-*A sketch of where the language is going, not what `p1 check` reads today: `style bcd`, `from 12 to 180`, `resolution`, `swarm` and `lives` are not built. Every actor and score still carries its `color`, which the parser requires (`E116`).*
+*A sketch of where the language is going, not what `p1 check` reads today: `style bcd`, `from 12 to 180`, `resolution`, `swarm` and `lives` are not built, and the nameless `score at (124, 2)` is refused (`E108`): a score needs a NAME, `score NAME at (X, Y) … color C`. Every actor and score still carries its `color`, which the parser requires (`E116`).*
 
 ```p1
 scene play:
