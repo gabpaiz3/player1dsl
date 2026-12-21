@@ -385,7 +385,7 @@ debt — SPEC §13 defines `E0xx` through `E7xx`.
 
 Installed outside the repo, all dev-only: DASM v2.20.17 at
 `C:\Users\gabpa\tools\dasm\dasm.exe` and Stella 7.0c at
-`C:\Users\gabpa\tools\stella\Stella-7.0c\Stella.exe`, plus jq and the GitHub CLI. Node 20+
+`C:\Users\gabpa\tools\stella\Stella-7.0c\Stella.exe`, plus jq and the GitHub CLI. Node 22.12+
 with npm. Neither DASM nor Stella is on `PATH`; the scripts default to those paths and honour
 `DASM` and `P1_EMULATOR` overrides.
 
