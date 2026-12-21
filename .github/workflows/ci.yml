@@ -8,13 +8,22 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Read-only by default. Nothing here writes to the repository: the npm cache and
+# vitest's ::error annotations need no token scope. Widen per job, with a reason,
+# if a job ever needs more.
+permissions:
+  contents: read
+
+# Third-party actions are pinned to a full commit SHA, with the release in a
+# trailing comment for Dependabot (.github/dependabot.yml) to update. A tag can be
+# moved to other code; a SHA cannot.
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 20
           cache: npm
@@ -33,6 +42,27 @@ jobs:
       # See docs/testing.md.
       - run: npm test -- --reporter=default --reporter=github-actions
 
+  # Determinism and byte identity: tank-arena and rally, full and --static, each
+  # built twice in separate processes. The two ROMs and the two reports (what
+  # `p1 build` and `p1 check` print) must be identical, and the ROMs must match
+  # tests/goldens/roms.sha256. A job of its own, so a red test suite does not hide
+  # it or the other way round. A meant change regenerates the manifest with
+  # `npm run rom-manifest -- --write`; see docs/testing.md, "Goldens".
+  rom-fingerprints:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build every example twice and check the fingerprints
+        run: npm run rom-manifest
+
   # DASM is a dev-only cross-check, never a runtime dependency, so the parity
   # test skips without it. This job supplies it so the check is not lost: it
   # assembles every ROM with DASM, then reruns the suite with the reference
@@ -40,19 +70,27 @@ jobs:
   dasm-parity:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 20
           cache: npm
 
       - run: npm ci
 
+      # The archive is checked against a pinned SHA-256 before anything in it runs.
+      # The hash is the one GitHub publishes for the asset, `digest` in
+      # `gh api repos/dasm-assembler/dasm/releases/tags/v2.20.17`, and was
+      # confirmed by downloading this URL and running sha256sum on 2026-12-20.
+      # Moving to another DASM release means replacing both the URL and the hash.
       - name: Install DASM
+        env:
+          DASM_SHA256: 0f72ea04c21d4e3c15de8c9cb8fb05bd6e130bbfa2a933045f367b716a367ea9
         run: |
-          curl -sSL -o dasm.tar.gz \
+          curl -fsSL -o dasm.tar.gz \
             https://github.com/dasm-assembler/dasm/releases/download/v2.20.17/dasm-v2.20.17-linux.zip
+          echo "$DASM_SHA256  dasm.tar.gz" | sha256sum -c -
           mkdir -p "$HOME/dasm"
           unzip -o -q dasm.tar.gz -d "$HOME/dasm" || tar -xzf dasm.tar.gz -C "$HOME/dasm"
           chmod +x "$HOME/dasm/dasm"

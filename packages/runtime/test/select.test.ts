@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { BandRequirement } from '../src/index.ts';
 import { ENTRIES, selectTemplate } from '../src/index.ts';
 
-const SPAN: Span = { file: 'select.test.ts', line: 7, column: 3 };
+// A cast: selectTemplate only hands the span back in its diagnostic, which is
+// compared whole, and nothing reads offset or length.
+const SPAN = { file: 'select.test.ts', line: 7, column: 3 } as Span;
 
 function request(overrides: Partial<BandRequirement> = {}): BandRequirement {
   return {
