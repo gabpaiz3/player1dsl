@@ -224,6 +224,23 @@ describe("the gate's verdict", { timeout: 60_000 }, () => {
     expect(gateVerdict(report, [file])).toMatch(/not everything ran and passed[\s\S]*skipped/);
   });
 
+  // The shape of the real incident: some tests ran and passed, some were
+  // filtered out, and vitest called "1 passed | 1 skipped" a success and exited
+  // 0. The run above filters out everything, which is not that shape.
+  it('refuses a run that passed one test and filtered out the other', () => {
+    failing('two', () => {
+      const report = runVitest([file], { extra: ['-t', 'runs too'], quiet: true });
+      expect(report.exitStatus).toBe(0);
+      expect(report.success).toBe(true);
+      expect(report.numTotalTests).toBe(2);
+      expect(report.numPassedTests).toBe(1);
+      const verdict = gateVerdict(report, [file]) ?? '';
+      expect(verdict).toContain('not everything ran and passed');
+      expect(verdict).toMatch(/skipped: runs$/m);
+      expect(verdict).toContain('1 of 2 tests passed');
+    });
+  });
+
   // `throw` is run below, through a real recording.
   it.each([
     ['afterAll', `${file} failed`, 'after its tests'],
