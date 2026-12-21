@@ -236,11 +236,11 @@ describe('p1 check and p1 build refuse the same games', () => {
 
 /**
  * Lane crossing: the design's example parses and checks. Phase A refused it at
- * the layout with E515 in all three commands; phase C's layout and ledger
- * accept it in `p1 check`, and both builds still refuse it with E515 until the
- * lane kernel is emitted (phase C, Task 4).
+ * the layout with E515 in all three commands. Phase C lays it out and emits the
+ * lane kernel, so `p1 check` and `p1 build --static` accept it; a full build
+ * refuses its rules with E708 until phase D lowers them.
  */
-describe('p1 check accepts a lanes block, and p1 build refuses it until the kernel is emitted', () => {
+describe('p1 check and p1 build --static accept a lanes block, and p1 build refuses its rules', () => {
   const FROG = 'tests/fixtures/p1/frog-crossing-surface.p1';
 
   it("p1 check accepts the design's example and prints every lane's height", async () => {
@@ -293,20 +293,28 @@ describe('p1 check accepts a lanes block, and p1 build refuses it until the kern
     expect(errors).toContain('1 error');
   });
 
-  it.each([
-    ['build --static', ['build', '--static']],
-    ['build', ['build']],
-  ])('p1 %s refuses the fixture with E515, and exits 1', async (_, command) => {
-    expect(readFileSync(FROG, 'utf8')).toContain('lanes road:');
-    const folder = mkdtempSync(join(tmpdir(), 'p1-'));
+  it("p1 build --static writes a 4096-byte ROM for the design's example", async () => {
+    const out = join(mkdtempSync(join(tmpdir(), 'p1-')), 'frog.bin');
     const io = capture();
-    const extra = command[0] === 'build' ? ['-o', join(folder, 'out.bin')] : [];
-    const exit = await run([command[0] ?? '', FROG, ...command.slice(1), ...extra]);
+    const exit = await run(['build', FROG, '--static', '-o', out]);
+    const errors = io.errors();
+    io.restore();
+    expect(errors).toBe('');
+    expect(exit).toBe(0);
+    expect(readFileSync(out).byteLength).toBe(4096);
+  });
+
+  // lowerRules refuses reaches rules before any action is lowered, so the
+  // message names "when frog reaches", not the hop.
+  it('p1 build refuses it with E708, naming the reaches rule', async () => {
+    const out = join(mkdtempSync(join(tmpdir(), 'p1-')), 'frog.bin');
+    const io = capture();
+    const exit = await run(['build', FROG, '-o', out]);
     const errors = io.errors();
     io.restore();
     expect(exit).toBe(1);
-    expect(errors).toContain('E515');
-    expect(errors).toContain('lanes block "road"');
+    expect(errors).toContain('E708');
+    expect(errors).toContain('when frog reaches');
     expect(errors).toContain('1 error');
   });
 });
