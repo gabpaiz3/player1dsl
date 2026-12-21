@@ -113,7 +113,7 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     expect(said.join('\n')).toContain('needs --record-rally');
   });
 
-  it.each([[['--golden-dir']], [['--golden-dir', '--record-rally']]])(
+  it.each([[['--golden-dir']], [['--golden-dir', '--record-rally']], [['--golden-dir=']]])(
     'refuses %j, which names no directory',
     (argv) => {
       expect(runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) })).toBe(1);
@@ -122,6 +122,21 @@ describe('npm run golden', { timeout: 30_000 }, () => {
       expect(said.join('\n')).not.toMatch(/wrote .*tank-arena\.trace/);
     },
   );
+
+  // `--golden-dir=x` was not read at all, and the run fell back to tests/goldens.
+  it('reads --golden-dir=<dir> as --golden-dir <dir>', () => {
+    const log = (l: string) => said.push(l);
+    expect(runGolden({ argv: [`--golden-dir=${dir}`], rallyFrames: frames, log, error: log })).toBe(
+      0,
+    );
+    expect(said.join('\n')).toContain(`wrote ${join(dir, 'tank-arena.trace')}`);
+    expect(said.join('\n')).toContain(`${join(dir, 'rally.trace')}: unchanged`);
+  });
+
+  it('reads --stella-review=<text> as --stella-review <text>', () => {
+    expect(run(['--stella-review=six captures'])).toBe(1);
+    expect(said.join('\n')).toContain('needs --record-rally');
+  });
 
   it('refuses to record past a gating test that is gone, without running the rest', () => {
     const gate = [...RALLY_RESTS_ON, 'packages/emulator/test/rally-rules-renamed.test.ts'];
