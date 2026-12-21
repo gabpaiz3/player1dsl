@@ -18,7 +18,7 @@ Some layouts the examples do not use built with no diagnostic and came out wrong
 
 ## Build a game
 
-Needs Node.js 20 or later.
+Needs Node.js 22.12 or later.
 
 ```bash
 npm install

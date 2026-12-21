@@ -517,7 +517,7 @@ player1dsl/
 ├── README.md                     # (exists) quick start, install, one-minute example
 ├── AGENTS.md                     # (exists) contributor guidance and conventions
 ├── LICENSE                       # selection still pending
-├── package.json                  # (exists) npm workspaces; Node 20+
+├── package.json                  # (exists) npm workspaces; Node 22.12+
 ├── tsconfig.base.json            # (exists)
 ├── biome.json                    # (exists) lint and format
 ├── .gitattributes                # (exists) LF normalisation; binary goldens
