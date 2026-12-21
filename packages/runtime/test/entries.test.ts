@@ -1,9 +1,12 @@
 import { TIA_WRITE_NAMES } from '@player1dsl/emulator';
+import type { Span } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
 import { ENTRIES, entryById, validateCatalog } from '../src/index.ts';
 
 const KNOWN_REGISTERS = new Set(Object.keys(TIA_WRITE_NAMES).map(Number));
-const SPAN = { file: 'entries.test.ts', line: 1, column: 1 };
+// A cast: validateCatalog only carries the span into its diagnostics, and
+// none of these checks reads offset or length.
+const SPAN = { file: 'entries.test.ts', line: 1, column: 1 } as Span;
 
 /** Register numbers as names, so a failure says GRP0 rather than 27. */
 function writeNames(id: string): string[] {

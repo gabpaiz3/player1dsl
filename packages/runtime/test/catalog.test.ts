@@ -1,4 +1,5 @@
 import { TIA_WRITE_NAMES } from '@player1dsl/emulator';
+import type { Span } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
 import { ENTRIES } from '../src/entries.ts';
 import { type TemplateEntry, validateCatalog } from '../src/index.ts';
@@ -16,7 +17,9 @@ import { type TemplateEntry, validateCatalog } from '../src/index.ts';
  */
 const KNOWN_REGISTERS = new Set(Object.keys(TIA_WRITE_NAMES).map(Number));
 
-const SPAN = { file: 'catalog.test.ts', line: 1, column: 1 };
+// A cast: validateCatalog only carries the span into its diagnostics, and
+// none of these checks reads offset or length.
+const SPAN = { file: 'catalog.test.ts', line: 1, column: 1 } as Span;
 
 /** A well-formed entry, to mutate one field at a time. */
 function wellFormed(overrides: Partial<TemplateEntry> = {}): TemplateEntry {
