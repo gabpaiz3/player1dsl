@@ -35,8 +35,9 @@ from `tank-arena.p1` gave a balanced ledger, a passing budget, a 262-line frame 
 picture, with no diagnostic. (All four are since dealt with: three render correctly and one is
 refused.) Progress is the number of genres passing all five checks, not the number of features
 merged. **By that measure no genre has passed yet.** `tank-arena` and
-`rally` pass check 3 in seeded soaks. `rally` fails check 5 today: skill decides it, but its first
-serve cannot be returned, so the left starts every game a point ahead. Check 4 needs variants, from the generator or from
+`rally` pass check 3 in seeded soaks. `rally` passes check 5 since 2026-12-20: equal players get an even
+game at both skill levels and skill decides it, on the ROM. Before that day's change of serve it
+failed, because nobody could return its first serve and the left started every game a point ahead. Check 4 needs variants, from the generator or from
 someone other than the genre's builder.
 
 ## The playtester

@@ -117,17 +117,15 @@ every frame:
 }
 
 /*
- * Games for the simulated players to judge. Not rally itself: nobody can return its
- * first serve, so the left takes the first point of every game, and a few points of
- * it look lopsided whatever else is done to it. This one's puck starts lower, and can
- * be met. Nothing else differs.
+ * Games for the simulated players to judge: rally, with the edits given. Until
+ * 2026-12-20 this moved the puck's start, because nobody could return rally's first
+ * serve and a few points of it looked lopsided whatever else was done to it. The
+ * serve chosen that day ("c7b") can be returned from anywhere, so rally is judged
+ * as it is.
  */
 export function rallyToJudge(...edits: readonly (readonly [string, string])[]): string {
-  const text = edited(
-    readFileSync(RALLY, 'utf8'),
-    'block 2x4 at (75, 96)',
-    'block 2x4 at (75, 60)',
-  );
+  const text = readFileSync(RALLY, 'utf8');
+  expect(text).toContain('block 2x4 at (14, 45) color white velocity (1, -1)');
   return edits.reduce((so, [from, to]) => edited(so, from, to), text);
 }
 
