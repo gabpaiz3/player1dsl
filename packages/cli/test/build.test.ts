@@ -1,6 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { run } from '../src/index.ts';
 
@@ -62,13 +69,25 @@ describe('p1 build --static', () => {
   ])('refuses %j, and writes no ROM', async (flags, why) => {
     const dir = scratch();
     const out = join(dir, 'rom.bin');
-    const io = capture();
     // `-o out` last, so a flag that eats its argument or is ignored leaves a
-    // ROM at `out` to be seen.
+    // ROM at `out` to be seen. The rows that start with `-o` name no `out`, so
+    // all of them run in an empty working directory, where a default
+    // build/<name>.bin, or a file named after the flag `-o` took, would land.
     const argv = flags[0] === '-o' ? [...flags] : [...flags, '-o', out];
-    const code = await run(['build', example, ...argv]);
-    const errors = io.errors();
-    io.restore();
+    const home = process.cwd();
+    const empty = scratch();
+    const io = capture();
+    let code: number;
+    let errors = '';
+    try {
+      process.chdir(empty);
+      code = await run(['build', resolve(home, example), ...argv]);
+    } finally {
+      process.chdir(home);
+      errors = io.errors();
+      io.restore();
+    }
+    expect(readdirSync(empty)).toEqual([]);
     expect(existsSync(out)).toBe(false);
     expect(code).toBe(2);
     expect(errors).toContain(why);

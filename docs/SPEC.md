@@ -155,7 +155,7 @@ The conventional contract is to read latches after the visible region and clear 
 
 A scene is a complete rendering/update policy. A scene contains one or more vertical `band`s. Bands express areas whose display behavior is stable, such as a score row, play area, river, or ground.
 
-*A sketch of where the language is going, not what `p1 check` reads today: `style bcd`, `from 12 to 180`, `resolution`, `swarm` and `lives` are not built. Every actor and score still carries its `color`, which the parser requires (`E116`).*
+*A sketch of where the language is going, not what `p1 check` reads today: `style bcd`, `from 12 to 180`, `resolution`, `swarm` and `lives` are not built, and the nameless `score at (124, 2)` is refused (`E108`): a score needs a NAME, `score NAME at (X, Y) … color C`. Every actor and score still carries its `color`, which the parser requires (`E116`).*
 
 ```p1
 scene play:
@@ -437,6 +437,11 @@ that defaults to the only mode implemented silently becomes the default forever.
 reachable by name: `static-build.test.ts` holds it to golden frame 0. Either way the command
 prints the line ledger and the vertical-blank budget alongside the byte count — a build that
 emits a ROM without saying how it spent 192 scanlines gives nobody anything to check it against.
+
+Each command takes only its own flags (`fmt --check`; `build --static`, `-o`, `--output`) and
+refuses another's with exit 2 rather than ignoring it: `check <path> -o x` used to exit 0
+having written nothing, and `build --check` built. A bare `--` is refused too, as an unknown
+option: no path a project uses starts with `-`, so there is nothing for it to protect.
 
 `scripts/stella.sh` builds and opens the result, honouring `P1_EMULATOR`.
 
