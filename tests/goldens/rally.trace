@@ -7,7 +7,7 @@
 # NOT INDEPENDENT EVIDENCE. This is the compiler's own output, so matching it
 # means only that the compiler still does what it did. It was recorded after the
 # field band matched the hand-written examples/rally/reference/field.asm, the
-# behaviour tests passed, but the picture is NOT YET REVIEWED in Stella.
+# behaviour tests passed, and the picture was reviewed in Stella: Claude (coordinator agent), 2026-12-20: Stella 7.0 on the rally ROM sha256 cbd41da4; 262 lines in two captures; court, both paddles, both score digits and the puck drawn correctly; the puck low in the court heading down after the c7b serve. The 521 scripted frames were not stepped one by one in Stella.
 # tank-arena.trace is different: that one records a hand-written ROM.
 #
 # Compared, in order: each write's register; its value, unless the hardware ignores
