@@ -51,7 +51,7 @@ The reference is `examples/frog-crossing/reference/lanes.asm`. Every mention of 
   - Phase F owns the interpreter's lookup of `rule.a` and `rule.b`.
 - **Predictions first.** Every task commits its test, with its expected values written in, before the code that makes it pass. The commit order is the record.
 - **Never skip, focus or delete a test.** Do not hand-edit the count line in `docs/testing.md` ("1155 tests across 71 files" on `3108603`).
-- New diagnostic codes: `E516` (reserved by phase A), `E517` and `E518`. `E517` and `E518` were confirmed free on every remote branch on 2026-12-20.
+- New diagnostic codes: `E516` (reserved by phase A), `E517` and `E518`. `E517` and `E518` were confirmed free on every pushed branch on 2026-12-20, `ci-hardening` included. `followups-2026-12-20` was not yet pushed: check it before Task 3.
 - **Run `npm install` in a fresh worktree before anything else.** Without its own `node_modules`, `@player1dsl/*` resolves to the main checkout's packages, whatever branch that is on. On 2026-12-20 this made `p1 check` refuse every `lanes` block with `E106`, as if phase A had never merged.
 
 ## Review Focus
@@ -94,7 +94,8 @@ The reference is `examples/frog-crossing/reference/lanes.asm`. Every mention of 
   - A `WSYNC` is still compared by line and by count. Every write after it is compared at its exact clock.
   - Task 2 shows both sides: a `nop` before a lane's `COLUBK` is caught, and a `nop` before a `WSYNC` is not, by design.
 - **No HUD: refused in phase C (`E518`), and drawn in phase C2.** Decided by the coordinator on 2026-12-20 under the user's delegation.
-  - `E518`: "lanes block "road" needs a band of scores above it". Its hint says a lanes scene without a HUD is drawn from phase C2, and asks for a `band ... height N` of scores above the lanes until then.
+  - `E518` fires when **no score band stands directly above the lanes block**. That is the only shape the reference measured: `LANES_AFTER_HUD_LINES` and the vertical-blank clean-up both follow a score HUD.
+  - Its message: "lanes block "road" needs a band of scores directly above it". Its hint says phase C2 draws lanes without one, and until then asks for a `band` of scores with a `height`, directly above the lanes.
   - C2 must land before phase G, because phases F and G need the "no counters" variant.
   - C2's proposal and frame table are in "Phase C2" at the end of this plan.
 
@@ -133,7 +134,7 @@ The reference is `examples/frog-crossing/reference/lanes.asm`. Every mention of 
 
 | File | Responsibility |
 |---|---|
-| `ci-hardening`'s ROM manifest | Task 1 consumes it; Tasks 4 and 5 add the lanes ROMs to it |
+| `ci-hardening`'s `tests/goldens/roms.sha256` and `tools/rom-manifest.ts` | Task 1 consumes them; Tasks 4 and 5 add the lanes ROMs to `CASES` |
 | `tools/compiled-asm.ts`, `packages/assembler/test/dasm-parity.test.ts`, `.github/workflows/ci.yml` | Task 1: DASM parity for compiled ROMs |
 | `tests/fixtures/p1/frog-crossing-reference.p1` | the `.p1` from `lanes.asm`'s header, in canonical form |
 | `packages/emulator/test/support/lane-cases.ts` | phase B's 44 cases, copied rather than moved (moving them would change `lanes-reference.test.ts`) |
@@ -154,12 +155,13 @@ The reference is `examples/frog-crossing/reference/lanes.asm`. Every mention of 
 4. **The ROM manifest belongs to `ci-hardening`.** Phase C consumes it and adds the lanes ROMs.
 5. **Phase A's `fmt` and `in color` findings** are being fixed on `followups-2026-12-20`.
 6. **Decision 3's wording follows the reference.** Vertical blank undoes `GRP0`, `GRP1`, `NUSIZ1` and `COLUBK`, and `COLUP1` is set in the HUD's line-0 setup.
+7. **The reference is `examples/frog-crossing/reference/lanes.asm`** everywhere, and a fresh worktree runs `npm install` before anything else.
 
 ---
 
 ### Task 1: Byte identity and DASM parity for compiled ROMs, before any lane work
 
-**Byte identity comes from `ci-hardening`.** That branch adds the SHA-256 ROM manifest for tank-arena and rally, a regenerate script and a CI check. Phase C consumes the manifest, and does not create one. The coordinator decided this on 2026-12-20, under the user's delegation.
+**Byte identity comes from `ci-hardening`.** That branch adds the SHA-256 ROM manifest for tank-arena and rally, a regenerate script and a CI check. As pushed on 2026-12-20 (`3142c7d`, not yet merged): the manifest is `tests/goldens/roms.sha256`, its cases are `CASES` in `tools/rom-manifest.ts` (names like `rally.static.bin`), `npm run rom-manifest` checks it by building every case twice, and `npm run rom-manifest -- --write` writes it. Use whatever actually merges. Phase C consumes the manifest, and does not create one. The coordinator decided this on 2026-12-20, under the user's delegation.
 
 **DASM parity is new.** The compiler's own output has never been through DASM: parity covers only hand-written `.asm` files. Phase C rewrites the composer, so this check comes first. A failure that already exists then shows up before any lane work, and every later push carries the check.
 
@@ -230,6 +232,7 @@ Vertical blank and overscan writes are not compared. The reference marks them as
 **Files:**
 - Modify `packages/runtime/src/catalog.ts`, `entries.ts` and `select.ts`, only if selection needs it.
 - Modify `packages/compiler/src/layout.ts`, `ledger.ts` and `build.ts`, only to keep refusing lanes until Task 4.
+- Create the fixtures `tests/fixtures/p1/lanes/no-hud.p1` (`E518`) and `one-lane.p1` (`E517`), each with a header comment naming its refusal, and add both to `REFUSED_SCENES`.
 - Tests: `packages/compiler/test/layout.test.ts`, `ledger.test.ts`, `latches.test.ts`, `packages/cli/test/cli.test.ts`, and `packages/runtime/test/entries.test.ts` and `select.test.ts`.
 
 **Interfaces:**
@@ -258,9 +261,9 @@ Vertical blank and overscan writes are not compared. The reference marks them as
       - lane 8 gets 15 + 8 = **23**;
       - lane 7 gets 15, and the start 20.
     - "E502 for a HUD with no height beside lanes", naming the lanes block.
-    - "E518 for a lanes block with no band above it", at the block. The message names `road`, and the hint names phase C2 and a band of scores with a height. Use `tests/fixtures/p1/lanes/no-hud.p1`, listed in `REFUSED_SCENES` under `E518`. Phase C2 moves it.
     - **Review Focus 2:** "E515 when the shared lanes are shorter than their art". Use the design's example with the frog and the car at 16 rows: lanes are 16 lines and need 17. The message contains `161`, `10` and `16`.
   - `layout.test.ts`:
+    - "E518 for a lanes block with no score band directly above it", at the block. Use `tests/fixtures/p1/lanes/no-hud.p1`, listed in `REFUSED_SCENES` under `E518`; phase C2 moves it. A second case puts a band with no scores directly above the lanes, and is refused the same way.
     - "E516 for art as tall as its authored lane": a 16-row car in a `height 16` lane. A 15-row car is accepted, and so is a 15-row crosser with every lane at least 16.
     - "E516 for a crosser as tall as the shortest lane": the reference's lane 7 (`height 9`) with a 9-row frog. An 8-row frog is accepted.
     - "E510 for a crosser at x 150". Traffic at x 159 is accepted.
@@ -279,7 +282,7 @@ Vertical blank and overscan writes are not compared. The reference marks them as
     - The `build` and `build --static` cases still expect `E515` until Task 4.
 - [ ] Run `npx vitest run packages/compiler packages/cli packages/runtime`, and see them fail.
 - [ ] Implement:
-  - `layout()` stops refusing lanes, except with `E518` when no band stands above the block. It binds them, adds the crosser to `unplaceableX`, and emits the row groups top down:
+  - `layout()` stops refusing lanes, except with `E518` when no score band stands directly above the block. It binds them, adds the crosser to `unplaceableX`, and emits the row groups top down:
     - the HUD's glyph group;
     - `lane-entry`, with lines `LANES_AFTER_HUD_LINES`;
     - for each lane: a `lane-boundary` of `LANE_BOUNDARY_LINES` if it has traffic, then a `lane` row group (`lines` = its height or `'shared'`, `minLines` set).
@@ -341,7 +344,7 @@ Vertical blank and overscan writes are not compared. The reference marks them as
     - "p1_score stays 0 with the frog one lane below, at the same x". Set `frog_lane` 2 with `traffic_x_2` 100.
     - Nothing moves in this scene, so RAM written after the settle frames stays put.
 - [ ] Move `frog-crossing-surface.p1` and `frog-crossing-reference.p1` from `REFUSED_SCENES` to `COMPILED_SCENES`, `--static`. Add `hits-only.p1` as a full build.
-- [ ] Add these three scenes' ROMs to `ci-hardening`'s manifest with its regenerate script, in the commit that makes them build. The diff to the manifest must add lines and change none.
+- [ ] Add these three scenes to `CASES` in `tools/rom-manifest.ts` (`p1 build` takes a `.p1` path as well as a directory), then run `npm run rom-manifest -- --write`, in the commit that makes them build. The manifest's diff must add lines and change none.
 - [ ] Run them and see them fail. Implement, run `npx vitest run packages/runtime packages/emulator packages/cli`, and then the whole suite, so the manifest check is green. Commit the tests first.
 - [ ] If any case differs: read the difference, find the instruction that causes it, and fix the emitter. Never fix the comparison. If the reference is wrong, change it by hand in its own commit and rerun `lanes-reference.test.ts`.
 
@@ -372,7 +375,7 @@ Every scene runs on two consecutive frames, after two to settle. Each `expect` h
     - "GRP1 is 0 on all 12 HUD lines and one digit is drawn at 63".
     - "lines 12 to 191 match the two-score build write for write", through `compareLaneWrites(..., 52, 231)`. The starting state is not compared here: `COLUP1` legitimately differs until the first boundary writes it.
     - Read the HUD lines through `drawn()`, not `laneRows`. `COLUP1` is not written before the first boundary in this scene, and `laneRows` refuses a register never written.
-- [ ] Add the five scenes to `COMPILED_SCENES`, `--static`, and their ROMs to the manifest. The manifest diff adds lines and changes none.
+- [ ] Add the five scenes to `COMPILED_SCENES`, `--static`, and to `CASES`, then run `npm run rom-manifest -- --write`. The manifest's diff adds lines and changes none.
 - [ ] Run, record each result beside its prediction, implement any fix in the emitter, and commit the tests first.
 
 ### Task 6: The docs, and the PR
@@ -400,7 +403,7 @@ Every scene runs on two consecutive frames, after two to settle. Each `expect` h
 
 ## Phase C2, no HUD (not part of this PR's build)
 
-Decided by the coordinator on 2026-12-20 under the user's delegation: phase C refuses a lanes scene with no HUD (`E518`), and C2 draws it on its own branch, after phase C merges. **C2 must land before phase G.** Phases F and G need the design's "no counters" variant for the fourth check.
+Decided by the coordinator on 2026-12-20 under the user's delegation: phase C refuses a lanes scene with no score band directly above it (`E518`), and C2 draws it on its own branch, after phase C merges. **C2 must land before phase G.** Phases F and G need the design's "no counters" variant for the fourth check.
 
 **The starting proposal** (`inferred` from how the reference is built, not measured):
 - The design places the crosser in vertical blank, and gives the lanes the HUD's lines.
