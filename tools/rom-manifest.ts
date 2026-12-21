@@ -62,6 +62,11 @@ export const CASES: readonly RomCase[] = [
     static: true,
   },
   { name: 'hits-only.bin', example: 'tests/fixtures/p1/lanes/hits-only.p1', static: false },
+  { name: 'uneven.static.bin', example: 'tests/fixtures/p1/lanes/uneven.p1', static: true },
+  { name: 'max-art.static.bin', example: 'tests/fixtures/p1/lanes/max-art.p1', static: true },
+  { name: 'all-at-159.static.bin', example: 'tests/fixtures/p1/lanes/all-at-159.p1', static: true },
+  { name: 'two-lanes.static.bin', example: 'tests/fixtures/p1/lanes/two-lanes.p1', static: true },
+  { name: 'one-score.static.bin', example: 'tests/fixtures/p1/lanes/one-score.p1', static: true },
 ];
 
 /** What one CLI run left behind. */

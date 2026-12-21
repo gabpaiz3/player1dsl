@@ -143,6 +143,17 @@ describe('uneven.p1 (Review Focus 1)', () => {
   const scene = compile('tests/fixtures/p1/lanes/uneven.p1');
   const lanes = scene.built.ledger.rows.filter((r) => r.kind === 'lane');
 
+  it('reads a wrong lane colour as wrong (known-positive for the COLUBK check)', () => {
+    // Lane 4's verge loaded as tarmac: its 15 lines, and the first line of
+    // lane 5's boundary, which shows lane 4's colour.
+    const wrong = patched(scene.built.source, '    ldx #$C4', '    ldx #$06');
+    const [c] = LANE_CASES;
+    if (!c) throw new Error('no case');
+    const found = inEveryCase(wrong, [c], backgroundProblems(scene));
+    expect(found).toHaveLength(2 * 16);
+    expect(found[0]).toContain('COLUBK 6, expected 196');
+  });
+
   it('is 262 lines, 3/37/192/30', () => {
     expect(
       inEveryCase(scene.built.source, LANE_CASES, (f) =>
@@ -260,10 +271,22 @@ describe('max-art.p1 (Review Focus 2)', () => {
     const below = boundaries.find((b) => b.lane === 2);
     const found = inEveryCase(lane1, [c], boundaryGraphics);
     expect(found.length).toBeGreaterThan(0);
-    expect(found.every((p) => p.includes(`line ${below?.firstLine} GRP1`))).toBe(true);
+    // On BOTH boundary lines: nothing writes GRP1 until LaneLines draws lane 2.
+    // (Predicted for the first line only; the second holds it too.)
+    const bottom = '$db'; // XX.XX.XX, the car's bottom row
+    expect(found).toEqual(
+      [0, 1].flatMap((n) =>
+        [below?.firstLine, below?.lastLine].map(
+          (l) => `case 0 frame ${n}: line ${l} GRP1 ${bottom}`,
+        ),
+      ),
+    );
+    // The car on lines 1-15, and line 0 lit too: with no blank row above the
+    // car's region (none is needed at - 1), Y = 15 reads the byte after the
+    // art, which is not a zero. (Predicted lines 1-15 only.)
     expect(inEveryCase(lane1, [c], (f) => carRows(f))).toEqual([
-      'case 0 frame 0: lane 1 car on lane lines 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15',
-      'case 0 frame 1: lane 1 car on lane lines 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15',
+      'case 0 frame 0: lane 1 car on lane lines 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15',
+      'case 0 frame 1: lane 1 car on lane lines 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15',
     ]);
   });
 });
@@ -300,7 +323,16 @@ describe('all-at-159.p1 (Review Focus 3)', () => {
   });
 
   it('starts every car at pixel 2, its copies at 18 and 34 (lane 2), 34 and 66 (lane 6), 66 (lane 8)', () => {
-    const problems = inEveryCase(scene.built.source, at159, (frame) => {
+    expect(copyProblems(scene.built.source, at159).slice(0, 5)).toEqual([]);
+    // Known-positive: lane 2 at two close copies instead of three.
+    const two = patched(scene.built.source, '    ldy #$03\n', '    ldy #$01\n');
+    const found = copyProblems(two, at159.slice(0, 2));
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((p) => p.includes('lane 2 ') && p.endsWith('copies at 2,18'))).toBe(true);
+  });
+
+  function copyProblems(source: string, cases: readonly LaneCase[]): string[] {
+    return inEveryCase(source, cases, (frame) => {
       const nusiz = new Map<number, number>();
       for (const w of frame.writes ?? [])
         if (registerName(w.register) === 'NUSIZ1') nusiz.set(w.line, w.value);
@@ -322,8 +354,7 @@ describe('all-at-159.p1 (Review Focus 3)', () => {
           });
         });
     });
-    expect(problems.slice(0, 5)).toEqual([]);
-  });
+  }
 
   it('strobes every HMOVE after the HUD at clock 6', () => {
     const problems = inEveryCase(scene.built.source, at159, (frame) =>
