@@ -246,7 +246,8 @@ catching a file that fails to load. So:
   the like are lint errors (`noSkippedTests`, `noFocusedTests`). A test that steps aside
   for a missing tool, such as DASM, calls `context.skip`, so the run counts it as skipped
   rather than passed, and says why. vitest 5's `context.skip(note)` takes the reason as a
-  note; `dasm-parity.test.ts` predates that and prints it with `console.warn` first.
+  note, which `--reporter=verbose` prints beside the test. The default reporter does not
+  print notes, so `dasm-parity.test.ts` also gives the reason to `console.warn`.
 - **Every pull request lists its changes to existing tests** under a heading *Changes to
   existing tests*: each changed line in a test file that existed before the branch, or
   "none". Count assertions, expected values, scenes, timeouts and helpers as test changes.
