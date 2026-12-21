@@ -67,13 +67,13 @@ describe('DASM parity', () => {
       const reference = dasmOutput(name);
       if (!reference) {
         // DASM is optional locally; CI's dasm-parity job runs it. Where it has
-        // not been run, skip loudly rather than passing vacuously. vitest 2's
-        // skip() ignores a note, so the reason is printed before it.
-        console.warn(
-          `DASM parity for ${name} skipped: build/reference/${name}.bin absent -- ` +
-            'run sh tools/build-asm.sh first',
-        );
-        context.skip();
+        // not been run, skip loudly rather than passing vacuously. The reason is
+        // skip()'s note, which vitest 5's verbose reporter prints beside the
+        // test. The default reporter alone prints neither the note nor this
+        // warning; with github-actions beside it, as in CI, the warning shows.
+        const why = `build/reference/${name}.bin absent -- run sh tools/build-asm.sh first`;
+        console.warn(`DASM parity for ${name} skipped: ${why}`);
+        context.skip(why);
         return;
       }
       const mine = ours(source);
@@ -124,7 +124,9 @@ describe('DASM parity for compiled ROMs', () => {
       if (!reference) {
         // build/reference/<name>.bin absent: DASM has not been run on
         // build/compiled/<name>.asm. CI's dasm-parity job runs it.
-        context.skip();
+        context.skip(
+          `no build/reference/${scene.name}.bin: DASM has not assembled it; CI's dasm-parity job does`,
+        );
         return;
       }
       expect(firstDifference(mine, reference)).toBeNull();
@@ -136,7 +138,7 @@ describe('DASM parity for compiled ROMs', () => {
         // Not written: run npx tsx tools/compiled-asm.ts. A stale file would
         // let DASM agree with yesterday's compiler, so when it exists it must
         // be exactly what the compiler emits today.
-        context.skip();
+        context.skip(`no build/compiled/${scene.name}.asm: run npx tsx tools/compiled-asm.ts`);
         return;
       }
       expect(readFileSync(path, 'utf8')).toBe(compiled(scene).source);

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -124,13 +125,16 @@ describe('npm run golden', { timeout: 30_000 }, () => {
       const empty = mkdtempSync(join(tmpdir(), 'p1-golden-cwd-'));
       process.chdir(empty);
       let code: number;
+      let left: string[];
+      // The removal sits in the `finally`: after it, a throw from runGolden left
+      // the directory behind in the system's temp folder.
       try {
         code = runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) });
       } finally {
         process.chdir(home);
+        left = readdirSync(empty);
+        rmSync(empty, { recursive: true, force: true });
       }
-      const left = readdirSync(empty);
-      rmSync(empty, { recursive: true, force: true });
       expect(left).toEqual([]);
       expect(code).toBe(1);
       expect(said.join('\n')).toContain('--golden-dir needs a directory');
@@ -159,6 +163,50 @@ describe('npm run golden', { timeout: 30_000 }, () => {
       expect(said.join('\n')).toContain(`unknown argument ${argv[0]}`);
     },
   );
+
+  // Read once each, `--golden-dir d1 --golden-dir=d2` used d1 and the other
+  // order used the second. D1 and D2 stand for two empty directories.
+  it.each([
+    [['--golden-dir', 'D1', '--golden-dir=D2'], '--golden-dir'],
+    [['--golden-dir=D1', '--golden-dir', 'D2'], '--golden-dir'],
+    [['--golden-dir', 'D1', '--record-rally', '--record-rally'], '--record-rally'],
+    [
+      ['--golden-dir', 'D1', '--record-rally', '--stella-review', 'a', '--stella-review=b'],
+      '--stella-review',
+    ],
+  ])('refuses %j, a flag given twice, and writes to neither directory', (given, flag) => {
+    const [d1, d2] = [join(dir, 'd1'), join(dir, 'd2')];
+    mkdirSync(d1);
+    mkdirSync(d2);
+    const argv = given.map((arg) => arg.replace('D1', d1).replace('D2', d2));
+    const log = (l: string) => said.push(l);
+    const code = runGolden({ argv, rallyFrames: frames, log, error: log });
+    expect([readdirSync(d1), readdirSync(d2)]).toEqual([[], []]);
+    expect(code).toBe(1);
+    expect(said.join('\n')).toContain(`${flag} is given twice`);
+  });
+
+  // `--stella-review --record-rally` took the flag as the review text, wrote
+  // tank-arena's trace, and crashed; `--stella-review=` did the same.
+  it.each([
+    [['--stella-review', '--record-rally']],
+    [['--record-rally', '--stella-review=']],
+    [['--record-rally', '--stella-review']],
+  ])('refuses %j, which names no review, before any work', (given) => {
+    const target = join(dir, 'target');
+    mkdirSync(target);
+    const argv = ['--golden-dir', target, ...given];
+    const log = (l: string) => said.push(l);
+    let code: number | Error;
+    try {
+      code = runGolden({ argv, rallyFrames: changed, log, error: log });
+    } catch (error) {
+      code = error as Error;
+    }
+    expect(readdirSync(target)).toEqual([]);
+    expect(code).toBe(1);
+    expect(said.join('\n')).toContain('--stella-review needs the review after it');
+  });
 
   it('reads --stella-review=<text> as --stella-review <text>', () => {
     expect(run(['--stella-review=six captures'])).toBe(1);
