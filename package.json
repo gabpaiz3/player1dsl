@@ -13,6 +13,7 @@
     "lint:fix": "biome check --write packages/ tools/",
     "test": "vitest run",
     "golden": "tsx tools/gen-golden.ts",
+    "rom-manifest": "tsx tools/gen-rom-manifest.ts",
     "playtest": "tsx packages/playtest/src/main.ts",
     "simulate": "tsx packages/playtest/src/simulate-main.ts",
     "test:watch": "vitest",
