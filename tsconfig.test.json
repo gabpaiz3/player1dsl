@@ -1,0 +1,26 @@
+{
+  // Types for the test files and tools/, which the package projects leave out:
+  // each package's tsconfig includes only src/**, so `tsc --build` alone never
+  // looked at a test. A test that does not typecheck can still run under vitest,
+  // and one did (session log 2026-12-20, PR 30): it called a function with an
+  // argument the function no longer took.
+  //
+  // One root program rather than a test project per package. `tsc --build`
+  // requires referenced projects to be composite, which cannot be `noEmit`, and
+  // runtime's tests import the emulator, which per-package references would turn
+  // into a cycle (see catalog.test.ts). The src files the tests import are
+  // checked again here; that is the price of the simpler shape.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "emitDeclarationOnly": false,
+    "sourceMap": false,
+    // Node 20, which CI and `engines` require, has ES2023's array methods;
+    // golden-strobes.test.ts uses findLastIndex. src stays on ES2022.
+    "lib": ["ES2023"]
+  },
+  "include": ["packages/*/test/**/*.ts", "tools/**/*.ts", "vitest.config.ts"]
+}

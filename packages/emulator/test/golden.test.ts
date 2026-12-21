@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { InputScript, TiaWrite } from '../src/index.ts';
+import type { GoldenFrame, InputScript, TiaWrite } from '../src/index.ts';
 import {
   compareGolden,
   expandScript,
