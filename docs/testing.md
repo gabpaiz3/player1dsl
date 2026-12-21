@@ -93,7 +93,7 @@ layer they need.
 | `catalog.test.ts` | 10 | The catalog's own invariants, fed deliberately malformed entries |
 | `entries.test.ts` | 14 | The five entries against the measurements that produced them; hardware NUSIZ copies claimed by the lane kernel alone |
 | `costs.test.ts` | 8 | `positionLines` (3n - 1), `repositionLines` (3n), and template entry costs |
-| `select.test.ts` | 13 | Selection, its tie-break, and the ways a request goes unsatisfied; the ball matched exactly, so tank-arena's field stays on the tank kernel, and a ball over a playfield refused; the three lane kinds select the lane kernel, and nothing else does |
+| `select.test.ts` | 17 | Selection, its tie-break, and the ways a request goes unsatisfied; the ball matched exactly, so tank-arena's field stays on the tank kernel, and a ball over a playfield refused; the three lane kinds select the lane kernel, and nothing else does |
 | `timing-agreement.test.ts` | 3 | Declared write timing against the emulator's hardware table |
 | `registers.test.ts` | 7 | The emitter's equates against that same table |
 | `cycles.test.ts` | 20 | The cycle model against the CPU, worst-case costing, and `fragmentCosts`' split on WSYNC |
