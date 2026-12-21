@@ -172,15 +172,22 @@ function keepCommitted(fresh: string, committed: string | null): string {
 
 const readIfThere = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 
-/** The word after a flag: '' when the flag ends the line, undefined when it is absent. */
+/**
+ * The word after a flag, or after its `=`: '' when there is none, undefined when
+ * the flag is absent. `--golden-dir=x` was once not read at all, so the run fell
+ * back to the repository's goldens without a word.
+ */
 function argValue(argv: readonly string[], flag: string): string | undefined {
   const at = argv.indexOf(flag);
-  return at < 0 ? undefined : (argv[at + 1] ?? '');
+  if (at >= 0) return argv[at + 1] ?? '';
+  const joined = argv.find((arg) => arg.startsWith(`${flag}=`));
+  return joined?.slice(flag.length + 1);
 }
 
 /**
- * `npm run golden`. Returns the exit code. `--golden-dir <dir>` reads and writes
- * the traces somewhere else, which is how the script itself is tested.
+ * `npm run golden`. Returns the exit code. `--golden-dir <dir>` (or
+ * `--golden-dir=<dir>`) reads and writes the traces somewhere else, which is how
+ * the script itself is tested.
  */
 export function runGolden(options: GoldenOptions): number {
   const dirArg = argValue(options.argv, '--golden-dir');

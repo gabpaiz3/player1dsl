@@ -77,6 +77,15 @@ describe('a hits rule whose latch another band can set', () => {
     expect(found[0]?.message).toContain('"drop" and "wall0" touch in band "top"');
   });
 
+  // The hint said "drawn by p0 and p1": the catalog's names, which in tank-arena
+  // and rally are also the two scores' names.
+  it('names the two objects in the SPEC`s words, not the catalog`s', () => {
+    const [digits] = refusals(edited(TANK, 'at (92, 2)', 'at (65, 2)'));
+    expect(digits?.hint).toContain('drawn by player object P0 and player object P1, and the');
+    const [ball] = refusals(under(PADDLE, BALL));
+    expect(ball?.hint).toContain('drawn by the ball and player object P0, and the');
+  });
+
   it('accepts a band that draws only one of the two objects', () => {
     expect([refusals(under(PADDLE)), refusals(under(BALL))]).toEqual([[], []]);
   });

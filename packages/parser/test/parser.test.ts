@@ -223,6 +223,30 @@ describe('parser', () => {
     expect(() => parse(src, 't.p1')).toThrow(/E110/);
   });
 
+  // `check` refused these as `E201 no colour named ""`, after `p1 fmt` had
+  // already rewritten them into a different error (cli.test.ts).
+  it.each([
+    [
+      'an actor',
+      'actor a uses t at (1, 2) controls joystick1',
+      'actor "a"',
+      '`actor NAME uses ART',
+    ],
+    ['a block actor', 'actor a is block 2x4 at (1, 2) velocity (1, 1)', 'actor "a"', 'color C'],
+    ['a score', 'score p0 at (60, 2) digits 1 start 3', 'score "p0"', '`score NAME at (X, Y)'],
+  ])('refuses %s with no colour, with E116 and the form', (_, line, who, form) => {
+    const src = `${header}scene s:\n  background b\n\n  band f:\n    ${line}\n`;
+    try {
+      parse(src, 't.p1');
+      throw new Error('should have thrown');
+    } catch (error) {
+      if (!(error instanceof P1Error)) throw error;
+      expect(error.diagnostics.map((d) => d.code)).toEqual(['E116']);
+      expect(error.diagnostics[0]?.message).toBe(`${who} needs a color`);
+      expect(error.diagnostics[0]?.hint).toContain(form);
+    }
+  });
+
   it('rejects a move by anything but velocity', () => {
     expect(() =>
       parse(`${header}every frame:\n  puck moves by magic within field\n`, 't.p1'),
@@ -451,6 +475,42 @@ describe('parser: the lanes block', () => {
       const [found] = (error as P1Error).diagnostics;
       expect(found?.code).toBe('E117');
       expect(found?.hint).toContain('a crosser has a lane, not a y: `at X in LANE`');
+    }
+  });
+
+  // `in color green` read `color` as the lane and refused `green` as an unknown
+  // attribute (E118); `in height color green` and `in with color green` parsed.
+  it.each(['color', 'height', 'with'])(
+    'E117 for a crosser "in %s", a word that opens a lane, not a lane',
+    (word) => {
+      const src = edited(
+        'in start color green',
+        `in ${word === 'color' ? '' : `${word} `}color green`,
+      );
+      try {
+        parse(src, 't.p1');
+        throw new Error('should have thrown');
+      } catch (error) {
+        if (!(error instanceof P1Error)) throw error;
+        expect(error.diagnostics.map((d) => d.code)).toEqual(['E117']);
+        const [found] = error.diagnostics;
+        expect(found?.message).toBe(
+          `expected a lane after "in", found "${word}", which opens a lane's attributes`,
+        );
+        expect(found?.hint).toContain('`at X in LANE`');
+      }
+    },
+  );
+
+  it('E116 for a crosser with no colour, naming the crosser form', () => {
+    try {
+      parse(edited('in start color green', 'in start'), 't.p1');
+      throw new Error('should have thrown');
+    } catch (error) {
+      if (!(error instanceof P1Error)) throw error;
+      expect(error.diagnostics.map((d) => d.code)).toEqual(['E116']);
+      expect(error.diagnostics[0]?.message).toBe('actor "frog" needs a color');
+      expect(error.diagnostics[0]?.hint).toContain('`actor NAME uses ART at X in LANE color C');
     }
   });
 

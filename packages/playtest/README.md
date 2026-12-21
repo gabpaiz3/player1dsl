@@ -189,11 +189,13 @@ verdict is about games of the length it plays: an unfair opening weighs more in 
 CI plays a few points, and games it must turn down: one paddle a single line tall, on each side in
 turn, and paddles that ignore the sticks. Those are `.p1` files that compile, not edited ROMs.
 
-## Games it knows the compiler gets wrong
+## Games the compiler once got wrong
 
 `playtest-known-disagreements.test.ts` keeps them, unedited: overlapping score digits counted as a
 hit, a `hits` rule across two bands firing for a third actor, and a bottom wall 14 lines thick when
-the HUD is below it. Those tests fail on the day the compiler is fixed.
+the HUD is below it, among others. Each is now fixed, and plays out as written against the
+interpreter, or refused with a code (`E223`, `E224`, `E513`, `E514`). Beside them are games near
+those that are not refused, and agree. There may be others the compiler gets wrong.
 
-The full list, with the ones that have no test there yet, is in
+The full list is in
 [the five-genres design](../../docs/superpowers/specs/2026-12-19-five-genres-design.md#where-the-compiler-stops-today).

@@ -138,5 +138,8 @@ Stella persists settings between runs, so anything changed in its UI sticks.
   `PosObjectX` first. The canonical routine is sometimes written `sta.wx HMP0,x`
   (absolute,X, 5 cycles) where plain `sta HMP0,x` assembles to zero-page,X
   (4 cycles). One cycle is three colour clocks of beam travel.
-- **A black bar down the left edge** → an HMOVE strobed on a visible line. It
-  should only ever be strobed during VBLANK.
+- **A black bar down the left edge** → an HMOVE strobed on a line that draws
+  something at its left. HMOVE extends that line's horizontal blank by 8 pixels;
+  the comb cannot be suppressed, only placed. Strobe it in vertical blank, or, at
+  a band boundary, on a line that is still black, as `tank-arena.asm` does after
+  repositioning the tanks below the HUD.

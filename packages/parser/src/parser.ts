@@ -56,6 +56,16 @@ const ADVERBS: ReadonlyMap<string, MoveAxes> = new Map([
 const LANE_KEYWORDS: ReadonlySet<string> = new Set(['height', 'color', 'with']);
 const DIRECTIONS: ReadonlySet<string> = new Set<Direction>(['left', 'right']);
 const SPACINGS: ReadonlySet<string> = new Set<Spacing>(['close', 'medium', 'wide']);
+/**
+ * E116's hints: the attribute every colourless line left out. `check` refused
+ * one anyway (`E201 no colour named ""`), but `p1 fmt` reached it first and
+ * wrote `color ` with nothing after it: at the end of a line that no longer
+ * parsed, and before `controls joystick1` a colour named "controls".
+ */
+const ACTOR_FORM =
+  'an actor reads `actor NAME uses ART at (X, Y) color C [controls J] [velocity (VX, VY)]`';
+const CROSSER_FORM = 'a crosser reads `actor NAME uses ART at X in LANE color C [controls J]`';
+const SCORE_FORM = 'a score reads `score NAME at (X, Y) [digits N] [start N] color C`';
 /** E138's hint: the one order a lane line is read in. */
 const LANE_FORM =
   'a lane reads `lane [NAME] [height N] color C [with ART at X color C moving left|right ' +
@@ -511,6 +521,17 @@ class Parser {
       this.error(`expected "in" and a lane after the crosser's x`, 'E117', this.peek().span, hint);
     }
     this.next();
+    // No lane is named one of these (`parseLane`), so `in color green` has left
+    // its lane out. Read as a name, `color` became the lane and `green` an
+    // unknown attribute; `in height color green` parsed.
+    if (this.at('name') && LANE_KEYWORDS.has(this.peek().text)) {
+      this.error(
+        `expected a lane after "in", found "${this.peek().text}", which opens a lane's attributes`,
+        'E117',
+        this.peek().span,
+        hint,
+      );
+    }
     const lane = this.name();
     let color = '';
     let controls: string | null = null;
@@ -526,6 +547,7 @@ class Parser {
       else if (key === 'velocity') velocity = this.parseVelocity();
       else this.error(`unknown actor attribute "${key}"`, 'E118', span);
     }
+    if (!seen.has('color')) this.error(`actor "${name}" needs a color`, 'E116', span, CROSSER_FORM);
     this.endOfLine();
     return { kind: 'crosser', span, leading, name, shape, x, lane, color, controls, velocity };
   }
@@ -582,6 +604,7 @@ class Parser {
       else if (key === 'color') color = this.name();
       else this.error(`unknown score attribute "${key}"`, 'E109', span);
     }
+    if (color === '') this.error(`score "${name}" needs a color`, 'E116', span, SCORE_FORM);
     this.endOfLine();
     return { kind: 'score', span, leading, name, x, y, digits, start, color };
   }
@@ -666,6 +689,7 @@ class Parser {
       else if (key === 'velocity') velocity = this.parseVelocity();
       else this.error(`unknown actor attribute "${key}"`, 'E118', span);
     }
+    if (!seen.has('color')) this.error(`actor "${name}" needs a color`, 'E116', span, ACTOR_FORM);
     this.endOfLine();
     return { kind: 'actor', span, leading, name, shape, x, y, color, controls, velocity };
   }
