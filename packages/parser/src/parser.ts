@@ -64,6 +64,8 @@ const SPACINGS: ReadonlySet<string> = new Set<Spacing>(['close', 'medium', 'wide
  */
 const ACTOR_FORM =
   'an actor reads `actor NAME uses ART at (X, Y) color C [controls J] [velocity (VX, VY)]`';
+const BLOCK_FORM =
+  'a block actor reads `actor NAME is block WxH at (X, Y) color C [controls J] [velocity (VX, VY)]`';
 const CROSSER_FORM = 'a crosser reads `actor NAME uses ART at X in LANE color C [controls J]`';
 const SCORE_FORM = 'a score reads `score NAME at (X, Y) [digits N] [start N] color C`';
 /** E138's hint: the one order a lane line is read in. */
@@ -689,7 +691,10 @@ class Parser {
       else if (key === 'velocity') velocity = this.parseVelocity();
       else this.error(`unknown actor attribute "${key}"`, 'E118', span);
     }
-    if (!seen.has('color')) this.error(`actor "${name}" needs a color`, 'E116', span, ACTOR_FORM);
+    if (!seen.has('color')) {
+      const form = shape.kind === 'block' ? BLOCK_FORM : ACTOR_FORM;
+      this.error(`actor "${name}" needs a color`, 'E116', span, form);
+    }
     this.endOfLine();
     return { kind: 'actor', span, leading, name, shape, x, y, color, controls, velocity };
   }
