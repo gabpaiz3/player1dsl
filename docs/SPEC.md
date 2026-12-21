@@ -420,18 +420,19 @@ p1 import-rom path/to/game.bin --assist llm --output recovered-game
 
 `p1 run` selects Stella from `P1_EMULATOR` or the platform configuration. It must accept an explicit emulator executable so no user-specific installation path is assumed.
 
-**Implemented today:** `p1 check`, `p1 fmt`, and `p1 build --static`.
+**Implemented today:** `p1 check`, `p1 fmt`, and `p1 build`, with or without `--static`.
 
 ```text
-p1 build --static <path> [-o build/<name>.bin]
+p1 build [--static] <path> [-o build/<name>.bin]
 ```
 
+`p1 build` lowers the rules: the ROM reads the joysticks, moves, collides and scores.
 `--static` renders the scene's initial state and nothing else: no input, no collisions, no
-scoring. It is **required** rather than defaulted, because a build flag that defaults to the
-only mode implemented silently becomes the default forever; naming it makes dynamic builds an
-addition rather than a change of meaning. The command prints the line ledger alongside the
-byte count — a build that emits a ROM without saying how it spent 192 scanlines gives nobody
-anything to check it against.
+scoring. It came first, and was **required** while it was the only mode, because a build flag
+that defaults to the only mode implemented silently becomes the default forever. It stays
+reachable by name: `static-build.test.ts` holds it to golden frame 0. Either way the command
+prints the line ledger and the vertical-blank budget alongside the byte count — a build that
+emits a ROM without saying how it spent 192 scanlines gives nobody anything to check it against.
 
 `scripts/stella.sh` builds and opens the result, honouring `P1_EMULATOR`.
 
@@ -544,10 +545,10 @@ player1dsl/
 ├── packages/
 │   ├── emulator/                 # (exists) 6507 + TIA + RIOT, frame timing, TIA tracing
 │   ├── assembler/                # (exists) 6502 assembler, byte parity with DASM
-│   ├── cli/                      # (exists) p1 check, p1 fmt, p1 build --static
+│   ├── cli/                      # (exists) p1 check, p1 fmt, p1 build [--static]
 │   ├── parser/                   # (exists) lexer, parser, formatter, AST, diagnostics
 │   ├── compiler/                 # (exists) checker, game IR, RAM allocator, layout IR,
-│   │                             #          line ledger, static build; rule lowering to come
+│   │                             #          line ledger, rule lowering, build
 │   ├── runtime/                  # (exists) kernel template catalog, selector, emitter,
 │   │                             #          frame driver -- everything MEASURED lives here
 │   ├── playtest/                 # (exists) plays a compiled ROM against an independent

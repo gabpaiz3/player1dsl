@@ -241,7 +241,8 @@ catching a file that fails to load. So:
 
 - **Never skip, focus or delete a test to get a green run.** `it.skip`, `describe.only` and
   the like are lint errors (`noSkippedTests`, `noFocusedTests`). A test that steps aside
-  for a missing tool, such as DASM, uses `skipIf` and says why.
+  for a missing tool, such as DASM, calls `context.skip` with the reason, so the run counts
+  it as skipped and says why rather than passing it.
 - **Every pull request lists its changes to existing tests** under a heading *Changes to
   existing tests*: each changed line in a test file that existed before the branch, or
   "none". Count assertions, expected values, scenes, timeouts and helpers as test changes.

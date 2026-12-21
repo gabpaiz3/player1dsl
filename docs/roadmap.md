@@ -107,6 +107,11 @@ example, and the step that follows is what tells the two apart. See
 [`docs/session-logs/2026-09-07.md`](session-logs/2026-09-07.md) and the Known gaps in
 [`docs/next-session.md`](next-session.md) before relying on any broader claim.
 
+That was the state on 2026-09-07. The second game, rally, and the one-edit probes of
+2026-12-19 have since widened `build.ts` past tank-arena; what it still refuses, and what it
+built wrong until it was fixed, is in
+[the five-genres design](superpowers/specs/2026-12-19-five-genres-design.md#where-the-compiler-stops-today).
+
 The last constant increment 6b reserved is settled too: `TIM64T`'s T is **37**, validated
 against Stella. It had been settled since 2026-08-17 and recorded as pending for three weeks
 — see [`docs/session-logs/2026-09-07.md`](session-logs/2026-09-07.md), which is worth reading

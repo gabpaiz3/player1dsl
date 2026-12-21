@@ -138,8 +138,11 @@ export type TimingClass = 'exact' | 'blank' | 'deadline';
  * `exact` is a deliberate OVER-constraint. A player's final position is the
  * pair (coarse clock, HMPx fine value), so a different pair can encode the same
  * x -- asserting the clock rejects those alternative encodings. No false
- * negatives, some false positives on legal-but-different positioning. Object
- * position tracking is the principled fix and is not in this increment.
+ * negatives, some false positives on legal-but-different positioning. The
+ * emulator now tracks where each object sits (`objects.ts`), and the golden
+ * comparator reads it for the GRP0, GRP1 and ENABL deadlines; comparing where a
+ * strobe puts its object, rather than the pixel it was strobed at, would be the
+ * principled fix here, and it is not made: a RESPx is still held to its pixel.
  *
  * `blank` registers are not compared by position at all, only for landing in
  * horizontal blank: HMOVE strobed in the visible region produces hardware
