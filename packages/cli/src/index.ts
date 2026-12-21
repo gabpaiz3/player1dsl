@@ -113,7 +113,6 @@ export async function run(argv: readonly string[]): Promise<number> {
     const ir = check(program);
 
     if (command === 'build') {
-      // `--static` is required rather than assumed. A build flag that defaults
       // `--static` renders the scene's initial state and nothing else. It stays
       // reachable BY NAME rather than becoming the default, because
       // static-build.test.ts compares it against golden frame 0 and a flag that

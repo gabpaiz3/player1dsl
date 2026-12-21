@@ -29,6 +29,18 @@ export function digitsCanTouch(gap: number): boolean {
   return DIGIT_COLUMNS.some((columns) => (columns & moved(columns)) !== 0);
 }
 
+/**
+ * A TIA object as the SPEC names it to an author. The catalog's `p0` and `p1`
+ * read, in a hint, as the scores the examples call `p0` and `p1`.
+ */
+const OBJECT_NAMES: Readonly<Record<TiaObject, string>> = {
+  p0: 'player object P0',
+  p1: 'player object P1',
+  m0: 'missile M0',
+  m1: 'missile M1',
+  ball: 'the ball',
+};
+
 /** The gap from which no two digits ever share a pixel. */
 function clearGap(): number {
   let gap = 0;
@@ -91,7 +103,8 @@ export function sharedLatches(game: GameIr, ir: LayoutIr): Diagnostic[] {
             `touch in band "${band.name}"`,
           span: rule.span,
           hint:
-            `both pairs are drawn by ${a.object} and ${b.object}, and the hardware records only ` +
+            `both pairs are drawn by ${OBJECT_NAMES[a.object]} and ${OBJECT_NAMES[b.object]}, and the ` +
+            'hardware records only ' +
             'that those two touched somewhere in the frame. ' +
             (digits
               ? `Put the two scores at least ${clearGap()} pixels apart.`

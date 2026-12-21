@@ -8,7 +8,7 @@
  *
  * The emitter also writes only the registers its catalog entry DECLARES.
  * `emit.test.ts` holds it to that, which is what keeps the catalog from being a
- * decorative table -- Task 13's agreement test checks fiction if the code
+ * decorative table -- `timing-agreement.test.ts` checks fiction if the code
  * behind an entry writes something the entry never mentions.
  */
 
@@ -496,10 +496,10 @@ export function paddedSpriteTable(label: string, rows: readonly number[]): strin
  * the same function, and the catalog's central claim that the entry decides the
  * code was true by coincidence.
  *
- * A second `loop` kernel is what breaks the coincidence, and it is exactly what
- * the next game needs. It would have been drawn by `emitLoop` -- the tank
- * kernel -- with a ledger, a budget and a frame length that all agree with a
- * kernel it is not running.
+ * A second `loop` kernel broke the coincidence: rally's ball field,
+ * `two-sprite-ball-field`. Dispatched on the kind, it would have been drawn by
+ * `emitLoop` -- the tank kernel -- with a ledger, a budget and a frame length
+ * that all agree with a kernel it is not running.
  *
  * An entry maps to SEVERAL kinds, because one field kernel draws both the
  * priming line and the loop that follows it. Adding an entry means adding a row

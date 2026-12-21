@@ -113,13 +113,30 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     expect(said.join('\n')).toContain('needs --record-rally');
   });
 
-  it.each([[['--golden-dir']], [['--golden-dir', '--record-rally']]])(
+  it.each([[['--golden-dir']], [['--golden-dir', '--record-rally']], [['--golden-dir=']]])(
     'refuses %j, which names no directory',
     (argv) => {
       expect(runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) })).toBe(1);
       expect(said.join('\n')).toContain('--golden-dir needs a directory');
+      // Refused before any work: tank-arena's trace is the first thing written.
+      expect(said.join('\n')).not.toMatch(/wrote .*tank-arena\.trace/);
     },
   );
+
+  // `--golden-dir=x` was not read at all, and the run fell back to tests/goldens.
+  it('reads --golden-dir=<dir> as --golden-dir <dir>', () => {
+    const log = (l: string) => said.push(l);
+    expect(runGolden({ argv: [`--golden-dir=${dir}`], rallyFrames: frames, log, error: log })).toBe(
+      0,
+    );
+    expect(said.join('\n')).toContain(`wrote ${join(dir, 'tank-arena.trace')}`);
+    expect(said.join('\n')).toContain(`${join(dir, 'rally.trace')}: unchanged`);
+  });
+
+  it('reads --stella-review=<text> as --stella-review <text>', () => {
+    expect(run(['--stella-review=six captures'])).toBe(1);
+    expect(said.join('\n')).toContain('needs --record-rally');
+  });
 
   it('refuses to record past a gating test that is gone, without running the rest', () => {
     const gate = [...RALLY_RESTS_ON, 'packages/emulator/test/rally-rules-renamed.test.ts'];
@@ -205,6 +222,23 @@ describe("the gate's verdict", { timeout: 60_000 }, () => {
     const report = runVitest([file], { extra: ['-t', 'nothing by this name'], quiet: true });
     expect(report.exitStatus).toBe(0);
     expect(gateVerdict(report, [file])).toMatch(/not everything ran and passed[\s\S]*skipped/);
+  });
+
+  // The shape of the real incident: some tests ran and passed, some were
+  // filtered out, and vitest called "1 passed | 1 skipped" a success and exited
+  // 0. The run above filters out everything, which is not that shape.
+  it('refuses a run that passed one test and filtered out the other', () => {
+    failing('two', () => {
+      const report = runVitest([file], { extra: ['-t', 'runs too'], quiet: true });
+      expect(report.exitStatus).toBe(0);
+      expect(report.success).toBe(true);
+      expect(report.numTotalTests).toBe(2);
+      expect(report.numPassedTests).toBe(1);
+      const verdict = gateVerdict(report, [file]) ?? '';
+      expect(verdict).toContain('not everything ran and passed');
+      expect(verdict).toMatch(/skipped: runs$/m);
+      expect(verdict).toContain('1 of 2 tests passed');
+    });
   });
 
   // `throw` is run below, through a real recording.
