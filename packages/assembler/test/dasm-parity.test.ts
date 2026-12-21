@@ -57,8 +57,8 @@ describe('DASM parity', () => {
         // DASM is optional locally; CI's dasm-parity job runs it. Where it has
         // not been run, skip loudly rather than passing vacuously. The reason is
         // skip()'s note, which vitest 5's verbose reporter prints beside the
-        // test. The default reporter prints no note, so the reason also goes to
-        // the console, which CI's default + github-actions run does show.
+        // test. The default reporter alone prints neither the note nor this
+        // warning; with github-actions beside it, as in CI, the warning shows.
         const why = `build/reference/${name}.bin absent -- run sh tools/build-asm.sh first`;
         console.warn(`DASM parity for ${name} skipped: ${why}`);
         context.skip(why);
