@@ -130,6 +130,34 @@ describe('p1 fmt', () => {
     expect(code).toBe(0);
     expect(output).toContain('already formatted');
   });
+
+  /**
+   * An actor or score with no colour was refused only by `check`, so `fmt`
+   * rewrote it first, as `color ` with nothing after it: a line that no longer
+   * parsed, or, before `controls joystick1`, a colour named "controls". The
+   * parser requires the colour now, so `fmt` refuses and touches nothing.
+   */
+  it.each([
+    ['a band actor', example, ' color red controls joystick1', ' controls joystick1'],
+    ['a score', example, ' start 3 color hud', ' start 3'],
+    ['a crosser', 'tests/fixtures/p1/frog-crossing-surface.p1', 'in start color green', 'in start'],
+  ])('refuses %s with no colour, and leaves the file as it was', async (_, from, had, edit) => {
+    const original = readFileSync(from, 'utf8');
+    expect(original, 'the substitution found nothing').toContain(had);
+    const source = original.replace(had, edit);
+    const path = join(mkdtempSync(join(tmpdir(), 'p1-')), 'colourless.p1');
+    writeFileSync(path, source, 'utf8');
+
+    const io = capture();
+    const code = await run(['fmt', path]);
+    const errors = io.errors();
+    io.restore();
+
+    expect(code).toBe(1);
+    expect(errors).toContain('E116');
+    expect(errors).toContain('needs a color');
+    expect(readFileSync(path, 'utf8')).toBe(source);
+  });
 });
 
 describe('p1 check: the line ledger', () => {
