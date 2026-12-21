@@ -1,0 +1,71 @@
+# The reference .p1 with every car at x 159, and lane 2 at three close copies:
+# lane crossing phase C, Review Focus 3. Every boundary takes PosLaneX's far
+# path, every car's first pixel is 2, and its copies wrap: 18 and 34 (lane 2),
+# 34 and 66 (lane 6), 66 (lane 8). The reference never draws three close copies.
+game "Frog Crossing"
+target ntsc
+cartridge 4k
+
+palette road:
+  night = $00
+  hud = $0E
+  grass = $D2
+  asphalt = $04
+  tarmac = $06
+  verge = $C4
+  green = $C8
+  red = $46
+  yellow = $1E
+  blue = $86
+
+sprite frog 8x8:
+  X..XX..X
+  .XXXXXX.
+  ..XXXX..
+  XXXXXXXX
+  .XXXXXX.
+  ..XXXX..
+  .XX..XX.
+  XX....XX
+
+sprite car 8x8:
+  ..XXXX..
+  .XXXXXX.
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XX....XX
+  .XX..XX.
+
+scene crossing:
+  background night
+
+  band hud height 12:
+    score p0 at (60, 2) digits 1 start 0 color hud
+    score p1 at (92, 2) digits 1 start 0 color hud
+
+  lanes road:
+    lane goal color grass
+    lane color asphalt with car at 159 color red moving right speed 1
+    lane color tarmac with car at 159 color yellow moving left speed 1 copies 3 close
+    lane color asphalt with car at 159 color blue moving right speed 2 copies 2 medium
+    lane color verge
+    lane color tarmac with car at 159 color yellow moving right speed 3
+    lane color asphalt with car at 159 color blue moving left speed 1 copies 3 medium
+    lane height 9 color tarmac with car at 159 color red moving right speed 1
+    lane color asphalt with car at 159 color yellow moving left speed 2 copies 2 wide
+    lane start color grass
+    actor frog uses frog at 76 in start color green controls joystick1
+
+every frame:
+  traffic moves within road
+  frog hops with joystick1 within road
+
+when frog hits traffic:
+  score p1 += 1
+  frog returns to start
+
+when frog reaches goal:
+  score p0 += 1
+  frog returns to start

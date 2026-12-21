@@ -63,6 +63,31 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
     static: true,
   },
   { name: 'compiled-hits-only', p1: 'tests/fixtures/p1/lanes/hits-only.p1', static: false },
+  {
+    name: 'compiled-uneven.static',
+    p1: 'tests/fixtures/p1/lanes/uneven.p1',
+    static: true,
+  },
+  {
+    name: 'compiled-max-art.static',
+    p1: 'tests/fixtures/p1/lanes/max-art.p1',
+    static: true,
+  },
+  {
+    name: 'compiled-all-at-159.static',
+    p1: 'tests/fixtures/p1/lanes/all-at-159.p1',
+    static: true,
+  },
+  {
+    name: 'compiled-two-lanes.static',
+    p1: 'tests/fixtures/p1/lanes/two-lanes.p1',
+    static: true,
+  },
+  {
+    name: 'compiled-one-score.static',
+    p1: 'tests/fixtures/p1/lanes/one-score.p1',
+    static: true,
+  },
 ];
 
 /**
