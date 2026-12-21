@@ -183,6 +183,28 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     expect(said.join('\n')).toContain(`${flag} is given twice`);
   });
 
+  // `--stella-review --record-rally` took the flag as the review text, wrote
+  // tank-arena's trace, and crashed; `--stella-review=` did the same.
+  it.each([
+    [['--stella-review', '--record-rally']],
+    [['--record-rally', '--stella-review=']],
+    [['--record-rally', '--stella-review']],
+  ])('refuses %j, which names no review, before any work', (given) => {
+    const target = join(dir, 'target');
+    mkdirSync(target);
+    const argv = ['--golden-dir', target, ...given];
+    const log = (l: string) => said.push(l);
+    let code: number | Error;
+    try {
+      code = runGolden({ argv, rallyFrames: changed, log, error: log });
+    } catch (error) {
+      code = error as Error;
+    }
+    expect(readdirSync(target)).toEqual([]);
+    expect(code).toBe(1);
+    expect(said.join('\n')).toContain('--stella-review needs the review after it');
+  });
+
   it('reads --stella-review=<text> as --stella-review <text>', () => {
     expect(run(['--stella-review=six captures'])).toBe(1);
     expect(said.join('\n')).toContain('needs --record-rally');

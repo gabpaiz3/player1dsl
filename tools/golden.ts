@@ -216,6 +216,13 @@ export function runGolden(options: GoldenOptions): number {
     error('REFUSED: --golden-dir needs a directory after it.');
     return 1;
   }
+  // Unchecked, `--stella-review --record-rally` took the flag as the review, and
+  // `--stella-review=` an empty one: tank-arena's trace was written, then the
+  // run crashed.
+  if (review !== undefined && !names(review)) {
+    error('REFUSED: --stella-review needs the review after it: "who, when, what".');
+    return 1;
+  }
   if (review !== undefined && !record) {
     return refuse('--stella-review names a review in a recording, so it needs --record-rally too.');
   }
