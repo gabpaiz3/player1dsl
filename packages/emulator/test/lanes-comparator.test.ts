@@ -158,7 +158,8 @@ describe('compareLaneFrames', () => {
       for (const i of [0, 1]) {
         const [x, y] = [a[i], b[i]];
         if (!x || !y) throw new Error('missing frame');
-        expect(x.frame.writes?.length ?? 0).toBeGreaterThan(1000);
+        // A traced frame of the reference writes about 850 times; nothing traced writes none.
+        expect(x.frame.writes?.length ?? 0).toBeGreaterThan(500);
         expect(compareLaneFrames(x, y)).toEqual([]);
       }
     }
@@ -283,10 +284,13 @@ describe('compareLaneFrames', () => {
     }
   });
 
-  it("finds the HUD's first digit placed one pixel right, by drawn()'s P0 rows, in every case", () => {
+  it("finds the HUD's first digit placed 15 pixels right, by drawn()'s P0 rows alone, in every case", () => {
     // Not in the plan's list: part 4 needs a known-positive of its own. The
-    // digits are placed in vertical blank, which part 2 does not compare.
-    const found = differences(patch(reference(), 'HUD0_X       = 60', 'HUD0_X       = 61'));
+    // digits are placed in vertical blank, which part 2 does not compare. 75
+    // rather than 61: one more pass of the divide loop and the same fine
+    // adjustment, so HMP0 holds the reference's value and only the rows differ.
+    // (At 61 HMP0 is $50, not $60, and the by-value half sees it too.)
+    const found = differences(patch(reference(), 'HUD0_X       = 60', 'HUD0_X       = 75'));
     expect(caught(found)).toEqual(ALL);
     for (const messages of found) {
       expect(messages.length).toBeGreaterThan(0);
