@@ -157,19 +157,25 @@ narrow one, run another seed or more pairs. Nor is an even game always called EV
 Resampling real games made even (2026-12-20): 78% of the time between average players, 18% NOT
 ENOUGH DATA; 56% between beginners, 37% NOT ENOUGH DATA. With `--pairs 80` it is 99% and 95%.
 
-**What it says of rally** (seed 1, 264 games, 2026-12-19): skill decides, and it is **not even**.
+**What it says of rally** (seed 1, 264 games, on the ROM, 2026-12-20): it is **even** between equal
+players at both skill levels, and **skill decides**.
 
-| Players, left v right | Left's share of the points | 95% interval |
-|---|---|---|
-| average v average | 54.6% of 1,600 | 52.0% to 57.1% |
-| beginner v beginner | 70.4% of 3,200 | 66.6% to 74.2% |
-| strong v beginner | 95.0% of 240 | 90.1% to 99.9% |
-| beginner v strong | 17.1% of 240 | 6.4% to 27.8% |
+| Players, left v right | Left's share of the points | 95% interval | Seconds a point |
+|---|---|---|---|
+| average v average | 51.1% of 1,600 | 48.6% to 53.7% | 8.3 |
+| beginner v beginner | 49.0% of 3,200 | 47.3% to 50.8% | 3.6 |
+| strong v beginner | 85.0% of 240 | 79.8% to 90.2% | 6.2 |
+| beginner v strong | 13.7% of 240 (strong took 86.3%) | 8.7% to 18.8% | 6.2 |
 
-The cause is the opening. The left took the first point of all 240 games between equals, because the
-first serve goes right and **cannot be returned**: the right paddle, held up from power-on, is still
-three lines short when the puck passes it. Average players are level from about the fourth point on.
-Beginners are not until far later, because a player who has just missed is served to again at once.
+That is rally's serve since 2026-12-20 ("c7b"): from in front of the scorer's paddle, at y 45 and
+heading down, so whoever missed can reach it from anywhere. **Before it, rally was not even**
+(2026-12-19: the left took 54.6% between average players and 70.4% between beginners). Its first
+serve went right from the middle and could not be returned: the right paddle, held up from
+power-on, was three lines short when the puck passed it, so the left took the first point of every
+game. Points still come in streaks, because a player who has just missed is served to again: the
+same player took the next point 61% of the time between average players and 53% between beginners,
+against 71% and 90% with the old serve, in the serve trials that chose it. Points take longer, 8.3
+seconds between average players against 5.7, and the serves are predictable.
 
 **Which games.** Rally has players, in `simulate-rally.ts`, which is all the command knows about
 it: what to meet, with which stick. Any game with rally's actors can use them. Another game needs a
