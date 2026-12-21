@@ -74,3 +74,6 @@ screeencaps/
 # TypeScript build info and emitted declarations
 *.tsbuildinfo
 packages/*/dist/
+
+# vitest 5 writes JSON reporter output here when no --outputFile is given
+.vitest/
