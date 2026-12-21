@@ -592,7 +592,7 @@ comparison against extracted data first asserts that the extraction found someth
    it there in time (348). So paddle 0 takes it, and its rule is covered at no extra cost. The last
    four frames show the puck leaving. The serve was the user's decision and was not moved for this.
 
-   **Recorded again 2026-12-20: 521 frames, 627 KB, not yet reviewed in Stella.** The user changed
+   **Recorded again 2026-12-20: 521 frames, 627 KB.** Reviewed in Stella the same day by the coordinator, in two captures; the 521 frames were not stepped one by one. The user changed
    the serve that day (candidate "c7b": from (14, 45) heading right and down, and after a miss from
    x 134 or x 14 at y 45, heading down). Every serve now crosses the whole court, so a miss on each
    side with a return between them takes longer, and the script was planned again so that every

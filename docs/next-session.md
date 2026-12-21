@@ -163,7 +163,7 @@ wants more detail than the prompt carries.
 > | C: the runtime: catalog entry, emitter, borderless decomposition, ball binding and bounds | **merged** (#18) |
 > | D: lowering velocity, negation, edge events and assignment | **merged** (#21) |
 > | E: `examples/rally/`, behaviour tests, Stella review | **merged** (#24) |
-> | F: the golden, recorded from the compiler after the field band matches the reference | **done**: every rule reached. Recorded again for the new serve on 2026-12-20: 521 frames, not yet reviewed in Stella |
+> | F: the golden, recorded from the compiler after the field band matches the reference | **done**: every rule reached. Recorded again for the new serve on 2026-12-20: 521 frames, reviewed in Stella by the coordinator (two captures; the frames were not stepped one by one) |
 > | G: the SPEC updates | **next** |
 >
 > **Decisions that are easy to get wrong:**

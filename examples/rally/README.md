@@ -46,8 +46,8 @@ court. The first serve, at power-on, goes from in front of the left paddle to th
   beside the left paddle's art; after a miss on the left, at x 134, one column short of the
   right paddle's. So it crosses 121 columns to reach the right paddle and 120 to reach the left.
   From y 45 heading down it bounces off the bottom first, and whoever missed can reach it from
-  anywhere: the serve trials of 2026-12-20 found at least 55 frames to spare, and 124 on the
-  first serve.
+  anywhere, with about 53 to 55 frames to spare, depending on how the player aims, and 124 on
+  the first serve (the serve trials of 2026-12-20, and an independent check in review).
 - **y is counted from the bottom.** A larger y is higher on the screen, and names the object's
   top row.
 
