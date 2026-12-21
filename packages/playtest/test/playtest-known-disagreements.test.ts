@@ -151,7 +151,7 @@ describe('games it now refuses', () => {
     // The playtester cannot see the last three: its interpreter clips the art as the ROM did.
     ['E513', 'a tank above its field', edited(source, 'at (40, 120)', 'at (40, 185)')],
     ['E513', 'a tank cut off by the bottom wall', edited(source, 'at (40, 120)', 'at (40, 3)')],
-    ['E513', 'a ball above its field', edited(rally, '2x4 at (75, 96)', '2x4 at (75, 185)')],
+    ['E513', 'a ball above its field', edited(rally, '2x4 at (14, 45)', '2x4 at (14, 185)')],
   ])('%s: %s', (code, _, text) => {
     let found: readonly string[] = [];
     try {

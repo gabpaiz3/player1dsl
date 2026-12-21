@@ -25,6 +25,7 @@ const USAGE = [
   '  check <path>    parse, type-check, and report the RAM and scanline budgets',
   '  fmt <path>      rewrite the file in canonical form',
   '  fmt --check     report whether formatting would change anything',
+  '  build <path>    compile to a ROM: [--static] [-o|--output <file>]',
 ].join('\n');
 
 function isP1Error(error: unknown): error is P1Error {
@@ -62,15 +63,31 @@ export async function run(argv: readonly string[]): Promise<number> {
     return 2;
   }
 
-  const checkOnly = rest.includes('--check');
-  const outputAt = rest.findIndex((a) => a === '-o' || a === '--output');
-  const output = outputAt === -1 ? null : (rest[outputAt + 1] ?? null);
-  // `outputAt + 1` is the value of -o, not a positional. Guarded on -1, because
-  // an absent flag would otherwise make index 0 the excluded one and silently
-  // eat the path argument.
-  const positional = rest.filter(
-    (a, i) => !a.startsWith('-') && (outputAt === -1 || i !== outputAt + 1),
-  );
+  // Every flag is read here or refused. `-o=x` and `--output=x` used to be
+  // dropped as unknown, and the ROM went to build/<name>.bin without a word.
+  let checkOnly = false;
+  let staticOnly = false;
+  let output: string | null = null;
+  const positional: string[] = [];
+  for (let i = 0; i < rest.length; i += 1) {
+    const arg = rest[i] ?? '';
+    const joined = /^(-o|--output)=(.*)$/.exec(arg);
+    if (arg === '--check') checkOnly = true;
+    else if (arg === '--static') staticOnly = true;
+    else if (arg === '-o' || arg === '--output' || joined) {
+      if (!joined) i += 1;
+      const value = joined ? (joined[2] ?? '') : (rest[i] ?? '');
+      if (!/^\s*[^\s-]/.test(value)) {
+        console.error(`${joined?.[1] ?? arg} needs a file after it`);
+        return 2;
+      }
+      output = value;
+    } else if (arg.startsWith('-')) {
+      console.error(`unknown option ${arg}`);
+      console.error(USAGE);
+      return 2;
+    } else positional.push(arg);
+  }
   const target = positional[0];
   if (!target) {
     console.error(USAGE);
@@ -118,7 +135,7 @@ export async function run(argv: readonly string[]): Promise<number> {
       // static-build.test.ts compares it against golden frame 0 and a flag that
       // silently started meaning "with rules" would leave that test measuring
       // something else while still passing.
-      const { rom, ledger, budget } = build(ir, { static: rest.includes('--static') });
+      const { rom, ledger, budget } = build(ir, { static: staticOnly });
       const out = output ?? join('build', `${basename(path).replace(/\.p1$/, '')}.bin`);
       mkdirSync(dirname(out), { recursive: true });
       writeFileSync(out, rom);

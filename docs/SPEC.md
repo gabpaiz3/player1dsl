@@ -77,6 +77,8 @@ The source language has four layers, all available in one project:
 
 ### 4.2 Core declarations
 
+*A sketch of where the language is going, not what `p1 check` reads today: `playfield road` and `score at top_right` are not forms it has. Every actor and score still carries its `color`, which the parser requires (`E116`).*
+
 ```p1
 game "Canyon Run"
 target ntsc
@@ -104,8 +106,8 @@ sprite jeep 8x12:
 scene play:
   background sky
   playfield road, mode reflect
-  actor jeep_player uses jeep at (76, 150) controls joystick1
-  score at top_right
+  actor jeep_player uses jeep at (76, 150) color player controls joystick1
+  score at top_right color ground
 ```
 
 Data types in v0.1: `bool`, `byte` (0–255), signed `int8`, fixed-point `position`, `color`, `sprite`, `sound`, and bounded arrays. Types and bounds are deliberately small enough to map predictably into RAM.
@@ -153,15 +155,17 @@ The conventional contract is to read latches after the visible region and clear 
 
 A scene is a complete rendering/update policy. A scene contains one or more vertical `band`s. Bands express areas whose display behavior is stable, such as a score row, play area, river, or ground.
 
+*A sketch of where the language is going, not what `p1 check` reads today: `style bcd`, `from 12 to 180`, `resolution`, `swarm` and `lives` are not built. Every actor and score still carries its `color`, which the parser requires (`E116`).*
+
 ```p1
 scene play:
   band hud height 12:
-    score at (124, 2) style bcd
+    score at (124, 2) style bcd color hud
 
   band field from 12 to 180:
     background sky
     playfield terrain, mode reflect, resolution 2
-    actor player_ship uses ship at (72, 144)
+    actor player_ship uses ship at (72, 144) color ship
     swarm invaders uses invader count 12 strategy auto
 
   band footer height 12:
@@ -440,9 +444,11 @@ emits a ROM without saying how it spent 192 scanlines gives nobody anything to c
 
 Score is a first-class display primitive, not a collection of ordinary actors. v0.1 ships a compact, low-resource `score` kernel that renders fixed-width BCD scores, at most two to a band, using player graphics and timing-compatible digit data. It reserves a documented scanline/cycle budget and exposes the trade-off in the report.
 
+*A sketch of where the language is going, not what `p1 check` reads today: `top_center`, `style bcd` and `value` are not forms it has; today a score reads `score NAME at (X, Y) [digits N] [start N] color C`. Every actor and score still carries its `color`, which the parser requires (`E116`).*
+
 ```p1
-score at top_center style bcd digits 4 value score
-score opponent_score at top_right style bcd digits 2 value opponent_score
+score at top_center style bcd digits 4 value score color hud
+score opponent_score at top_right style bcd digits 2 value opponent_score color hud
 ```
 
 A score may sit in any band, not only the first: a band holds at most two scores (they take
