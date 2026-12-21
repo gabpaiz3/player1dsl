@@ -227,7 +227,7 @@ describe('layout: a lanes block', () => {
   /** layout, the ledger and checkLayout, as p1 check runs them. */
   const accepted = (text: string) => {
     const g = game(text);
-    const ir = layout(g.scene);
+    const ir = layout(g.scene, g.sprites);
     const ledger = buildLedger(ir);
     checkLayout(g, ir, ledger);
     return { game: g, ir, ledger };
@@ -384,7 +384,8 @@ describe('layout: a lanes block', () => {
     expect(found.map((d) => d.code)).toEqual(['E517']);
     expect(found[0]?.message).toContain('354');
     expect(found[0]?.message).toContain('"road"');
-    expect(buildLedger(layout(game(read(ONE_LANE)).scene)).rows.at(-1)?.lines).toBe(177);
+    const one = game(read(ONE_LANE));
+    expect(buildLedger(layout(one.scene, one.sprites)).rows.at(-1)?.lines).toBe(177);
   });
 
   it('accepts two lanes, of 88 and 89 lines, in 178 bytes of art', () => {

@@ -257,6 +257,11 @@ describe('p1 check accepts a lanes block, and p1 build refuses it until the kern
       16, 16, 16, 16, 16, 16, 16, 16, 16, 17,
     ]);
     expect(out).toContain('192 of 192 visible scanlines');
+    // The logical/physical split, printed: the crosser and the traffic are
+    // TIA objects too, placed where the lane kernel places them.
+    expect(out).toContain(
+      '  road     frog -> p0 (placed after the HUD), traffic -> p1 (placed at each traffic boundary)',
+    );
   });
 
   it('p1 check gives E515 with the line count for 20 lanes', async () => {

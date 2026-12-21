@@ -15,7 +15,7 @@ function edited(text: string, from: string, to: string): string {
 
 function refusals(text: string): Diagnostic[] {
   const game = check(parse(text, 'latches.p1'));
-  return sharedLatches(game, layout(game.scene));
+  return sharedLatches(game, layout(game.scene, game.sprites));
 }
 
 describe('digitsCanTouch', () => {

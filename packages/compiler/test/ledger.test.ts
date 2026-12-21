@@ -143,7 +143,10 @@ describe('formatLedger', () => {
  * frame, derived"; rows are frame lines, visible + 40.
  */
 describe('the line ledger for lanes', () => {
-  const lanesLedger = (text: string) => buildLedger(layout(check(parse(text, 'lanes.p1')).scene));
+  const lanesLedger = (text: string) => {
+    const game = check(parse(text, 'lanes.p1'));
+    return buildLedger(layout(game.scene, game.sprites));
+  };
   const rowsOf = (text: string) =>
     lanesLedger(text).rows.map((r) => [r.kind, r.lane ?? null, r.lines, r.firstLine]);
 

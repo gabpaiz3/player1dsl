@@ -59,8 +59,9 @@ import type {
   ScoreIr,
   SpriteIr,
 } from './ir.ts';
+import { laneArt } from './lanes.ts';
 import { sharedLatches } from './latches.ts';
-import { type LayoutIr, layout, type RowGroup } from './layout.ts';
+import { type LayoutIr, laneSprites, layout, type RowGroup } from './layout.ts';
 import { buildLedger, type Ledger, type LedgerRow } from './ledger.ts';
 import { allocateRam, kernelScratch, type RamMap } from './ram.ts';
 import {
@@ -428,11 +429,18 @@ export function allocateGameRam(game: GameIr, objects: number, scores: number): 
   return allocateRam([...game.variables, ...kernelScratch(objects, scores)]);
 }
 
-/** The widest band's object count: how many graphics bytes the kernel needs. */
+/**
+ * The widest band's object count: how many graphics bytes the kernel needs. A
+ * lanes block counts as a band: its crosser and its traffic are two objects.
+ * Never `Math.max()` of nothing, which is -Infinity: a scene with no band is
+ * either refused (E518) or has nothing to draw.
+ */
 export function kernelObjects(ir: LayoutIr, scene: SceneIr): number {
-  return Math.max(
-    ...scene.bands.map((band) => ir.bindings.filter((b) => b.band === band.name).length),
-  );
+  const regions = [
+    ...scene.bands.map((band) => band.name),
+    ...(scene.lanes ? [scene.lanes.name] : []),
+  ];
+  return Math.max(0, ...regions.map((name) => ir.bindings.filter((b) => b.band === name).length));
 }
 
 /**
@@ -926,7 +934,7 @@ const SCORE_WRAP = 10;
 
 export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const scene = game.scene;
-  const ir = layout(scene);
+  const ir = layout(scene, game.sprites);
   const ledger = buildLedger(ir);
 
   // The ledger is built from these row groups in order, so the two lists line
@@ -939,6 +947,18 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   }
 
   checkLayout(game, ir, ledger);
+
+  // Lane crossing, phase C: laid out and checked, and not yet emitted.
+  if (game.scene.lanes) {
+    throw new P1Error([
+      {
+        code: 'E515',
+        message: `lanes block "${game.scene.lanes.name}": the lane kernel is not emitted yet`,
+        span: game.scene.lanes.span,
+        hint: "`p1 check` lays it out; lane crossing's phase C emits it",
+      },
+    ]);
+  }
 
   const objects = kernelObjects(ir, scene);
   const ram = allocateGameRam(game, objects, scene.scores.length);
@@ -1279,6 +1299,67 @@ function undrawableY(game: GameIr, ir: LayoutIr, ledger: Ledger): Diagnostic[] {
   });
 }
 
+/** One 6502 page: the most the lane art may span (E517). */
+const PAGE_BYTES = 256;
+
+/**
+ * E516 and E517, reported together: a lanes block the lane kernel would draw
+ * wrong.
+ *
+ * E516: art not shorter than a lane it is drawn in. "The picture" centres art
+ * with at least one blank row below it, so a lane of H lines holds at most
+ * H - 1 rows. Only an AUTHORED height can fail here: the ledger refused shared
+ * lanes too short for their art already (E515). One diagnostic per lane and
+ * sprite, the crosser first, each at its lane.
+ *
+ * E517: art that does not fit on one page. Every `(ptr),y` read must stay on
+ * its page or the lane loop is 20 cycles, and `LaneLines` counts Y down with
+ * `bpl`, which no lane over 128 lines survives. `LaneBlank` and the crosser's
+ * region are each at least the tallest lane, so one page check covers both.
+ */
+function lanesUndrawable(game: GameIr, ledger: Ledger): Diagnostic[] {
+  const lanes = game.scene.lanes;
+  if (!lanes) return [];
+  const art = laneArt(game, ledger);
+  const tooTall = lanes.lanes.flatMap((lane): Diagnostic[] => {
+    const lines = art.heights[lane.index] ?? 0;
+    return laneSprites(lanes, lane.index).flatMap((name): Diagnostic[] => {
+      const rows = game.sprites.find((s) => s.name === name)?.height ?? 0;
+      if (rows < lines) return [];
+      const named = lane.name === null ? '' : ` ("${lane.name}")`;
+      return [
+        {
+          code: 'E516',
+          message:
+            `sprite "${name}" is ${rows} rows, and lane ${lane.index}${named} is ${lines} lines; ` +
+            'art must be shorter than its lane',
+          span: lane.span,
+          hint:
+            'art is centred with at least one blank row below it, so a lane of H lines holds ' +
+            'art of at most H - 1 rows',
+        },
+      ];
+    });
+  });
+  const overPage: Diagnostic[] =
+    art.bytes <= PAGE_BYTES
+      ? []
+      : [
+          {
+            code: 'E517',
+            message:
+              `lanes block "${lanes.name}" needs ${art.bytes} bytes of art, and one page holds ` +
+              `${PAGE_BYTES}`,
+            span: lanes.span,
+            hint:
+              `the page holds ${art.tallest} blank rows for the tallest lane, then each sprite ` +
+              'padded to the tallest lane it is drawn in. Use more lanes, shorter ones, or fewer ' +
+              'distinct traffic sprites.',
+          },
+        ];
+  return [...tooTall, ...overPage];
+}
+
 /**
  * Every refusal that needs the layout and the ledger but no rule lowered.
  *
@@ -1289,6 +1370,7 @@ export function checkLayout(game: GameIr, ir: LayoutIr, ledger: Ledger): void {
   const diagnostics = [
     ...ballKernelHeights(game, ledger),
     ...undrawableY(game, ir, ledger),
+    ...lanesUndrawable(game, ledger),
     ...sharedLatches(game, ir),
   ];
   if (diagnostics.length > 0) throw new P1Error(diagnostics);

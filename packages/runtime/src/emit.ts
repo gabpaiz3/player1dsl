@@ -513,7 +513,21 @@ const EMITTERS: Readonly<
   'two-sprite-ball-field': { entry: emitBallEntry, loop: emitBallLoop },
   'solid-run': { run: emitRun },
   'bcd-score-band': { glyphs: emitGlyphs },
+  'lane-kernel': {
+    'lane-entry': laneKernelPending,
+    'lane-boundary': laneKernelPending,
+    lane: laneKernelPending,
+  },
 };
+
+/**
+ * Lane crossing's phase C lays lanes out (Task 3) before it emits them
+ * (Task 4). `build()` refuses a lanes block with E515 before any row group is
+ * emitted, so nothing reaches this; it throws rather than drawing nothing.
+ */
+function laneKernelPending(ctx: EmitContext): RowGroupCode {
+  throw new Error(`the lane kernel's ${ctx.kind} code is not written yet`);
+}
 
 export function emitRowGroup(entry: TemplateEntry, ctx: EmitContext): RowGroupCode {
   const byKind = EMITTERS[entry.id];

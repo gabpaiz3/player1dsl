@@ -9,6 +9,8 @@
 import { type Diagnostic, P1Error, type Span } from '@player1dsl/parser';
 import {
   type BandRequirement,
+  LANE_BOUNDARY_LINES,
+  LANES_AFTER_HUD_LINES,
   type ObjectBinding,
   POSITIONABLE_X_MAX,
   type RowGroupKind,
@@ -17,7 +19,7 @@ import {
   type TemplateEntry,
   type TiaObject,
 } from '@player1dsl/runtime';
-import type { BandIr, PlayfieldIr, SceneIr } from './ir.ts';
+import type { BandIr, LanesIr, PlayfieldIr, SceneIr, SpriteIr } from './ir.ts';
 
 /** The player objects, in the order bands claim them. */
 const PLAYER_OBJECTS: readonly TiaObject[] = ['p0', 'p1'];
@@ -181,9 +183,14 @@ function ballStateConflicts(scene: SceneIr): Diagnostic[] {
  * is 263 lines from the first frame. MEASURED in our emulator and Stella.
  */
 function unplaceableX(scene: SceneIr): Diagnostic[] {
+  // The crosser is placed with PosObjectX after the HUD, so it is held to the
+  // same limit. Traffic is placed with PosLaneX, which reaches 159: the
+  // design's one exception.
+  const crosser = scene.lanes?.crosser;
   const holders = [
     ...scene.scores.map((s) => ({ name: `score ${s.name}`, x: s.x, span: s.span })),
     ...scene.actors.map((a) => ({ name: a.name, x: a.x, span: a.span })),
+    ...(crosser ? [{ name: crosser.name, x: crosser.x, span: crosser.span }] : []),
   ];
   return holders
     .filter((h) => h.x > POSITIONABLE_X_MAX)
@@ -217,8 +224,12 @@ export interface RowGroup {
   readonly kind: RowGroupKind;
   /** The catalog entry that draws it, or null for compiler-derived groups. */
   readonly template: string | null;
-  /** A line count, or 'remainder' for the one group that absorbs the slack. */
-  readonly lines: number | 'remainder';
+  /**
+   * A line count; 'remainder' for the one group that absorbs the slack; or
+   * 'shared' for a lane without a height, which shares what is left equally
+   * with the others (the ledger solves both).
+   */
+  readonly lines: number | 'remainder' | 'shared';
   readonly band: string;
   readonly source: LineSource;
   readonly note: string;
@@ -232,6 +243,14 @@ export interface RowGroup {
    * cost and the code come to disagree.
    */
   readonly moves?: readonly ObjectBinding[];
+  /** The lane's index, from 0 at the top. `lane` and `lane-boundary` groups only. */
+  readonly lane?: number;
+  /**
+   * The fewest lines a `lane` group can have: its tallest art, plus the blank
+   * row below it that "The picture" requires. The ledger refuses shared lanes
+   * shorter than this (E515).
+   */
+  readonly minLines?: number;
 }
 
 export interface LayoutIr {
@@ -384,23 +403,13 @@ function wallRun(band: BandIr, playfield: PlayfieldIr): RowGroup {
   };
 }
 
-export function layout(scene: SceneIr): LayoutIr {
-  // E515: no kernel draws a lanes block yet, so every one is refused here,
-  // the path `p1 check` and `p1 build` both take, as E508 refused every block
-  // until rally's phase C. Lane crossing's phase C narrows it to more lanes
-  // than fit.
-  if (scene.lanes) {
-    throw new P1Error([
-      {
-        code: 'E515',
-        message: `lanes block "${scene.lanes.name}" cannot be drawn yet`,
-        span: scene.lanes.span,
-        hint:
-          "no kernel draws lanes until lane crossing's phase C: the lane kernel, and the " +
-          'line ledger for its boundaries, are not built',
-      },
-    ]);
-  }
+/**
+ * `sprites` is the game's, and only a lanes block reads it: a lane's fewest
+ * lines are its tallest art's rows plus one, and the scene IR names a lane's
+ * sprites without their heights.
+ */
+export function layout(scene: SceneIr, sprites: readonly SpriteIr[] = []): LayoutIr {
+  if (scene.lanes) return layoutLanes(scene, scene.lanes, sprites);
   const bindings = bindObjects(scene);
   const rowGroups: RowGroup[] = [];
   const vblank: ObjectBinding[] = [];
@@ -446,4 +455,122 @@ export function layout(scene: SceneIr): LayoutIr {
   }
 
   return { bands: scene.bands, rowGroups, bindings, vblank };
+}
+
+/** Every sprite a lane draws, by name: the crosser's in every lane, and its traffic's. */
+export function laneSprites(lanes: LanesIr, index: number): string[] {
+  const traffic = lanes.lanes[index]?.traffic;
+  return [lanes.crosser.sprite, ...(traffic ? [traffic.sprite] : [])];
+}
+
+/**
+ * A lanes block below its band of scores (lane crossing, phase C).
+ *
+ * The band is the HUD, its objects placed in vertical blank as a first band's
+ * are. Then the lane kernel's row groups, top down: the three lines after the
+ * HUD, where the crosser is placed once; and for each lane, two boundary lines
+ * if it has traffic, then its own lines. The checker has already refused every
+ * other shape beside a lanes block (E231): a second band, a band below the
+ * lanes, or a band holding anything but scores.
+ *
+ * The crosser is bound to P0 and `traffic` to P1, with the lanes block's name
+ * as their band, even when no lane has traffic: `when frog hits traffic` is
+ * accepted there, and `sharedLatches` needs every holder bound (decision 7).
+ * Neither goes in `vblank`: the crosser is placed after the HUD, and each car
+ * at its boundary.
+ */
+function layoutLanes(scene: SceneIr, lanes: LanesIr, sprites: readonly SpriteIr[]): LayoutIr {
+  const [band] = scene.bands;
+  if (!band) {
+    throw new P1Error([
+      {
+        code: 'E518',
+        message: `lanes block "${lanes.name}" needs a band of scores above it`,
+        span: lanes.span,
+        hint:
+          "lane crossing's phase C2 draws lanes without one. Until then, put a `band` of " +
+          'scores with a `height` above the lanes.',
+      },
+    ]);
+  }
+  if (band.height === null) {
+    throw new P1Error([
+      {
+        code: 'E502',
+        message:
+          `band "${band.name}" has no height, and lanes block "${lanes.name}" already takes ` +
+          'the lines the band would leave',
+        span: band.span,
+        hint: 'give the band a height: the lanes share whatever it leaves',
+      },
+    ]);
+  }
+
+  const hud = bindObjects(scene);
+  const bindings: ObjectBinding[] = [
+    ...hud,
+    { holder: lanes.crosser.name, object: 'p0', band: lanes.name, span: lanes.crosser.span },
+    { holder: 'traffic', object: 'p1', band: lanes.name, span: lanes.span },
+  ];
+
+  const rows = (name: string): number => {
+    const sprite = sprites.find((s) => s.name === name);
+    // The checker refused an unknown sprite (E210); this is a caller that did
+    // not pass the game's sprites.
+    if (!sprite)
+      throw new Error(`layout() needs the game's sprites to lay out lanes: no "${name}"`);
+    return sprite.height;
+  };
+
+  const kernel = (kind: RowGroupKind) =>
+    pick({
+      band: lanes.name,
+      kind,
+      objects: 2,
+      copies: 'hardware-nusiz',
+      ball: false,
+      playfield: false,
+      span: lanes.span,
+    }).id;
+
+  const rowGroups: RowGroup[] = [
+    ...decompose(band, undefined, hud, false),
+    {
+      kind: 'lane-entry',
+      template: kernel('lane-entry'),
+      lines: LANES_AFTER_HUD_LINES,
+      band: lanes.name,
+      source: 'template',
+      note: `after the HUD: two background lines, then black; ${lanes.crosser.name} placed`,
+      span: lanes.span,
+    },
+  ];
+  for (const lane of lanes.lanes) {
+    const named = lane.name === null ? '' : ` (${lane.name})`;
+    if (lane.traffic) {
+      rowGroups.push({
+        kind: 'lane-boundary',
+        template: kernel('lane-boundary'),
+        lines: LANE_BOUNDARY_LINES,
+        band: lanes.name,
+        source: 'template',
+        note: `above lane ${lane.index}: the lane above's colour, then black; its traffic placed`,
+        span: lane.span,
+        lane: lane.index,
+      });
+    }
+    rowGroups.push({
+      kind: 'lane',
+      template: kernel('lane'),
+      lines: lane.height ?? 'shared',
+      band: lanes.name,
+      source: lane.height === null ? 'solved' : 'authored',
+      note: `lane ${lane.index}${named}, colour $${hex2(lane.color)}${lane.traffic ? ', traffic' : ''}`,
+      span: lane.span,
+      lane: lane.index,
+      minLines: Math.max(...laneSprites(lanes, lane.index).map(rows)) + 1,
+    });
+  }
+
+  return { bands: scene.bands, rowGroups, bindings, vblank: hud };
 }
