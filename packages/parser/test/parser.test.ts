@@ -247,6 +247,21 @@ describe('parser', () => {
     }
   });
 
+  // The colour's hint gave a block actor the sprite form, `uses ART`.
+  it('gives a colourless block actor the block form, not the sprite form', () => {
+    const src = `${header}scene s:\n  background b\n\n  band f:\n    actor a is block 2x4 at (1, 2)\n`;
+    try {
+      parse(src, 't.p1');
+      throw new Error('should have thrown');
+    } catch (error) {
+      if (!(error instanceof P1Error)) throw error;
+      const [found] = error.diagnostics;
+      expect(found?.code).toBe('E116');
+      expect(found?.hint).toContain('`actor NAME is block WxH at (X, Y) color C');
+      expect(found?.hint).not.toContain('uses ART');
+    }
+  });
+
   it('rejects a move by anything but velocity', () => {
     expect(() =>
       parse(`${header}every frame:\n  puck moves by magic within field\n`, 't.p1'),
