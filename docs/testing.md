@@ -32,8 +32,8 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-1207 tests across 73 files (8 of them skipped where DASM is not installed), regenerated from
-the suite on 2026-12-20. It had said 1189 before the second batch of follow-ups, 1188 before rally's new serve added one, 1165 across 72 and 1155 across 71 earlier the same day, 782
+1225 tests across 73 files (8 of them skipped where DASM is not installed), regenerated from
+the suite on 2026-12-20. It had said 1207 before the third batch of follow-ups, 1189 before the second, 1188 before rally's new serve added one, 1165 across 72 and 1155 across 71 earlier the same day, 782
 across 59 on 2026-12-19, and 116 across 14 before that,
 which had been false for months. Regenerate it from `vitest --reporter=json` rather than
 editing counts by hand. They fall into four layers, and the layering matters: each one is
