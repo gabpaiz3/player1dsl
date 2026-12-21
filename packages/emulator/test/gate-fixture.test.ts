@@ -11,6 +11,7 @@ import { afterAll, it } from 'vitest';
  *   empty     -- no tests at all
  *   skip      -- its one test skipped
  *   unhandled -- a promise rejected after its test returned
+ *   two       -- a second test, so that a filter can leave one of two unrun
  */
 const how = process.env.P1_GATE_FIXTURE;
 if (how === 'throw') throw new Error('the gating file failed at import');
@@ -26,4 +27,5 @@ if (how !== 'empty') {
     // status says anything went wrong.
     if (how === 'unhandled') setTimeout(() => Promise.reject(new Error('rejected unhandled')), 0);
   });
+  if (how === 'two') it('runs too', () => {});
 }

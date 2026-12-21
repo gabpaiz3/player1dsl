@@ -166,8 +166,9 @@ SPEC §4 already shows syntax for several of these. That syntax is a sketch, not
 
 **These valid games stopped the build with an internal error, not a diagnostic.** They are not
 the silent kind above, so the playtester does not hold them. `packages/assembler/test/assemble.test.ts`
-holds the cause, and `packages/compiler/test/build.test.ts` builds one of the six scenes. The other
-five were built and played once, on 2026-12-20, and are not committed:
+holds the cause, and `packages/compiler/test/build.test.ts` builds all six scenes; each throws there
+with the assembler from before #32 swapped in. The other five were also built and played once by
+hand, on 2026-12-20, before they were tests:
 
 | Game | What was wrong | Now |
 |---|---|---|
