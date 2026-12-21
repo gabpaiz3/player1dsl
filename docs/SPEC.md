@@ -420,18 +420,19 @@ p1 import-rom path/to/game.bin --assist llm --output recovered-game
 
 `p1 run` selects Stella from `P1_EMULATOR` or the platform configuration. It must accept an explicit emulator executable so no user-specific installation path is assumed.
 
-**Implemented today:** `p1 check`, `p1 fmt`, and `p1 build --static`.
+**Implemented today:** `p1 check`, `p1 fmt`, and `p1 build`, with or without `--static`.
 
 ```text
-p1 build --static <path> [-o build/<name>.bin]
+p1 build [--static] <path> [-o build/<name>.bin]
 ```
 
+`p1 build` lowers the rules: the ROM reads the joysticks, moves, collides and scores.
 `--static` renders the scene's initial state and nothing else: no input, no collisions, no
-scoring. It is **required** rather than defaulted, because a build flag that defaults to the
-only mode implemented silently becomes the default forever; naming it makes dynamic builds an
-addition rather than a change of meaning. The command prints the line ledger alongside the
-byte count — a build that emits a ROM without saying how it spent 192 scanlines gives nobody
-anything to check it against.
+scoring. It came first, and was **required** while it was the only mode, because a build flag
+that defaults to the only mode implemented silently becomes the default forever. It stays
+reachable by name: `static-build.test.ts` holds it to golden frame 0. Either way the command
+prints the line ledger and the vertical-blank budget alongside the byte count — a build that
+emits a ROM without saying how it spent 192 scanlines gives nobody anything to check it against.
 
 `scripts/stella.sh` builds and opens the result, honouring `P1_EMULATOR`.
 
@@ -544,10 +545,10 @@ player1dsl/
 ├── packages/
 │   ├── emulator/                 # (exists) 6507 + TIA + RIOT, frame timing, TIA tracing
 │   ├── assembler/                # (exists) 6502 assembler, byte parity with DASM
-│   ├── cli/                      # (exists) p1 check, p1 fmt, p1 build --static
+│   ├── cli/                      # (exists) p1 check, p1 fmt, p1 build [--static]
 │   ├── parser/                   # (exists) lexer, parser, formatter, AST, diagnostics
 │   ├── compiler/                 # (exists) checker, game IR, RAM allocator, layout IR,
-│   │                             #          line ledger, static build; rule lowering to come
+│   │                             #          line ledger, rule lowering, build
 │   ├── runtime/                  # (exists) kernel template catalog, selector, emitter,
 │   │                             #          frame driver -- everything MEASURED lives here
 │   ├── playtest/                 # (exists) plays a compiled ROM against an independent
@@ -677,7 +678,7 @@ with an existing one.
 | Range | Layer | Examples |
 |---|---|---|
 | `E0xx` | lexer | indentation, unterminated constructs |
-| `E1xx` | parser | unexpected token, repeated attribute, `E136` a `touches` edge that is not `top`, `bottom`, `left` or `right`, `E137` something other than a `lane` line or the crosser in a `lanes` block (a playfield there included), `E138` a lane line that does not read `lane [NAME] [height N] color C [with ART at X color C moving left\|right speed N [copies N close\|medium\|wide]]` |
+| `E1xx` | parser | unexpected token, repeated attribute, `E116` a playfield, actor or score with no `color`, `E136` a `touches` edge that is not `top`, `bottom`, `left` or `right`, `E137` something other than a `lane` line or the crosser in a `lanes` block (a playfield there included), `E138` a lane line that does not read `lane [NAME] [height N] color C [with ART at X color C moving left\|right speed N [copies N close\|medium\|wide]]` |
 | `E2xx` | checker | undefined name, type mismatch, `E219` movement bounded by (or `touches` the edges of) a band the actor does not live in, `E220` a block size the hardware cannot draw (width not 1, 2, 4 or 8; height not 1–192), `E221` negation of a state that is not `int8`, `E222` `moves by velocity` on an actor that declares none, `E223` a `hits` rule between actors of two bands, which never meet, `E224` `mode asymmetric`, not supported yet, `E230` band feasibility. Lanes (§4.4): `E231` a band beside a `lanes` block other than one band of scores above it (a band below, a second band, a band holding an actor or playfield) or a second `lanes` block, `E232` a `lanes` block with no crosser or with two, `E233` traffic in the crosser's starting lane or in the top lane, `E234` a traffic speed that is not 1, 2 or 3, `E235` a block as crosser or as traffic, `E236` an older form on a crosser (`moves`, `touches`, `velocity`) or a rule that writes the crosser's x, lane or held flag, or a car's x, `E237` `copies` other than 2 or 3, or `copies 3 wide`, `E238` `traffic` as an actor's or crosser's name, `E239` no lane or `lanes` block by that name, or a lanes form in a scene without one, `E240` `returns to` a lane other than the crosser's starting lane, `E241` a lanes form on the wrong subject (only the crosser hops, reaches, returns and hits traffic, as `CROSSER hits traffic`; only `traffic` moves by its own speed), `E242` two lanes with one name |
 | `E3xx` | RAM allocator | out of zero page, stack reservation exceeded |
 | `E4xx` | CLI | ambiguous project path |

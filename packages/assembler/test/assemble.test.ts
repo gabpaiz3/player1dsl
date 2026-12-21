@@ -248,6 +248,27 @@ describe('a name defined twice', () => {
     );
   });
 
+  // The two values are judged once addresses settle, not on the pass that saw
+  // them differ. `lda zp` is 3 bytes on pass 0, so `L` sits at $F003 there and
+  // disagrees with `L = $F002`; once `zp` is known, the load is 2 bytes and the
+  // two agree. A check made on every pass refused this valid source at line 4.
+  it('accepts a name whose two values differ on an early pass and agree once settled', () => {
+    const label = assembleSource(
+      '    org $F000\n    lda zp\nL   nop\nL = $F002\nzp = $80\n',
+      'x.asm',
+    );
+    expect([...label.rom]).toEqual([0xa5, 0x80, 0xea]);
+    expect(label.passes).toBeGreaterThan(2); // it did move: pass 0 disagreed
+    // An equate read before the label and again after it: the first sees the
+    // last pass's `L`, the second this pass's.
+    const equate = assembleSource(
+      '    org $F000\nV = L\n    lda zp\nL   nop\nV = L\nzp = $80\n',
+      'x.asm',
+    );
+    expect([...equate.rom]).toEqual([0xa5, 0x80, 0xea]);
+    expect(equate.symbols.get('V')).toBe(0xf002);
+  });
+
   it('names the other file when the two definitions are in different files', () => {
     const dir = mkdtempSync(join(tmpdir(), 'p1-asm-'));
     writeFileSync(join(dir, 'inc.asm'), 'a = 1\n');

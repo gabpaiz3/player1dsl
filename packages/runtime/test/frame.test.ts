@@ -100,7 +100,7 @@ describe('emitFrame', () => {
   // colour clock 66 of 68.
   it('leaves nothing between the last vertical blank WSYNC and the VBLANK write', () => {
     const lines = frame().map((l) => l.split(';')[0]?.trim() ?? '');
-    const write = lines.findIndex((l) => l === 'sta VBLANK');
+    const write = lines.indexOf('sta VBLANK');
     expect(lines[write - 1]).toBe('sta WSYNC');
   });
 });

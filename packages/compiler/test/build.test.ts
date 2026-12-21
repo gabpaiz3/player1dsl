@@ -447,6 +447,200 @@ when ball0 touches b0 left or right:
   it('builds a borderless field with a ball above two 2-tank bands', () => {
     expect(build(check(parse(SCENE, 'lab.p1'))).rom.byteLength).toBe(4096);
   });
+
+  /**
+   * The other five scenes found that day, each also thrown on at a branch that
+   * settles in range (139 to 142 bytes before #32), and built by hand once
+   * since. They share the scene above's palette and sprites. As above, the
+   * assembler tests hold the cause; these hold the scenes, until the kernel's
+   * layout changes under them.
+   */
+  const header = SCENE.slice(0, SCENE.indexOf('scene sc:'));
+  it.each([
+    [
+      'a ball alone, over a 2-tank band with a ball, over a 2-tank band',
+      `scene sc:
+  background background
+
+  band b0 height 24:
+    actor ball0 is block 2x4 at (100, 11) color wall velocity (1, 1)
+
+  band b1 height 24:
+    actor a0 uses s1 at (21, 11) color r0 controls joystick1
+    actor a1 uses s0 at (66, 11) color r1 controls joystick2
+    actor ball1 is block 2x4 at (89, 11) color wall velocity (1, 1)
+
+  band b2:
+    actor a2 uses s1 at (30, 11) color r2 controls joystick1
+    actor a3 uses s0 at (75, 11) color r3 controls joystick2
+
+every frame:
+  ball0 moves by velocity within b0
+  a0 moves with joystick1 speed 1 within b1
+  a1 moves with joystick2 speed 1 within b1
+  ball1 moves by velocity within b1
+  a2 moves with joystick1 speed 1 within b2
+  a3 moves with joystick2 speed 1 within b2
+
+when ball0 touches b0 top or bottom:
+  ball0.vy = -ball0.vy
+
+when ball0 touches b0 left or right:
+  ball0.vx = -ball0.vx
+
+when ball1 touches b1 top or bottom:
+  ball1.vy = -ball1.vy
+
+when ball1 touches b1 left or right:
+  ball1.vx = -ball1.vx
+`,
+    ],
+    [
+      'a tank and a ball, over a ball alone, over a tank',
+      `scene sc:
+  background background
+
+  band b0 height 24:
+    actor a0 uses s1 at (12, 11) color r0 controls joystick1
+    actor ball0 is block 2x4 at (100, 11) color wall velocity (1, 1)
+
+  band b1 height 24:
+    actor ball1 is block 2x4 at (89, 11) color wall velocity (1, 1)
+
+  band b2:
+    actor a1 uses s0 at (30, 11) color r1 controls joystick1
+
+every frame:
+  a0 moves with joystick1 speed 1 within b0
+  ball0 moves by velocity within b0
+  ball1 moves by velocity within b1
+  a1 moves with joystick1 speed 1 within b2
+
+when ball0 touches b0 top or bottom:
+  ball0.vy = -ball0.vy
+
+when ball0 touches b0 left or right:
+  ball0.vx = -ball0.vx
+
+when ball1 touches b1 top or bottom:
+  ball1.vy = -ball1.vy
+
+when ball1 touches b1 left or right:
+  ball1.vx = -ball1.vx
+`,
+    ],
+    [
+      'a tank and a ball, over a 2-tank band, over a 2-tank band with a ball',
+      `scene sc:
+  background background
+
+  band b0 height 24:
+    actor a0 uses s1 at (12, 11) color r0 controls joystick1
+    actor ball0 is block 2x4 at (100, 11) color wall velocity (1, 1)
+
+  band b1 height 24:
+    actor a1 uses s0 at (21, 11) color r1 controls joystick1
+    actor a2 uses s1 at (66, 11) color r2 controls joystick2
+
+  band b2:
+    actor a3 uses s0 at (30, 11) color r3 controls joystick1
+    actor a4 uses s1 at (75, 11) color r4 controls joystick2
+    actor ball2 is block 2x4 at (78, 11) color wall velocity (1, 1)
+
+every frame:
+  a0 moves with joystick1 speed 1 within b0
+  ball0 moves by velocity within b0
+  a1 moves with joystick1 speed 1 within b1
+  a2 moves with joystick2 speed 1 within b1
+  a3 moves with joystick1 speed 1 within b2
+  a4 moves with joystick2 speed 1 within b2
+  ball2 moves by velocity within b2
+
+when ball0 touches b0 top or bottom:
+  ball0.vy = -ball0.vy
+
+when ball0 touches b0 left or right:
+  ball0.vx = -ball0.vx
+
+when ball2 touches b2 top or bottom:
+  ball2.vy = -ball2.vy
+
+when ball2 touches b2 left or right:
+  ball2.vx = -ball2.vx
+`,
+    ],
+    [
+      '2 tanks and a ball, over a walled 2-tank band, over a 2-tank band',
+      `scene sc:
+  background background
+
+  band b0 height 24:
+    actor a0 uses s1 at (12, 11) color r0 controls joystick1
+    actor a1 uses s0 at (57, 11) color r1 controls joystick2
+    actor ball0 is block 2x4 at (100, 11) color wall velocity (1, 1)
+
+  band b1 height 24:
+    playfield border thickness 8, mode reflect, color wall
+    actor a2 uses s1 at (21, 11) color r2 controls joystick1
+    actor a3 uses s0 at (66, 11) color r3 controls joystick2
+
+  band b2:
+    actor a4 uses s1 at (30, 11) color r4 controls joystick1
+    actor a5 uses s0 at (75, 11) color r5 controls joystick2
+
+every frame:
+  a0 moves with joystick1 speed 1 within b0
+  a1 moves with joystick2 speed 1 within b0
+  ball0 moves by velocity within b0
+  a2 moves with joystick1 speed 1 within b1
+  a3 moves with joystick2 speed 1 within b1
+  a4 moves with joystick1 speed 1 within b2
+  a5 moves with joystick2 speed 1 within b2
+
+when ball0 touches b0 top or bottom:
+  ball0.vy = -ball0.vy
+
+when ball0 touches b0 left or right:
+  ball0.vx = -ball0.vx
+`,
+    ],
+    [
+      'a walled 2-tank band, over a tank and a ball, over a 2-tank band',
+      `scene sc:
+  background background
+
+  band b0 height 24:
+    playfield border thickness 8, mode reflect, color wall
+    actor a0 uses s1 at (12, 11) color r0 controls joystick1
+    actor a1 uses s0 at (57, 11) color r1 controls joystick2
+
+  band b1 height 24:
+    actor a2 uses s1 at (21, 11) color r2 controls joystick1
+    actor ball1 is block 2x4 at (89, 11) color wall velocity (1, 1)
+
+  band b2:
+    actor a3 uses s0 at (30, 11) color r3 controls joystick1
+    actor a4 uses s1 at (75, 11) color r4 controls joystick2
+
+every frame:
+  a0 moves with joystick1 speed 1 within b0
+  a1 moves with joystick2 speed 1 within b0
+  a2 moves with joystick1 speed 1 within b1
+  ball1 moves by velocity within b1
+  a3 moves with joystick1 speed 1 within b2
+  a4 moves with joystick2 speed 1 within b2
+
+when ball1 touches b1 top or bottom:
+  ball1.vy = -ball1.vy
+
+when ball1 touches b1 left or right:
+  ball1.vx = -ball1.vx
+`,
+    ],
+  ])('builds %s', (_, scene) => {
+    expect(header).toContain('sprite s1 8x5:'); // testing.md 3: the slice found the header
+    expect(build(check(parse(`${header}${scene}`, 'lab.p1'))).rom.byteLength).toBe(4096);
+  });
 });
 
 /**

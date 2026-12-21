@@ -97,6 +97,11 @@ function violations(text: string): string[] {
     found.push(other);
     rest = rest.replace(other, ''); // reported once, here, and not again as a path
   }
+  // And one whose argument is not a literal, which nothing above can read: what
+  // `import(where)` loads is decided at run time, so it is refused unread.
+  for (const [other] of rest.matchAll(/\b(?:import|require)\s*\(\s*[^)]*\)?/g)) {
+    found.push(other);
+  }
   // A child process runs this module and nothing else, and only by the real
   // `fileURLToPath`: imported under its own name, and not one written here.
   for (const local of processes) {
@@ -140,6 +145,8 @@ describe('the playtester is independent of the compiler', () => {
     ["export { movementBounds } from '../../runtime/src/bounds.ts';", 'bounds.ts'],
     ["const { movementBounds } = await import('@player1dsl/runtime');", '@player1dsl/runtime'],
     ["import '@player1dsl/runtime';", '@player1dsl/runtime'],
+    ['const { movementBounds } = await import(where);', 'import(where)'],
+    ['const { rules } = require(where);', 'require(where)'],
   ])('refuses %s', (line, named) => {
     const found = violations(`import { build } from '@player1dsl/compiler';\n${line}\n`);
     expect(found).toHaveLength(1);
