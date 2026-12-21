@@ -1704,7 +1704,7 @@ row's reference clock plus 3, the branch-placement allowance.
 | `max-art.p1` known-positive, lane 1's pointer `- 0`: the car on lines 1-15, `GRP1` left on the boundary's first line | **Partly wrong.** The car is on lines **0**-15: line 0 (Y = 15) reads the byte after the car's region, which is not zero. `GRP1` holds the bottom row ($DB) on **both** boundary lines, since nothing writes it until `LaneLines` |
 | `all-at-159.p1`: copies starting at 2, 18/34, 34/66, 66; every `HMOVE` after the HUD at clock 6 | Yes. Lane 2 at two close copies: `2,18` |
 | `two-lanes.p1`: 88 and 89 lines; the frog whole at `frog_x + 3`, its top row on lane line 40; `GRP1` 0 | Yes |
-| `one-score.p1`: `GRP1` 0 on the HUD, one digit at 63, lines 12-191 write for write the two-score build's | Yes. No known-positive for the `GRP1` half: lane 9 has no traffic, so `LaneLines` writes `GRP1` = 0 on every one of its lines, and removing the clean-up's `GRP1` write changes nothing |
+| `one-score.p1`: `GRP1` 0 on the HUD, one digit at 63, lines 12-191 write for write the two-score build's | Yes. No known-positive for the `GRP1` half: lane 9 has no traffic, so `LaneLines` writes `GRP1` = 0 on every one of its lines, and removing the clean-up's `GRP1` write changes nothing. Nor can it in any legal scene: a lane's last line (Y = 0) reads the blank row below the art (BELOW >= 1), so `GRP0` and `GRP1` are 0 after every last lane. The clean-up's `GRP0`/`GRP1` writes are redundant, kept by decision 3; its `NUSIZ1` write is the one a picture depends on (without it, 6 at line 40, and the P1 digit drawn three times) |
 
 Not yet seen in Stella: the compiled ROMs. `build/stella/` holds them for the orchestrator's
 spot-check (lane 2's three close copies at x 159 in `all-at-159.static.bin`).
