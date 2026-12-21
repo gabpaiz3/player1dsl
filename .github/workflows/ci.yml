@@ -20,12 +20,16 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # timeout-minutes on each job bounds a synchronous hang, which vitest's
+    # testTimeout cannot (see vitest.config.ts); GitHub's default is six hours.
+    # The slowest job, dasm-parity, takes under 2 minutes, so 30 is over ten times that.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - run: npm ci
@@ -50,12 +54,13 @@ jobs:
   # `npm run rom-manifest -- --write`; see docs/testing.md, "Goldens".
   rom-fingerprints:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - run: npm ci
@@ -69,12 +74,13 @@ jobs:
   # output present.
   dasm-parity:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - run: npm ci

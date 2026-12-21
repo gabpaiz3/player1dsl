@@ -48,15 +48,20 @@ function play(phases: readonly ScriptPhase[]): Shown[] {
 }
 
 /**
- * One rally, both scores. Paddle 1 waits, then rises into the puck's path late
- * enough that the puck is already inside the paddle's columns when they meet.
+ * One rally, both scores. Paddle 1 steps out of the first serve's way, then
+ * waits just above where the second will rise to, so the puck is already inside
+ * the paddle's columns when they meet.
  */
 const RALLY: readonly ScriptPhase[] = [
-  { frames: 115, note: 'idle: the serve passes paddle 1, p0 scores, the puck bounces off the top' },
+  { frames: 20, p1: ['up'], note: "paddle 1 rises out of the serve's way" },
   {
-    frames: 205,
-    p1: ['up'],
-    note: 'paddle 1 rises into the puck, which returns and passes paddle 0',
+    frames: 200,
+    note: 'the serve bounces off the bottom and passes under paddle 1; p0 scores and serves again',
+  },
+  { frames: 6, p1: ['down'], note: 'paddle 1 drops to just above where that serve will rise to' },
+  {
+    frames: 234,
+    note: 'the puck rises into paddle 1 and turns, bounces off the top, passes paddle 0: p1 scores',
   },
 ];
 
@@ -66,8 +71,9 @@ describe('a rally, as it is drawn', () => {
   const top = frames.map((f) => f.puck.top);
 
   it('moves the puck at all, one pixel and one line a frame, so no test below is vacuous', () => {
+    // Served right and down: further right, and further down the screen.
     expect(steps(x.slice(0, 30))).toEqual(Array.from({ length: 29 }, () => 1));
-    expect(steps(top.slice(0, 30))).toEqual(Array.from({ length: 29 }, () => -1));
+    expect(steps(top.slice(0, 30))).toEqual(Array.from({ length: 29 }, () => 1));
   });
 
   /** The first line the kernel can draw is the entry row plus two. */
@@ -77,8 +83,8 @@ describe('a rally, as it is drawn', () => {
     const edge = FIELD_ENTRY_LINE + 2;
     expect(top.slice(at - 3, at + 4)).toEqual([3, 2, 1, 0, 1, 2, 3].map((d) => edge + d));
     expect(frames[at]?.puck.rows).toHaveLength(4);
-    // Only the vertical component turned: it went on moving right throughout.
-    expect(steps(x.slice(at - 3, at + 4))).toEqual([1, 1, 1, 1, 1, 1]);
+    // Only the vertical component turned: it went on moving left throughout.
+    expect(steps(x.slice(at - 3, at + 4))).toEqual([-1, -1, -1, -1, -1, -1]);
   });
 
   it('reverses it at the bottom edge the same way', () => {
@@ -86,7 +92,7 @@ describe('a rally, as it is drawn', () => {
     const edge = FIELD_LAST_LINE - 3; // four lines tall, and its last is the field's
     expect(top.slice(at - 3, at + 4)).toEqual([3, 2, 1, 0, 1, 2, 3].map((d) => edge - d));
     expect(frames[at]?.puck.rows.at(-1)?.line).toBe(FIELD_LAST_LINE);
-    expect(steps(x.slice(at - 3, at + 4))).toEqual([-1, -1, -1, -1, -1, -1]);
+    expect(steps(x.slice(at - 3, at + 4))).toEqual([1, 1, 1, 1, 1, 1]);
   });
 
   /**
@@ -107,19 +113,21 @@ describe('a rally, as it is drawn', () => {
   });
 
   /**
-   * Past paddle 1 the point is p0's, past paddle 0 it is p1's, and the puck is
-   * back at x 75, drawn at pixel 77, on the frame the digit changes.
+   * Past paddle 1 the point is p0's, past paddle 0 it is p1's, and on the frame
+   * the digit changes the puck is served from in front of the scorer's paddle:
+   * x 14, drawn at pixel 16, after a miss on the right, and x 134, pixel 136,
+   * after one on the left (the serve chosen on 2026-12-20, "c7b").
    *
    * The last pixels it is drawn at are 150 and 3, not 151 and 2: the rule runs
    * in the same blank as the move that reaches the edge, so the puck never
    * appears on the bound itself.
    */
-  it('scores a miss for the other side, once, and serves from the middle', () => {
+  it('scores a miss for the other side, once, and serves from the scorer', () => {
     const served = steps(x).flatMap((d, i) => (Math.abs(d) > 1 ? [i + 1] : []));
     expect(served).toHaveLength(2);
     const [right = 0, left = 0] = served;
-    expect([x[right - 1], x[right]]).toEqual([150, 77]);
-    expect([x[left - 1], x[left]]).toEqual([3, 77]);
+    expect([x[right - 1], x[right]]).toEqual([150, 16]);
+    expect([x[left - 1], x[left]]).toEqual([3, 136]);
 
     const scores = frames.map((f) => f.score.join('-'));
     expect(new Set(scores.slice(0, right))).toEqual(new Set(['0-0']));
@@ -127,8 +135,14 @@ describe('a rally, as it is drawn', () => {
     expect(new Set(scores.slice(left))).toEqual(new Set(['1-1']));
     expect(scores.length - left).toBeGreaterThan(20); // it had time to score twice
 
-    // Served on the line it was lost on, still moving the way it was.
-    expect(Math.abs((top[right] ?? 0) - (top[right - 1] ?? 0))).toBe(1);
+    // Served at y 45 whatever line it was lost on: its top on line 188, which is
+    // the field loop's last line, 231, plus 2 less y. Heading down, and still
+    // moving the way it was, towards the side that missed.
+    expect([top[right - 1], top[left - 1]]).not.toContain(188);
+    expect([top[right], top[left]]).toEqual([188, 188]);
+    for (const at of [right, left]) {
+      expect(steps(top.slice(at, at + 20))).toEqual(Array.from({ length: 19 }, () => 1));
+    }
     expect(steps(x.slice(right, right + 20))).toEqual(Array.from({ length: 19 }, () => 1));
     expect(steps(x.slice(left, left + 20))).toEqual(Array.from({ length: 19 }, () => -1));
   });
@@ -140,10 +154,13 @@ describe('a rally, as it is drawn', () => {
    * left. A puck past paddle 1 scored after 4 columns, past paddle 0 after 19.
    *
    * Measured from what is lit, over a rally that misses on both sides, so the
-   * puck reaches as far each way as it ever does. Two pixels wide between an
-   * odd number of columns, it cannot be served from the exact middle.
+   * puck reaches as far each way as it ever does.
+   *
+   * Each serve then crosses the court to the paddle that missed. It starts just
+   * in front of the other one: no column between them on the left, one on the
+   * right, so the right's serve has one column more to cross.
    */
-  it('gives the puck the same room behind each paddle, and serves it from the middle', () => {
+  it('gives the puck the same room behind each paddle, and each serve the court', () => {
     const lit = (paddle: Shape) => {
       const row = paddle.rows[0];
       const on = [0, 1, 2, 3, 4, 5, 6, 7].filter((c) => ((row?.value ?? 0) & (0x80 >> c)) !== 0);
@@ -162,10 +179,12 @@ describe('a rally, as it is drawn', () => {
     expect(behind1).toBeGreaterThan(0);
     expect(behind1).toBe(behind0);
 
-    const served = x.find((pixel, i) => Math.abs(pixel - (x[i - 1] ?? pixel)) > 1) ?? -1;
-    const toPaddle0 = served - p0.right - 1;
-    const toPaddle1 = p1.left - puckRight(served) - 1;
-    expect(Math.abs(toPaddle0 - toPaddle1)).toBe(1);
+    const served = x.filter((pixel, i) => i > 0 && Math.abs(pixel - (x[i - 1] ?? pixel)) > 1);
+    expect(served).toHaveLength(2);
+    const [fromLeft = -1, fromRight = -1] = served;
+    expect([fromLeft - p0.right - 1, p1.left - puckRight(fromRight) - 1]).toEqual([0, 1]);
+    // Columns to cross before the paddle that missed: 121 to paddle 1, 120 to paddle 0.
+    expect([p1.left - puckRight(fromLeft) - 1, fromRight - p0.right - 1]).toEqual([121, 120]);
   });
 
   it('leaves the paddle nobody is steering where it was', () => {
@@ -177,10 +196,13 @@ describe('a rally, as it is drawn', () => {
 describe('a return from paddle 0', () => {
   it('reverses the puck once, and nobody scores for it', () => {
     const frames = play([
-      ...RALLY.slice(0, 1),
-      { frames: 31, p1: ['up'], note: 'the return from paddle 1, as above' },
-      { frames: 60, p0: ['down'], p1: ['up'], note: 'paddle 0 drops toward the bottom to meet it' },
-      { frames: 100, p1: ['up'], note: 'and waits there, where the puck comes up off the bottom' },
+      ...RALLY.slice(0, 3),
+      {
+        frames: 45,
+        p0: ['up'],
+        note: 'paddle 0 rises to where the return from paddle 1 comes down',
+      },
+      { frames: 150, note: 'and waits there' },
     ]);
     const x = frames.map((f) => f.puck.pixel);
     const touching = frames.flatMap((f, i) => (overlaps(f.puck, f.paddle0) ? [i] : []));
@@ -204,11 +226,10 @@ describe('a return from paddle 0', () => {
 describe('a long rally', () => {
   it('turns the puck on paddle 1, on paddle 0, and on paddle 1 again', () => {
     const frames = play([
-      ...RALLY.slice(0, 1),
-      { frames: 31, p1: ['up'], note: 'the first return from paddle 1, as above' },
-      { frames: 29, p0: ['down'], p1: ['up'], note: 'paddle 0 leaves for the bottom' },
-      { frames: 31, p0: ['down'], note: 'paddle 1 stops where the puck will come back to it' },
-      { frames: 214, note: 'both wait: paddle 0 returns it, and it meets paddle 1 again' },
+      ...RALLY.slice(0, 3),
+      { frames: 45, p0: ['up'], note: 'paddle 0 rises to meet the return from paddle 1' },
+      { frames: 90, p1: ['down'], note: 'paddle 1 goes to the bottom, where the puck comes back' },
+      { frames: 170, note: 'both wait: paddle 0 returns it, and it meets paddle 1 again' },
     ]);
     const x = frames.map((f) => f.puck.pixel);
 

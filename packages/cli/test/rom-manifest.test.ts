@@ -6,7 +6,7 @@
  * would fail here too.
  */
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -146,6 +146,42 @@ describe('npm run rom-manifest', () => {
     expect(said.join('\n')).toContain('manifest NOT written');
     expect(() => readFileSync(manifest)).toThrow();
   }, 60_000);
+
+  // `--manifest=x` was not read, so `--write --manifest=x` wrote the committed
+  // manifest. Checked on disk: what the log says is not what was written.
+  it('writes --manifest=<path> there, and leaves the committed manifest as it was', async () => {
+    const committed = readFileSync(MANIFEST);
+    const cli = fakeCli('1, 2, 3', "'the same report'");
+    const manifest = join(dir, 'roms.sha256');
+    const argv = ['--write', `--manifest=${manifest}`];
+    const code = await runRomManifest({ argv, cli, cases: ONE, log });
+    expect(readFileSync(MANIFEST).equals(committed)).toBe(true);
+    expect(code).toBe(0);
+    expect(parseManifest(readFileSync(manifest, 'utf8'))).toEqual(
+      new Map([['one.bin', expect.stringMatching(/^[0-9a-f]{64}$/)]]),
+    );
+  }, 60_000);
+
+  it.each([
+    [['--write', '--manifest='], '--manifest needs a path'],
+    [['--write', '--manifest', '--write'], '--manifest needs a path'],
+    [['--write=yes'], 'unknown argument --write=yes'],
+    [['--write', '--manifets', 'x.sha256'], 'unknown argument --manifets'],
+  ])('refuses %j before building anything', async (argv, why) => {
+    const committed = readFileSync(MANIFEST);
+    const ran = join(dir, 'ran');
+    const cli = join(dir, 'marking-p1.mjs');
+    writeFileSync(
+      cli,
+      `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(ran)}, 'ran');\n`,
+    );
+    const code = await runRomManifest({ argv, cli, cases: ONE, log });
+    // On disk first: a build would have left `ran` behind.
+    expect(existsSync(ran)).toBe(false);
+    expect(readFileSync(MANIFEST).equals(committed)).toBe(true);
+    expect(code).toBe(2);
+    expect(said.join('\n')).toContain(why);
+  });
 
   it('rejects a report that differs between two builds of the same bytes', async () => {
     const cli = fakeCli('1, 2, 3', 'Math.random()');

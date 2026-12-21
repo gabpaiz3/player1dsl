@@ -51,7 +51,7 @@ scene court:
     actor paddle1 uses paddle at (133, 90) color blue controls joystick2
     # A block has no art. The compiler draws it with the one object that is a block
     # already, and p1 check says which.
-    actor puck is block 2x4 at (75, 96) color white velocity (1, 1)
+    actor puck is block 2x4 at (14, 45) color white velocity (1, -1)
 
 every frame:
   paddle0 moves vertically with joystick1 speed 1 within field
@@ -69,11 +69,17 @@ when puck hits paddle1:
 when puck touches field top or bottom:
   puck.vy = -puck.vy
 
-# Past a paddle: the other side scores and the puck is served again from the middle.
+# Past a paddle: the other side scores, and serves. The puck starts again just in front of
+# the scorer's paddle, at y 45 and heading down, still travelling towards the side that
+# missed, so whoever missed can reach it from anywhere.
 when puck touches field left:
   score p1 += 1
-  puck.x = 75
+  puck.x = 134
+  puck.y = 45
+  puck.vy = -1
 
 when puck touches field right:
   score p0 += 1
-  puck.x = 75
+  puck.x = 14
+  puck.y = 45
+  puck.vy = -1

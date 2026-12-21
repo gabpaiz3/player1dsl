@@ -21,6 +21,8 @@
  *   npm run rom-manifest                 builds, and checks both
  *   npm run rom-manifest -- --write      builds, checks they agree with
  *                                        themselves, and writes the manifest
+ *   ... --manifest <path>                reads or writes <path> instead
+ *                                        (`--manifest=<path>` too)
  *
  * When writing it again is legitimate: docs/testing.md, "Goldens".
  */
@@ -31,6 +33,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { argValue, names, unknownArg } from './args.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const TSX = join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
@@ -185,13 +188,20 @@ export interface RomManifestOptions {
 export async function runRomManifest(options: RomManifestOptions): Promise<number> {
   const { argv, cli = CLI, cases = CASES } = options;
   const log = options.log ?? ((line: string) => console.log(line));
+  // Before any work. `--manifest=x` was not read, so `--write --manifest=x`
+  // would have replaced the committed manifest.
+  const unknown = unknownArg(argv, ['--write'], ['--manifest']);
+  if (unknown !== null) {
+    log(`unknown argument ${unknown}: expected --write and --manifest <path>`);
+    return 2;
+  }
   const write = argv.includes('--write');
-  const at = argv.indexOf('--manifest');
-  const manifestPath = at === -1 ? MANIFEST : argv[at + 1];
-  if (!manifestPath) {
+  const manifestArg = argValue(argv, '--manifest');
+  if (manifestArg !== undefined && !names(manifestArg)) {
     log('--manifest needs a path');
     return 2;
   }
+  const manifestPath = manifestArg ?? MANIFEST;
 
   // Both runs of everything at once: separate processes either way, and eight
   // builds one after another take most of a minute on a slow machine.

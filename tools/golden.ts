@@ -30,6 +30,7 @@ import {
   rallyScript,
   rallyTraceText,
 } from '../packages/emulator/test/support/rally-golden.ts';
+import { argValue, names, unknownArg } from './args.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const TANK_SOURCE = 'examples/tank-arena/reference/tank-arena.asm';
@@ -173,18 +174,6 @@ function keepCommitted(fresh: string, committed: string | null): string {
 const readIfThere = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 
 /**
- * The word after a flag, or after its `=`: '' when there is none, undefined when
- * the flag is absent. `--golden-dir=x` was once not read at all, so the run fell
- * back to the repository's goldens without a word.
- */
-function argValue(argv: readonly string[], flag: string): string | undefined {
-  const at = argv.indexOf(flag);
-  if (at >= 0) return argv[at + 1] ?? '';
-  const joined = argv.find((arg) => arg.startsWith(`${flag}=`));
-  return joined?.slice(flag.length + 1);
-}
-
-/**
  * `npm run golden`. Returns the exit code. `--golden-dir <dir>` (or
  * `--golden-dir=<dir>`) reads and writes the traces somewhere else, which is how
  * the script itself is tested.
@@ -207,9 +196,18 @@ export function runGolden(options: GoldenOptions): number {
     return 1;
   };
 
-  // The arguments first, before minutes of work. An empty directory would be
-  // the current one, wherever that is.
-  if (dirArg !== undefined && !/^\s*[^\s-]/.test(dirArg)) {
+  // The arguments first, before minutes of work. One it does not know is
+  // refused rather than ignored: `--record-rally=yes` would have checked and
+  // not recorded. An empty directory would be the current one, wherever that is.
+  const unknown = unknownArg(argv, ['--record-rally'], ['--golden-dir', '--stella-review']);
+  if (unknown !== null) {
+    error(
+      `REFUSED: unknown argument ${unknown}; expected --record-rally, --golden-dir <dir> ` +
+        'and --stella-review "who, when, what"',
+    );
+    return 1;
+  }
+  if (dirArg !== undefined && !names(dirArg)) {
     error('REFUSED: --golden-dir needs a directory after it.');
     return 1;
   }

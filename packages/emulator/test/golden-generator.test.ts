@@ -1,7 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
+  existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   unlinkSync,
@@ -116,7 +118,21 @@ describe('npm run golden', { timeout: 30_000 }, () => {
   it.each([[['--golden-dir']], [['--golden-dir', '--record-rally']], [['--golden-dir=']]])(
     'refuses %j, which names no directory',
     (argv) => {
-      expect(runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) })).toBe(1);
+      // In an empty working directory, because a directory of '' is the current
+      // one: a run that got past the refusal wrote tank-arena.trace there.
+      const home = process.cwd();
+      const empty = mkdtempSync(join(tmpdir(), 'p1-golden-cwd-'));
+      process.chdir(empty);
+      let code: number;
+      try {
+        code = runGolden({ argv, log: (l) => said.push(l), error: (l) => said.push(l) });
+      } finally {
+        process.chdir(home);
+      }
+      const left = readdirSync(empty);
+      rmSync(empty, { recursive: true, force: true });
+      expect(left).toEqual([]);
+      expect(code).toBe(1);
       expect(said.join('\n')).toContain('--golden-dir needs a directory');
       // Refused before any work: tank-arena's trace is the first thing written.
       expect(said.join('\n')).not.toMatch(/wrote .*tank-arena\.trace/);
@@ -132,6 +148,17 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     expect(said.join('\n')).toContain(`wrote ${join(dir, 'tank-arena.trace')}`);
     expect(said.join('\n')).toContain(`${join(dir, 'rally.trace')}: unchanged`);
   });
+
+  // Ignored, `--record-rally=yes` checked and did not record, saying nothing.
+  it.each([[['--record-rally=yes']], [['--golden-dirr', 'x']], [['--record']]])(
+    'refuses %j, an argument it does not know, before any work',
+    (argv) => {
+      unlinkSync(join(dir, 'tank-arena.trace'));
+      expect(run(argv)).toBe(1);
+      expect(existsSync(join(dir, 'tank-arena.trace'))).toBe(false);
+      expect(said.join('\n')).toContain(`unknown argument ${argv[0]}`);
+    },
+  );
 
   it('reads --stella-review=<text> as --stella-review <text>', () => {
     expect(run(['--stella-review=six captures'])).toBe(1);
@@ -277,6 +304,17 @@ describe("the gate's verdict", { timeout: 60_000 }, () => {
   it('refuses a file that ran nothing, and a report with nothing in it', () => {
     expect(gateVerdict(passing([file]), [file, 'packages/x.test.ts'])).toMatch(/packages\/x/);
     expect(gateVerdict(passing([]), [])).toMatch(/0 of 0/);
+  });
+
+  // The count guard alone: every test listed passed, and only the totals say one
+  // more was counted than ran. The real partial run above is also caught by the
+  // per-test statuses, so it cannot show this guard working on its own.
+  it('refuses a report that counts more tests than passed, with every listed one passed', () => {
+    const verdict = gateVerdict({ ...passing([file]), numTotalTests: 2, numPassedTests: 1 }, [
+      file,
+    ]);
+    expect(verdict).toContain('1 of 2 tests passed');
+    expect(verdict).not.toMatch(/skipped:/);
   });
 
   it.each([

@@ -124,20 +124,22 @@ describe("rally's golden rejects", { timeout: 30_000 }, () => {
     ['a velocity whose sign is read backwards', 0, 'record', once('bmi .mv2XNeg', 'bpl .mv2XNeg')],
     [
       'a top-or-bottom debounce that is never cleared',
-      244,
+      174,
       'record',
       once('.tc0NoContact\n    lda #0\n    sta puck_bottom_top_touch', '.tc0NoContact\n    lda #0'),
     ],
     [
       'a paddle debounce that is never set',
-      335,
+      516,
       'record',
       once('lda #1\n    sta puck_paddle0_hit', 'lda #0\n    sta puck_paddle0_hit'),
     ],
+    // Served one step late: at x 15, not 14. That is one more pass of the divide
+    // loop, so the ball's coarse strobe moves: a clock, not a value.
     [
       'the edges tested before the puck moves',
-      72,
-      'record',
+      133,
+      'clock',
       moved(
         '; when puck touches field top or bottom',
         '    lda p0_score\n    asl',

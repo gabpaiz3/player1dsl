@@ -199,18 +199,18 @@ describe('the ball kernel loop page check', () => {
  */
 describe('an assigned position is held to the movement bounds', () => {
   const SURFACE = 'tests/fixtures/p1/rally-surface.p1';
-  const RESET = 'when puck touches field left:\n  score p1 += 1\n  puck.x = 75\n';
+  const RESET = 'when puck touches field left:\n  score p1 += 1\n  puck.x = 134\n';
 
   function assigned(stmt: string): string | undefined {
     const source = readFileSync(SURFACE, 'utf8');
     expect(source).toContain(RESET);
     return buildCode(
-      check(parse(source.replace(RESET, RESET.replace('puck.x = 75', stmt)), SURFACE)),
+      check(parse(source.replace(RESET, RESET.replace('puck.x = 134', stmt)), SURFACE)),
     );
   }
 
   it('builds the rally surface with every rule, so the refusals below are about the value', () => {
-    expect(assigned('puck.x = 75')).toBeUndefined();
+    expect(assigned('puck.x = 134')).toBeUndefined();
   });
 
   it('accepts x = 149 and refuses x = 150, which the visible field admits', () => {
@@ -222,7 +222,7 @@ describe('an assigned position is held to the movement bounds', () => {
   });
 
   it('says why: the bounds, and the 263-line frame past 149', () => {
-    const source = readFileSync(SURFACE, 'utf8').replace(RESET, RESET.replace('75', '150'));
+    const source = readFileSync(SURFACE, 'utf8').replace(RESET, RESET.replace('134', '150'));
     try {
       build(check(parse(source, SURFACE)));
       throw new Error('should have thrown');
@@ -265,7 +265,7 @@ describe('an assigned position is held to the movement bounds', () => {
  */
 describe('an actor is placed where its band draws all of it', () => {
   const SURFACE = 'tests/fixtures/p1/rally-surface.p1';
-  const PUCK = 'actor puck is block 2x4 at (75, 96)';
+  const PUCK = 'actor puck is block 2x4 at (14, 45)';
 
   function at(file: string, from: string, y: number): string | undefined {
     const source = readFileSync(file, 'utf8');

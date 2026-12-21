@@ -163,7 +163,7 @@ wants more detail than the prompt carries.
 > | C: the runtime: catalog entry, emitter, borderless decomposition, ball binding and bounds | **merged** (#18) |
 > | D: lowering velocity, negation, edge events and assignment | **merged** (#21) |
 > | E: `examples/rally/`, behaviour tests, Stella review | **merged** (#24) |
-> | F: the golden, recorded from the compiler after the field band matches the reference | **done**: 340 frames, every rule reached |
+> | F: the golden, recorded from the compiler after the field band matches the reference | **done**: every rule reached. Recorded again for the new serve on 2026-12-20: 521 frames, reviewed in Stella by the coordinator (two captures; the frames were not stepped one by one) |
 > | G: the SPEC updates | **next** |
 >
 > **Decisions that are easy to get wrong:**
@@ -186,8 +186,14 @@ wants more detail than the prompt carries.
 >
 > **The court is even, by the user's decision on 2026-12-19.** Every x is capped at 149, so the
 > ball stops further from the right edge of the screen than from the left. The paddles (x 8 and
-> 133) and the serve (75) are placed for the court rather than the screen, which leaves 11 columns
-> behind each paddle in play. `rally-behaviour.test.ts` measures that from the trace.
+> 133) are placed for the court rather than the screen, which leaves 11 columns behind each
+> paddle in play. `rally-behaviour.test.ts` measures that from the trace.
+>
+> **The serve is "c7b", by the user's decision on 2026-12-20.** The old one, from x 75, could not
+> be returned on the first point, so the left took the first point of every game. Now the puck
+> starts at (14, 45) heading right and down, and after a miss it is served from in front of the
+> scorer's paddle (x 134 or x 14), at y 45 heading down, towards whoever missed. Every serve can
+> be returned from anywhere. `docs/session-logs/2026-12-20.md` has the measurements.
 >
 > **`rally.trace` is the compiler's own output**, not independent evidence. A red comparison means
 > something changed; find out what. `npm run golden` refuses to replace it, and `docs/testing.md`,
@@ -281,7 +287,7 @@ wants more detail than the prompt carries.
 | `packages/compiler` | Checker, game IR, one RAM allocator, layout IR, line ledger and its hard gate, rule lowering, the vertical-blank cycle budget, `build(game, { static })` |
 | `packages/playtest` | Plays a compiled ROM beside an independent interpreter of its `.p1` and compares every frame. `npm run playtest` |
 | `packages/cli` | `p1 check`, `p1 fmt`, `p1 build` (with and without `--static`) |
-| `tests/goldens/` | Two TIA-write goldens and the input scripts that drive them: 90 frames of tank-arena's hand-written reference ROM, and 340 frames of rally as the compiler builds it |
+| `tests/goldens/` | Two TIA-write goldens and the input scripts that drive them: 90 frames of tank-arena's hand-written reference ROM, and 521 frames of rally as the compiler builds it |
 | `tests/fixtures/timing/` | Nine diagnostic ROMs, each isolating one mechanism |
 | `tests/fixtures/kernels/` | Six kernel-shape fixtures: three measured before the catalog vocabulary was committed, and `rally`'s three from phase B (shapes (a) and (b), and the n = 3 boundary with separated calls) |
 | `tests/fixtures/tia/` | Thirteen diagnostic ROMs for the object model: double HMOVE, strobe landings, collisions, the landing-sweep instrument, the ball in vertical blank |
@@ -379,7 +385,7 @@ debt — SPEC §13 defines `E0xx` through `E7xx`.
 
 Installed outside the repo, all dev-only: DASM v2.20.17 at
 `C:\Users\gabpa\tools\dasm\dasm.exe` and Stella 7.0c at
-`C:\Users\gabpa\tools\stella\Stella-7.0c\Stella.exe`, plus jq and the GitHub CLI. Node 20+
+`C:\Users\gabpa\tools\stella\Stella-7.0c\Stella.exe`, plus jq and the GitHub CLI. Node 22.12+
 with npm. Neither DASM nor Stella is on `PATH`; the scripts default to those paths and honour
 `DASM` and `P1_EMULATOR` overrides.
 

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,40 @@ describe('p1 build --static', () => {
     // check it against.
     expect(output).toContain('visible scanlines');
     expect(output).toContain('two-sprite-static-field');
+  });
+
+  // `-o=x` and `--output=x` were dropped as unknown flags, and the ROM went to
+  // build/<name>.bin instead, with exit 0.
+  it.each(['-o=', '--output='])('writes the ROM where %s<file> says', async (flag) => {
+    const out = join(scratch(), 'rom.bin');
+    const io = capture();
+    const code = await run(['build', '--static', example, `${flag}${out}`]);
+    const output = io.out();
+    io.restore();
+    expect(existsSync(out) && readFileSync(out).byteLength).toBe(4096);
+    expect(code).toBe(0);
+    expect(output).toContain(`wrote ${out}: 4096 bytes`);
+  });
+
+  it.each([
+    [['-o'], '-o needs a file after it'],
+    [['-o', '--static'], '-o needs a file after it'],
+    [['--output='], '--output needs a file after it'],
+    [['--static=yes'], 'unknown option --static=yes'],
+    [['--statc'], 'unknown option --statc'],
+  ])('refuses %j, and writes no ROM', async (flags, why) => {
+    const dir = scratch();
+    const out = join(dir, 'rom.bin');
+    const io = capture();
+    // `-o out` last, so a flag that eats its argument or is ignored leaves a
+    // ROM at `out` to be seen.
+    const argv = flags[0] === '-o' ? [...flags] : [...flags, '-o', out];
+    const code = await run(['build', example, ...argv]);
+    const errors = io.errors();
+    io.restore();
+    expect(existsSync(out)).toBe(false);
+    expect(code).toBe(2);
+    expect(errors).toContain(why);
   });
 
   it('creates the output directory rather than failing on a missing one', async () => {

@@ -235,10 +235,11 @@ describe('an edge event', () => {
 
   /**
    * The design's scoring case: the puck at xMin moving left scores for p1, not
-   * p0, and the reset puts it back at 80. Under an `adc` lowering x would wrap
-   * to 255 and `touches field right` would score for p0.
+   * p0, and the serve puts it back at x 134, y 45, heading down, still moving
+   * left. Under an `adc` lowering x would wrap to 255 and `touches field right`
+   * would score for p0.
    */
-  it('scores the left edge for p1 and resets x, with the surface rules', () => {
+  it('scores the left edge for p1 and serves again, with the surface rules', () => {
     const run = new Run(surface());
     // ON the bound, not one step from it: from x = 1 an `adc` lowering also
     // lands on 0 and scores for p1. Only a move that starts at xMin wraps.
@@ -246,7 +247,11 @@ describe('an edge event', () => {
     expect(xMin).toBe(0);
     run.write({ puck_x: xMin, puck_y: 90, puck_vx: -1, puck_vy: 1, p0_score: 0, p1_score: 0 });
     const xs = run.track('puck_x', 3);
-    expect(xs).toEqual([75, 74, 73]);
+    expect(xs).toEqual([134, 133, 132]);
+    // Staged at y 90 going up; served at 45 going down, so 43 two frames later.
+    expect([run.read('puck_y'), run.signed('puck_vy'), run.signed('puck_vx')]).toEqual([
+      43, -1, -1,
+    ]);
     expect([run.read('p0_score'), run.read('p1_score')]).toEqual([0, 1]);
     run.steady();
   });
@@ -289,21 +294,24 @@ describe('negation', () => {
 
 /**
  * The design's whole example, every rule lowered, run long enough that the
- * edge rules fire on their own: from (75, 96) at (1, 1) the puck reaches the
- * right edge and the top without help.
+ * edge rules fire on their own. From (14, 45) at (1, -1), with nobody at the
+ * sticks, the puck bounces off the bottom, paddle 1 returns it, it bounces off
+ * the top and passes paddle 0, so p1 scores. The serve from x 134 comes back the
+ * same way: paddle 0 returns it, and it passes paddle 1, so p0 scores.
  */
 describe('the rally surface with all its rules', () => {
   it('builds, scores, bounces and keeps a 262-line frame', () => {
     const run = new Run(surface());
     const vy: number[] = [];
-    const p0: number[] = [];
-    for (let i = 0; i < 300; i += 1) {
+    const scores: string[] = [];
+    for (let i = 0; i < 600; i += 1) {
       run.frame();
       vy.push(run.signed('puck_vy'));
-      p0.push(run.read('p0_score'));
+      scores.push(`${run.read('p0_score')}-${run.read('p1_score')}`);
     }
-    expect(vy).toContain(-1); // the top bounce happened
-    expect(Math.max(...p0)).toBeGreaterThan(0); // the right edge scored
+    const turns = vy.flatMap((v, i) => (i > 0 && v !== vy[i - 1] ? [v] : []));
+    expect(turns.slice(0, 2)).toEqual([1, -1]); // the bottom bounce, then the top
+    expect([...new Set(scores)]).toEqual(['0-0', '0-1', '1-1']); // the left edge, then the right
     run.steady();
   });
 });

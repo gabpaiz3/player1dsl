@@ -43,8 +43,9 @@ const contact = (paddle: 'paddle0' | 'paddle1') =>
 
 describe("the script behind rally's golden", () => {
   it('moves the puck and both paddles, so nothing below is a still picture', () => {
+    // Served right and down, so it moves right and further down the screen.
     expect(dx.slice(0, 30)).toEqual(Array.from({ length: 30 }, () => 1));
-    expect(dy.slice(0, 30)).toEqual(Array.from({ length: 30 }, () => -1));
+    expect(dy.slice(0, 30)).toEqual(Array.from({ length: 30 }, () => 1));
     expect(steps(frames.slice(0, 31).map((f) => f.paddle0.top))).toEqual(
       Array.from({ length: 30 }, () => 1),
     );
@@ -59,10 +60,10 @@ describe("the script behind rally's golden", () => {
    * where the joystick still pushed past it, and the paddle was there already.
    */
   it.each([
-    ['paddle0', 'bottom', DOWN.paddle0, PADDLE_LOWEST, 73, 87],
-    ['paddle1', 'top', UP.paddle1, FIELD_TOP, 83, 87],
-    ['paddle0', 'top', UP.paddle0, FIELD_TOP, 244, 255],
-    ['paddle1', 'bottom', DOWN.paddle1, PADDLE_LOWEST, 244, 255],
+    ['paddle0', 'bottom', DOWN.paddle0, PADDLE_LOWEST, 73, 123],
+    ['paddle1', 'top', UP.paddle1, FIELD_TOP, 83, 123],
+    ['paddle0', 'top', UP.paddle0, FIELD_TOP, 280, 399],
+    ['paddle1', 'bottom', DOWN.paddle1, PADDLE_LOWEST, 340, 399],
   ] as const)(
     'holds %s against the %s bound with the joystick still pushing',
     (paddle, _edge, bit, line, from, to) => {
@@ -89,16 +90,16 @@ describe("the script behind rally's golden", () => {
   });
 
   it.each([
-    ['top', FIELD_TOP, 75, -1],
-    ['bottom', PUCK_LOWEST, 243, 1],
+    ['top', FIELD_TOP, 341, -1],
+    ['bottom', PUCK_LOWEST, 38, 1],
   ] as const)('bounces the puck off the %s edge', (_edge, line, frame, way) => {
     expect(top.indexOf(line)).toBe(frame);
     expect(dy.slice(frame - 3, frame + 3)).toEqual([way, way, way, -way, -way, -way]);
   });
 
   it('returns the puck from paddle 1, on a contact of one frame', () => {
-    expect(contact('paddle1')).toEqual([133]);
-    expect(dx.slice(130, 136)).toEqual([1, 1, 1, -1, -1, -1]);
+    expect(contact('paddle1')).toEqual([255]);
+    expect(dx.slice(252, 258)).toEqual([1, 1, 1, -1, -1, -1]);
   });
 
   /**
@@ -106,21 +107,28 @@ describe("the script behind rally's golden", () => {
    * its debounce would turn the puck round again on the second.
    */
   it('returns it from paddle 0 once, over a contact held for three frames', () => {
-    expect(contact('paddle0')).toEqual([333, 334, 335]);
-    expect(dx.slice(330)).toEqual([-1, -1, -1, 1, 1, 1, 1, 1, 1]);
+    expect(contact('paddle0')).toEqual([514, 515, 516]);
+    expect(dx.slice(511)).toEqual([-1, -1, -1, 1, 1, 1, 1, 1, 1]);
   });
 
+  /**
+   * Served from in front of the scorer's paddle, towards the side that missed: x 14
+   * (pixel 16) after a miss on the right, x 134 (pixel 136) after one on the left.
+   */
   it.each([
-    ['right', 72, 150, [0, 0], [1, 0]],
-    ['left', 269, 3, [1, 0], [1, 1]],
-  ] as const)('misses on the %s, scores it and serves', (_side, frame, last, before, after) => {
-    expect([x[frame - 1], x[frame]]).toEqual([last, 77]);
-    expect(frames[frame - 1]?.score).toEqual(before);
-    expect(frames[frame]?.score).toEqual(after);
-  });
+    ['right', 133, 150, 16, [0, 0], [1, 0]],
+    ['left', 391, 3, 136, [1, 0], [1, 1]],
+  ] as const)(
+    'misses on the %s, scores it and serves',
+    (_side, frame, last, served, before, after) => {
+      expect([x[frame - 1], x[frame]]).toEqual([last, served]);
+      expect(frames[frame - 1]?.score).toEqual(before);
+      expect(frames[frame]?.score).toEqual(after);
+    },
+  );
 
   it('does all of that and no more: two serves, and one score each', () => {
-    expect(dx.flatMap((d, i) => (Math.abs(d) > 1 ? [i + 1] : []))).toEqual([72, 269]);
+    expect(dx.flatMap((d, i) => (Math.abs(d) > 1 ? [i + 1] : []))).toEqual([133, 391]);
     expect(frames.at(-1)?.score).toEqual([1, 1]);
   });
 });
