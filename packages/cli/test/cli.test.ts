@@ -235,27 +235,89 @@ describe('p1 check and p1 build refuse the same games', () => {
 });
 
 /**
- * Lane crossing, phase A: the design's example parses and checks, and both
- * commands refuse it at the layout until phase C draws lanes.
+ * Lane crossing: the design's example parses and checks. Phase A refused it at
+ * the layout with E515 in all three commands. Phase C lays it out and emits the
+ * lane kernel, so `p1 check` and `p1 build --static` accept it; a full build
+ * refuses its rules with E708 until phase D lowers them.
  */
-describe('p1 check and p1 build refuse a lanes block until phase C', () => {
+describe('p1 check and p1 build --static accept a lanes block, and p1 build refuses its rules', () => {
   const FROG = 'tests/fixtures/p1/frog-crossing-surface.p1';
 
-  it.each([
-    ['check', ['check']],
-    ['build --static', ['build', '--static']],
-    ['build', ['build']],
-  ])('p1 %s refuses the fixture with E515, and exits 1', async (_, command) => {
-    expect(readFileSync(FROG, 'utf8')).toContain('lanes road:');
-    const folder = mkdtempSync(join(tmpdir(), 'p1-'));
+  it("p1 check accepts the design's example and prints every lane's height", async () => {
     const io = capture();
-    const extra = command[0] === 'build' ? ['-o', join(folder, 'out.bin')] : [];
-    const exit = await run([command[0] ?? '', FROG, ...command.slice(1), ...extra]);
+    const exit = await run(['check', FROG]);
+    const out = io.out();
+    const errors = io.errors();
+    io.restore();
+    expect(errors).toBe('');
+    expect(exit).toBe(0);
+    const lanes = out.split('\n').filter((line) => /^road\s+lane\s/.test(line));
+    expect(lanes).toHaveLength(10);
+    expect(lanes.map((line) => Number(line.split(/\s+/)[2]))).toEqual([
+      16, 16, 16, 16, 16, 16, 16, 16, 16, 17,
+    ]);
+    expect(out).toContain('192 of 192 visible scanlines');
+    // The logical/physical split, printed: the crosser and the traffic are
+    // TIA objects too, placed where the lane kernel places them.
+    expect(out).toContain(
+      '  road     frog -> p0 (placed after the HUD), traffic -> p1 (placed at each traffic boundary)',
+    );
+  });
+
+  it('p1 check gives E515 with the line count for 20 lanes', async () => {
+    const text = readFileSync(FROG, 'utf8');
+    const all = text.split('\n');
+    const start = all.indexOf('  lanes road:');
+    const crosser = all.findIndex((line) => line.startsWith('    actor frog '));
+    const rules = all.indexOf('every frame:');
+    expect([start, crosser, rules].every((i) => i > 0)).toBe(true);
+    // 20 lanes and no traffic, so no boundaries: 192 - 12 - 3 = 177 lines,
+    // 8 each, and 8-row art needs 9.
+    const twenty = [
+      ...all.slice(0, start + 1),
+      '    lane goal color grass',
+      ...new Array(18).fill('    lane color asphalt'),
+      '    lane start color grass',
+      ...all.slice(crosser, rules),
+    ].join('\n');
+    const path = join(mkdtempSync(join(tmpdir(), 'p1-')), 'twenty.p1');
+    writeFileSync(path, twenty);
+    const io = capture();
+    const exit = await run(['check', path]);
     const errors = io.errors();
     io.restore();
     expect(exit).toBe(1);
-    expect(errors).toContain('E515');
-    expect(errors).toContain('lanes block "road"');
+    // The whole first line: the file and the lanes block's line, and the
+    // message with its share (8) and need (9), which `toContain` on single
+    // numbers did not pin.
+    expect(errors.split('\n')[0]).toBe(
+      `${path}:${start + 1}:3: E515 lanes block "road" has 177 lines left for 20 lanes: 8 each, and its art needs 9`,
+    );
+    expect(errors).toContain('1 error');
+  });
+
+  it("p1 build --static writes a 4096-byte ROM for the design's example", async () => {
+    const out = join(mkdtempSync(join(tmpdir(), 'p1-')), 'frog.bin');
+    const io = capture();
+    const exit = await run(['build', FROG, '--static', '-o', out]);
+    const errors = io.errors();
+    io.restore();
+    expect(errors).toBe('');
+    expect(exit).toBe(0);
+    expect(readFileSync(out).byteLength).toBe(4096);
+  });
+
+  // lowerRules refuses reaches rules before any action is lowered, so the
+  // message names "when frog reaches", not the hop.
+  it('p1 build refuses it with E708, naming the reaches rule', async () => {
+    const out = join(mkdtempSync(join(tmpdir(), 'p1-')), 'frog.bin');
+    const io = capture();
+    const exit = await run(['build', FROG, '-o', out]);
+    const errors = io.errors();
+    io.restore();
+    expect(exit).toBe(1);
+    expect(errors).toContain('E708');
+    expect(errors).toContain('when frog reaches');
     expect(errors).toContain('1 error');
   });
 });

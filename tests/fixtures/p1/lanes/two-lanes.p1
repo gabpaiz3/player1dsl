@@ -1,0 +1,54 @@
+# Two lanes, the goal and the start, after the HUD: lane crossing phase C,
+# Review Focus 4. They share 177 lines, 88 and 89, and the art page is 89 + 89
+# = 178 bytes. No lane has traffic, which is a choice of scene, not a claim that
+# two lanes cannot hold it; traffic is still bound to P1, so the hits rule checks.
+game "Frog Crossing"
+target ntsc
+cartridge 4k
+
+palette road:
+  night = $00
+  hud = $0E
+  grass = $D2
+  asphalt = $04
+  tarmac = $06
+  verge = $C4
+  green = $C8
+  red = $46
+  yellow = $1E
+  blue = $86
+
+sprite frog 8x8:
+  X..XX..X
+  .XXXXXX.
+  ..XXXX..
+  XXXXXXXX
+  .XXXXXX.
+  ..XXXX..
+  .XX..XX.
+  XX....XX
+
+sprite car 8x8:
+  ..XXXX..
+  .XXXXXX.
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XX....XX
+  .XX..XX.
+
+scene crossing:
+  background night
+
+  band hud height 12:
+    score p0 at (60, 2) digits 1 start 0 color hud
+    score p1 at (92, 2) digits 1 start 0 color hud
+
+  lanes road:
+    lane goal color grass
+    lane start color grass
+    actor frog uses frog at 76 in start color green controls joystick1
+
+when frog hits traffic:
+  score p1 += 1

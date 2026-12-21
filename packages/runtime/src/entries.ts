@@ -24,6 +24,8 @@ const COLUP1: DeclaredWrite = { register: 0x07, timing: 'deadline' };
 const GRP0: DeclaredWrite = { register: 0x1b, timing: 'deadline' };
 const GRP1: DeclaredWrite = { register: 0x1c, timing: 'deadline' };
 const ENABL: DeclaredWrite = { register: 0x1f, timing: 'deadline' };
+const COLUBK: DeclaredWrite = { register: 0x09, timing: 'deadline' };
+const NUSIZ1: DeclaredWrite = { register: 0x05, timing: 'deadline' };
 
 /**
  * The three entries tank-arena's three row-group shapes need.
@@ -92,6 +94,27 @@ export const ENTRIES: readonly TemplateEntry[] = [
     perLineData: true,
     // PF0/PF1/PF2 are cleared so no arena wall shows behind the score.
     writes: [PF0, PF1, PF2, COLUP0, COLUP1, GRP0, GRP1],
+  },
+  {
+    id: 'lane-kernel',
+    summary: "lane crossing's lanes, write for write examples/frog-crossing/reference/lanes.asm",
+    // The crosser on P0 in every lane, and each lane's traffic on P1, its
+    // copies the hardware's (NUSIZ1). The three kinds are separate row groups,
+    // each charged its own lines, so nothing is charged as entry or exit.
+    applies: {
+      kinds: ['lane-entry', 'lane-boundary', 'lane'],
+      objects: 2,
+      copies: 'hardware-nusiz',
+      ball: false,
+      playfield: false,
+    },
+    cost: { entryLines: 0, exitLines: 0 },
+    // Every lane line reads its art through `(ptr),y`, after the line's WSYNC.
+    perLineData: true,
+    // COLUBK is each lane's colour, every row; COLUP0 the crosser's, set after
+    // the HUD; COLUP1 and NUSIZ1 each traffic lane's, on its boundary; GRP0 and
+    // GRP1 the crosser and the traffic, every row.
+    writes: [COLUBK, COLUP0, COLUP1, NUSIZ1, GRP0, GRP1],
   },
 ];
 

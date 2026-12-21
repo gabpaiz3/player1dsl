@@ -115,5 +115,21 @@ jobs:
           sh tools/build-asm.sh tests/fixtures/tia/lane-position.asm
           sh tools/build-asm.sh examples/frog-crossing/reference/lanes.asm
 
+      # The compiler's own output, which no second assembler had read before:
+      # every scene in COMPILED_SCENES, written exactly as build() returns it.
+      # dasm-parity.test.ts compares our bytes against these, and checks the
+      # .asm DASM read is the compiler's output today.
+      - name: Assemble every compiled ROM with DASM
+        env:
+          DASM: dasm
+        run: |
+          npx tsx tools/compiled-asm.ts
+          count=0
+          for f in build/compiled/*.asm; do
+            sh tools/build-asm.sh "$f"
+            count=$((count + 1))
+          done
+          echo "assembled $count compiled ROMs with DASM"
+
       - name: Byte parity against DASM
         run: npm test -- --reporter=default --reporter=github-actions

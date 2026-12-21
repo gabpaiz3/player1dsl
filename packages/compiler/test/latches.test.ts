@@ -3,6 +3,7 @@ import { type Diagnostic, P1Error, parse } from '@player1dsl/parser';
 import { DIGIT_FONT } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { check, digitsCanTouch, layout, sharedLatches } from '../src/index.ts';
+import { DESIGN, REFERENCE, read } from './support/lane-scenes.ts';
 
 const TANK = readFileSync('examples/tank-arena/tank-arena.p1', 'utf8');
 const RALLY = readFileSync('tests/fixtures/p1/rally-surface.p1', 'utf8');
@@ -14,7 +15,7 @@ function edited(text: string, from: string, to: string): string {
 
 function refusals(text: string): Diagnostic[] {
   const game = check(parse(text, 'latches.p1'));
-  return sharedLatches(game, layout(game.scene));
+  return sharedLatches(game, layout(game.scene, game.sprites));
 }
 
 describe('digitsCanTouch', () => {
@@ -130,5 +131,32 @@ describe('a hits rule whose holder has no binding', () => {
       parse(edited(TANK, 'when tank0 hits tank1', 'when tank0 hits tank0'), 'l.p1'),
     );
     expect(sharedLatches(game, layout(game.scene))).toEqual([]);
+  });
+});
+
+/**
+ * Lane crossing, phase C (decision 7): the crosser is bound to P0 and `traffic`
+ * to P1 in the lanes block's band, so `when frog hits traffic` is checked
+ * against the HUD, the one other band that draws P0 and P1.
+ */
+describe('sharedLatches with a lanes block', () => {
+  it("is [] on the design's example, whose digits are 32 pixels apart", () => {
+    expect(refusals(read(DESIGN))).toEqual([]);
+  });
+
+  it('E514 with score p1 at (64, 2), 4 pixels from p0', () => {
+    const found = refusals(edited(read(DESIGN), 'score p1 at (92, 2)', 'score p1 at (64, 2)'));
+    expect(found.map((d) => d.code)).toEqual(['E514']);
+    expect(found[0]?.message).toContain('"when frog hits traffic"');
+  });
+
+  // Review Focus 5: with one score the HUD draws nothing with P1.
+  it('is [] with one score in the HUD', () => {
+    const one = edited(
+      edited(read(REFERENCE), '    score p1 at (92, 2) digits 1 start 0 color hud\n', ''),
+      '  score p1 += 1',
+      '  score p0 += 1',
+    );
+    expect(refusals(one)).toEqual([]);
   });
 });

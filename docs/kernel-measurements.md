@@ -1668,6 +1668,47 @@ The coordinator took the captures. **Every ROM matched its "should show" row** (
 The x = 153 pair is the sharpest. The car lands at 156, so its last column wraps to pixel 3, and
 the frog at 0 lands at 3. Red there means a column the car drew at the left edge, after wrapping.
 
+### The compiled lane kernel
+
+Lane crossing phase C, 2026-12-20. A static build of `tests/fixtures/p1/frog-crossing-reference.p1`
+(the `.p1` in `lanes.asm`'s header) is held to `lanes.asm` in all 44 `LANE_CASES`, on two
+consecutive frames each, by `packages/emulator/test/lanes-emitted.test.ts`. The other shapes are
+in `lanes-scenes.test.ts`. Every prediction was written into a test commit before the code
+(`c2e5b8f` and `8ae172f`), and every value below is `observed` in our emulator.
+
+**The reference's WSYNC clocks, measured before the bound that uses them.** One `WSYNC` on each
+line, in 12 of the same-x cases, both frames. The margin is to clock 227:
+
+| Frame line | Row it ends | Clock | Margin |
+|---|---|---|---|
+| 71, 90, 109, 145, 164, 183, 194 | a lane's last line, before a boundary | 153 or 156 | 71 |
+| 73, 92, 111, 147, 166, 185, 196 | a boundary's second line | 150 or 153 | 74 |
+| 128, 213 | a lane's last line, before a lane without traffic | 177 or 180 | 47 |
+| 231 | the last lane's closing `sta WSYNC` | **93**, as derived ((32 - 1) x 3) | 134 |
+
+The 3-clock spread is the frog-lane `bne` taken or not. The compiled kernel is held to each
+row's reference clock plus 3, the branch-placement allowance.
+
+| Prediction | Measured |
+|---|---|
+| The compiled reference matches `lanes.asm` write for write on lines 40-231, by value at every vertical-blank leftover, and in every drawn P0/P1 row | **All 44 cases, both frames, on the first run.** Swapping the boundary's `stx COLUP1` and `sty NUSIZ1` fails it at clocks 48 and 57 on line 73 |
+| `COLUBK` at clock 54 in the lane's colour on all 163 lane lines | Yes. A `nop` before `stx COLUBK`: clock 60 on all 163; lane 4's colour swapped: its 17 lines |
+| `NUSIZ1` 0, 1, 2, 0, 6, 0, 4 on lanes 1-8; 3 for three close copies | Yes. Lane 2's load patched to 2: lane 2 only |
+| Every boundary's `HMOVE` at clock 6, far path included | Yes. A second far-path `nop`: clock 12, on the far-path boundaries only |
+| Vertical blank's clean-up charged one line: `positionLines(2) + 1` setup lines, 262 lines | Yes. The vertical-blank loop one longer: 263 |
+| One `WSYNC` on each of the 17 lane-last and boundary-second lines, within reference + 3 | Yes. 23 `nop`s before the closing `WSYNC`: line 231 has none; one `nop`: clock 99, past 96, still on line 231 |
+| The art page, `LaneLines` and both `PosLaneX` divide loops each on one page | Yes, and swept over 0-255 bytes of preceding code. Known-positive: the page 230 bytes into an aligned page. **The plan's "unaligned, 200 bytes on" did not cross on this build** |
+| A hit on lane 1's car raises `p1_score` by exactly 1 over 5 frames (full build); one lane below, 0 | Yes, both |
+| `uneven.p1`: lane 8 is 23 lines at visible 149-171, its car on lane lines 7-14 | Yes |
+| `max-art.p1`: 15-row car and frog on lane lines 0-14 of a 16-line lane, `GRP0`/`GRP1` 0 on every boundary line | Yes |
+| `max-art.p1` known-positive, lane 1's pointer `- 0`: the car on lines 1-15, `GRP1` left on the boundary's first line | **Partly wrong.** The car is on lines **0**-15: line 0 (Y = 15) reads the byte after the car's region, which is not zero. `GRP1` holds the bottom row ($DB) on **both** boundary lines, since nothing writes it until `LaneLines` |
+| `all-at-159.p1`: copies starting at 2, 18/34, 34/66, 66; every `HMOVE` after the HUD at clock 6 | Yes. Lane 2 at two close copies: `2,18` |
+| `two-lanes.p1`: 88 and 89 lines; the frog whole at `frog_x + 3`, its top row on lane line 40; `GRP1` 0 | Yes |
+| `one-score.p1`: `GRP1` 0 on the HUD, one digit at 63, lines 12-191 write for write the two-score build's | Yes. No known-positive for the `GRP1` half: lane 9 has no traffic, so `LaneLines` writes `GRP1` = 0 on every one of its lines, and removing the clean-up's `GRP1` write changes nothing. Nor can it in any legal scene: a lane's last line (Y = 0) reads the blank row below the art (BELOW >= 1), so `GRP0` and `GRP1` are 0 after every last lane. The clean-up's `GRP0`/`GRP1` writes are redundant, kept by decision 3; its `NUSIZ1` write is the one a picture depends on (without it, 6 at line 40, and the P1 digit drawn three times) |
+
+Not yet seen in Stella: the compiled ROMs. `build/stella/` holds them for the orchestrator's
+spot-check (lane 2's three close copies at x 159 in `all-at-159.static.bin`).
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.

@@ -69,13 +69,17 @@ describe('entry applicability', () => {
     expect(hud?.applies.kinds).not.toEqual(field?.applies.kinds);
   });
 
-  // No entry draws a multi-copy formation yet. sprite-formation.asm measured
-  // hardware NUSIZ copies as free but nothing in this catalog uses them, and
-  // repositioned copies were never measured at all.
-  it('claims no copy strategy, because none has an entry', () => {
+  // Only the lane kernel draws a multi-copy formation: sprite-formation.asm
+  // measured hardware NUSIZ copies as free, and lanes.asm draws them, NUSIZ1
+  // set at each traffic lane's boundary. Repositioned copies were never
+  // measured at all, so no entry claims them.
+  it('claims hardware copies for the lane kernel alone, and repositioned copies for none', () => {
     for (const entry of ENTRIES) {
-      expect(entry.applies.copies, entry.id).toBe('none');
+      expect(entry.applies.copies, entry.id).toBe(
+        entry.id === 'lane-kernel' ? 'hardware-nusiz' : 'none',
+      );
     }
+    expect(ENTRIES.filter((e) => e.applies.copies === 'hardware-nusiz')).toHaveLength(1);
   });
 });
 
@@ -131,5 +135,39 @@ describe('declared writes', () => {
 describe('the shipped catalog', () => {
   it('passes its own validator', () => {
     expect(validateCatalog(ENTRIES, KNOWN_REGISTERS, SPAN)).toEqual([]);
+  });
+});
+
+/**
+ * Lane crossing's lane kernel (phase C), held to
+ * examples/frog-crossing/reference/lanes.asm: it draws the gap after the HUD,
+ * each boundary and each lane; it charges no entry or exit lines, because
+ * those are row groups of their own; and every lane line reads its art through
+ * `(ptr),y`, written after the line's WSYNC.
+ */
+describe('the lane kernel entry', () => {
+  it('draws the three lane kinds with two players and hardware copies', () => {
+    const entry = entryById('lane-kernel');
+    expect(entry?.summary).toContain('lanes.asm');
+    expect(entry?.applies).toEqual({
+      kinds: ['lane-entry', 'lane-boundary', 'lane'],
+      objects: 2,
+      copies: 'hardware-nusiz',
+      ball: false,
+      playfield: false,
+    });
+    expect(entry?.cost).toEqual({ entryLines: 0, exitLines: 0 });
+    expect(entry?.perLineData).toBe(true);
+  });
+
+  it('declares the background, both colours, NUSIZ1 and both sprites', () => {
+    expect(writeNames('lane-kernel')).toEqual([
+      'COLUBK',
+      'COLUP0',
+      'COLUP1',
+      'GRP0',
+      'GRP1',
+      'NUSIZ1',
+    ]);
   });
 });

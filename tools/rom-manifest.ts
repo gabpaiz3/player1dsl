@@ -44,7 +44,7 @@ export const MANIFEST = join(ROOT, 'tests', 'goldens', 'roms.sha256');
 export interface RomCase {
   /** The manifest's name for it. */
   readonly name: string;
-  /** The example directory, from the repository root. */
+  /** The example directory, or a `.p1` (`p1 build` takes either), from the repository root. */
   readonly example: string;
   readonly static: boolean;
 }
@@ -54,6 +54,22 @@ export const CASES: readonly RomCase[] = [
   { name: 'rally.static.bin', example: 'examples/rally', static: true },
   { name: 'tank-arena.bin', example: 'examples/tank-arena', static: false },
   { name: 'tank-arena.static.bin', example: 'examples/tank-arena', static: true },
+  {
+    name: 'frog-crossing-surface.static.bin',
+    example: 'tests/fixtures/p1/frog-crossing-surface.p1',
+    static: true,
+  },
+  {
+    name: 'frog-crossing-reference.static.bin',
+    example: 'tests/fixtures/p1/frog-crossing-reference.p1',
+    static: true,
+  },
+  { name: 'hits-only.bin', example: 'tests/fixtures/p1/lanes/hits-only.p1', static: false },
+  { name: 'uneven.static.bin', example: 'tests/fixtures/p1/lanes/uneven.p1', static: true },
+  { name: 'max-art.static.bin', example: 'tests/fixtures/p1/lanes/max-art.p1', static: true },
+  { name: 'all-at-159.static.bin', example: 'tests/fixtures/p1/lanes/all-at-159.p1', static: true },
+  { name: 'two-lanes.static.bin', example: 'tests/fixtures/p1/lanes/two-lanes.p1', static: true },
+  { name: 'one-score.static.bin', example: 'tests/fixtures/p1/lanes/one-score.p1', static: true },
 ];
 
 /** What one CLI run left behind. */

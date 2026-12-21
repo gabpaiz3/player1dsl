@@ -10,7 +10,7 @@
 
 import { type Diagnostic, P1Error } from '@player1dsl/parser';
 import { NTSC_FIRST_VISIBLE_LINE, NTSC_VISIBLE_LINES } from '@player1dsl/runtime';
-import type { LayoutIr, LineSource, RowGroupKind } from './layout.ts';
+import type { LayoutIr, LineSource, RowGroup, RowGroupKind } from './layout.ts';
 
 /**
  * Re-exported, not redeclared.
@@ -32,6 +32,8 @@ export interface LedgerRow {
   readonly lastLine: number;
   readonly source: LineSource;
   readonly note: string;
+  /** The lane's index, copied from a `lane` or `lane-boundary` row group. */
+  readonly lane?: number;
 }
 
 export interface Ledger {
@@ -39,6 +41,65 @@ export interface Ledger {
   readonly total: number;
   readonly visibleLines: number;
   readonly firstVisibleLine: number;
+}
+
+/** The lanes block's own span, which layout() gives its lane-entry row group. */
+function laneBlockSpan(groups: readonly RowGroup[]): RowGroup['span'] {
+  const entry = groups.find((g) => g.kind === 'lane-entry');
+  if (!entry) throw new Error('internal: shared lanes with no lane-entry row group');
+  return entry.span;
+}
+
+/**
+ * Lanes without a height share what the rest of the frame leaves: each gets
+ * the same whole number of lines, and the spare ones go to the LAST unsized
+ * lane, wherever it is (the design's "Lane heights"). Null when no lane is
+ * unsized.
+ *
+ * E504 when nothing is left, and E515 ("more lanes than fit") when the share
+ * is shorter than the tallest art any of them draws plus the blank row below
+ * it. An authored lane too short for its art is E516, in `checkLayout`.
+ */
+function sharedLanes(
+  groups: readonly RowGroup[],
+  fixed: number,
+): { readonly lines: ReadonlyMap<RowGroup, number> } | null {
+  const lanes = groups.filter((g) => g.lines === 'shared');
+  const last = lanes.at(-1);
+  if (!last) return null;
+  const left = NTSC_VISIBLE_LINES - fixed;
+  if (left <= 0) {
+    throw new P1Error([
+      {
+        code: 'E504',
+        message:
+          `lanes block "${last.band}" has ${left} scanlines left for its ${lanes.length} unsized ` +
+          `lanes after the other row groups take ${fixed} of ${NTSC_VISIBLE_LINES}`,
+        span: last.span,
+        hint: "reduce a lane height, or the HUD's",
+      },
+    ]);
+  }
+  const share = Math.floor(left / lanes.length);
+  const need = Math.max(...lanes.map((g) => g.minLines ?? 0));
+  if (share < need) {
+    throw new P1Error([
+      {
+        code: 'E515',
+        message:
+          `lanes block "${last.band}" has ${left} lines left for ${lanes.length} lanes: ` +
+          `${share} each, and its art needs ${need}`,
+        // At the lanes block: no one lane is at fault when the share is short.
+        span: laneBlockSpan(groups),
+        hint:
+          'a lane needs its tallest art plus one blank row below it. Use fewer lanes, ' +
+          'shorter art, or a shorter HUD; or give some lanes a height.',
+      },
+    ]);
+  }
+  const lines = new Map(lanes.map((g) => [g, share] as const));
+  lines.set(last, left - share * (lanes.length - 1));
+  return { lines };
 }
 
 export function buildLedger(ir: LayoutIr): Ledger {
@@ -64,10 +125,11 @@ export function buildLedger(ir: LayoutIr): Ledger {
     throw new P1Error(diagnostics);
   }
 
-  const fixed = groups.reduce((sum, g) => sum + (g.lines === 'remainder' ? 0 : g.lines), 0);
+  const fixed = groups.reduce((sum, g) => sum + (typeof g.lines === 'number' ? g.lines : 0), 0);
   const remainder = remainders[0];
+  const shared = sharedLanes(groups, fixed);
 
-  if (!remainder && fixed !== NTSC_VISIBLE_LINES) {
+  if (!remainder && !shared && fixed !== NTSC_VISIBLE_LINES) {
     const last = groups.at(-1);
     throw new P1Error([
       {
@@ -101,7 +163,12 @@ export function buildLedger(ir: LayoutIr): Ledger {
   const rows: LedgerRow[] = [];
   let line = NTSC_FIRST_VISIBLE_LINE;
   for (const group of groups) {
-    const lines = group.lines === 'remainder' ? solved : group.lines;
+    const lines =
+      group.lines === 'remainder'
+        ? solved
+        : group.lines === 'shared'
+          ? (shared?.lines.get(group) ?? 0)
+          : group.lines;
     rows.push({
       band: group.band,
       kind: group.kind,
@@ -111,6 +178,7 @@ export function buildLedger(ir: LayoutIr): Ledger {
       lastLine: line + lines - 1,
       source: group.source,
       note: group.note,
+      ...(group.lane === undefined ? {} : { lane: group.lane }),
     });
     line += lines;
   }

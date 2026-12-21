@@ -30,6 +30,9 @@ import {
   emitTransition,
   entryById,
   fragmentCosts,
+  laneArtPage,
+  laneCleanup,
+  laneLinesRoutine,
   type MovementBounds,
   movementBounds,
   NTSC_OVERSCAN_LINES,
@@ -42,6 +45,7 @@ import {
   paddedSpriteTable,
   positioningRoutine,
   positionLines,
+  posLaneRoutine,
   type RowGroupCode,
   type Store,
   stores,
@@ -58,9 +62,11 @@ import type {
   SceneIr,
   ScoreIr,
   SpriteIr,
+  Variable,
 } from './ir.ts';
+import { laneArt, laneContentFor, lanePlacementProblems, lanePointerEquates } from './lanes.ts';
 import { sharedLatches } from './latches.ts';
-import { type LayoutIr, layout, type RowGroup } from './layout.ts';
+import { type LayoutIr, laneSprites, layout, type RowGroup } from './layout.ts';
 import { buildLedger, type Ledger, type LedgerRow } from './ledger.ts';
 import { allocateRam, kernelScratch, type RamMap } from './ram.ts';
 import {
@@ -425,14 +431,35 @@ const SCRATCH = 'lineTmp';
  * exists to prevent, arriving through the parameter list instead.
  */
 export function allocateGameRam(game: GameIr, objects: number, scores: number): RamMap {
-  return allocateRam([...game.variables, ...kernelScratch(objects, scores)]);
+  return allocateRam([
+    ...game.variables,
+    ...kernelScratch(objects, scores),
+    ...(game.scene.lanes ? LANE_POINTERS : []),
+  ]);
 }
 
-/** The widest band's object count: how many graphics bytes the kernel needs. */
+/**
+ * The lane kernel's two art pointers, `(lanePtr0),y` for the crosser and
+ * `(lanePtr1),y` for the traffic, each low byte then high byte ADJACENT, as
+ * the digit pointers are. The high bytes are `>LaneArt`, written once at reset.
+ */
+const LANE_POINTERS: readonly Variable[] = ['lanePtr0', 'lanePtr1'].flatMap((name) => [
+  { name, type: 'byte', initial: 0 },
+  { name: `${name}Hi`, type: 'byte', initial: 0 },
+]);
+
+/**
+ * The widest band's object count: how many graphics bytes the kernel needs. A
+ * lanes block counts as a band: its crosser and its traffic are two objects.
+ * Never `Math.max()` of nothing, which is -Infinity: a scene with no band is
+ * either refused (E518) or has nothing to draw.
+ */
 export function kernelObjects(ir: LayoutIr, scene: SceneIr): number {
-  return Math.max(
-    ...scene.bands.map((band) => ir.bindings.filter((b) => b.band === band.name).length),
-  );
+  const regions = [
+    ...scene.bands.map((band) => band.name),
+    ...(scene.lanes ? [scene.lanes.name] : []),
+  ];
+  return Math.max(0, ...regions.map((name) => ir.bindings.filter((b) => b.band === name).length));
 }
 
 /**
@@ -689,6 +716,17 @@ function codeFor(
     );
   }
 
+  if (group.kind === 'lane-entry' || group.kind === 'lane-boundary' || group.kind === 'lane') {
+    return emitRowGroup(template, {
+      kind: group.kind,
+      lines: row.lines,
+      bindings,
+      content: { playfield: [0, 0, 0], objects: [], lane: laneContentFor(scene, group) },
+      label,
+      note: row.note,
+    });
+  }
+
   const scores = scene.scores.filter((s) => s.band === group.band);
   const actors = scene.actors.filter((a) => a.band === group.band);
 
@@ -746,8 +784,9 @@ function lowerRules(
   bindingFor: (actor: string) => TiaObject,
 ): { readonly blank: string[]; readonly overscan: string[] } {
   // Nothing below reads `reaches`, so one that got this far would be dropped.
-  // The layout refuses every lanes block today (E515), and a `reaches` rule
-  // needs one (E239), so only a hand-built IR reaches this.
+  // Since phase C a lanes block lays out, so a full build of the design's
+  // example reaches this loop (cli.test.ts holds it to E708) until phase D
+  // lowers `reaches`.
   for (const rule of game.reaches) {
     throw unlowered(`"when ${rule.actor} reaches" lane ${rule.lane}`, LANES_UNLOWERED);
   }
@@ -926,7 +965,7 @@ const SCORE_WRAP = 10;
 
 export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const scene = game.scene;
-  const ir = layout(scene);
+  const ir = layout(scene, game.sprites);
   const ledger = buildLedger(ir);
 
   // The ledger is built from these row groups in order, so the two lists line
@@ -1041,13 +1080,32 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // blocks, disagree, so the first block speaks for all of them.
   const block = scene.actors.find((a) => a.shape.kind === 'block');
   const ballWidth = block?.shape.kind === 'block' ? block.shape.width : null;
-  const init = emitInit(
-    scene,
-    playfield?.color ?? block?.color ?? 0,
-    (playfield ? CTRLPF_MODE[playfield.mode] : 0) |
-      (ballWidth === null ? 0 : ballSizeBits(ballWidth)),
-    initialState(game),
-  );
+  const init = [
+    ...emitInit(
+      scene,
+      playfield?.color ?? block?.color ?? 0,
+      (playfield ? CTRLPF_MODE[playfield.mode] : 0) |
+        (ballWidth === null ? 0 : ballSizeBits(ballWidth)),
+      initialState(game),
+    ),
+    // Every lane pointer is on the art page, so its high byte never changes.
+    ...(scene.lanes ? ['    lda #>LaneArt', '    sta lanePtr0Hi', '    sta lanePtr1Hi'] : []),
+  ];
+
+  // The lane kernel's routines and its art page, after the font: the page is
+  // aligned, and its pointers are equates on it.
+  const art = scene.lanes ? laneArt(game, ledger) : null;
+  const laneData = art
+    ? [
+        '',
+        ...laneLinesRoutine(),
+        '',
+        ...posLaneRoutine(),
+        '',
+        ...laneArtPage(art.tallest, art.regions),
+        ...lanePointerEquates(game, art),
+      ]
+    : [];
 
   const ballBands = new Set(
     ledger.rows.filter((r) => r.kind === 'loop' && r.template === BALL_FIELD).map((r) => r.band),
@@ -1078,6 +1136,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ...game.sprites
       .filter((sprite) => ballKernelSprites.has(sprite.name))
       .flatMap((sprite) => ['', ...paddedSpriteTable(paddedLabel(sprite.name), sprite.rows)]),
+    ...laneData,
   ];
 
   // Rule lines are MEASURED from the emitted text, not multiplied out from a
@@ -1089,22 +1148,28 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const blankRuleLines = ruleLines(rules.blank, ram, 'vertical-blank');
   const overscanRuleLines = ruleLines(rules.overscan, ram, 'overscan');
 
+  // A lanes block's leftovers are undone first, on vertical blank's first
+  // line, which the clean-up ends and is charged (decision 3).
+  const cleanup = scene.lanes ? laneCleanup(scene.background) : [];
+  const cleanupLines = cleanup.length > 0 ? 1 : 0;
+
   // A movement rule ends on a WSYNC, so with any of them the block starts on a
-  // fresh line; without them it shares the line the VSYNC write is on.
+  // fresh line; without them it shares the line the VSYNC write is on. So
+  // does the lanes' clean-up.
   const glyphs = lineGlyphPointers(
     pointerBlocks,
-    rules.blank.length > 0 ? [] : vblankFirstLine(),
+    rules.blank.length > 0 || cleanupLines > 0 ? [] : vblankFirstLine(),
     afterGlyphPointers(setup),
     new Set(ram.slots.keys()),
   );
-  const setupLines = positioning + blankRuleLines + glyphs.lines;
+  const setupLines = cleanupLines + positioning + blankRuleLines + glyphs.lines;
 
   // Overscan's rules are NOT in this sum. They spend overscan's lines, and
   // charging their cycles against vertical blank reported a region's pressure
   // using another region's code.
   const budget = checkBudget(
-    [...rules.blank, ...glyphs.code, ...lead],
-    positioning,
+    [...cleanup, ...rules.blank, ...glyphs.code, ...lead],
+    cleanupLines + positioning,
     ram,
     blankRuleLines,
     glyphs.lines,
@@ -1128,7 +1193,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const source = emitFrame({
     ram: ramEquates(ram),
     init,
-    setup: [...rules.blank, ...glyphs.code, ...setup],
+    setup: [...cleanup, ...rules.blank, ...glyphs.code, ...setup],
     setupLines,
     overscan: rules.overscan,
     overscanLines: overscanRuleLines,
@@ -1144,6 +1209,11 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     );
   }
   checkBallKernelPlacement(ir, symbols, [...ballKernelSprites].map(paddedLabel));
+  if (scene.lanes) {
+    const misplaced = lanePlacementProblems(symbols);
+    if (misplaced.length > 0)
+      throw new Error(`the lane kernel is misplaced: ${misplaced.join('; ')}`);
+  }
 
   return { rom, source: `${source}\n`, ledger, budget };
 }
@@ -1279,6 +1349,67 @@ function undrawableY(game: GameIr, ir: LayoutIr, ledger: Ledger): Diagnostic[] {
   });
 }
 
+/** One 6502 page: the most the lane art may span (E517). */
+const PAGE_BYTES = 256;
+
+/**
+ * E516 and E517, reported together: a lanes block the lane kernel would draw
+ * wrong.
+ *
+ * E516: art not shorter than a lane it is drawn in. "The picture" centres art
+ * with at least one blank row below it, so a lane of H lines holds at most
+ * H - 1 rows. Only an AUTHORED height can fail here: the ledger refused shared
+ * lanes too short for their art already (E515). One diagnostic per lane and
+ * sprite, the crosser first, each at its lane.
+ *
+ * E517: art that does not fit on one page. Every `(ptr),y` read must stay on
+ * its page or the lane loop is 20 cycles, and `LaneLines` counts Y down with
+ * `bpl`, which no lane over 128 lines survives. `LaneBlank` and the crosser's
+ * region are each at least the tallest lane, so one page check covers both.
+ */
+function lanesUndrawable(game: GameIr, ledger: Ledger): Diagnostic[] {
+  const lanes = game.scene.lanes;
+  if (!lanes) return [];
+  const art = laneArt(game, ledger);
+  const tooTall = lanes.lanes.flatMap((lane): Diagnostic[] => {
+    const lines = art.heights[lane.index] ?? 0;
+    return laneSprites(lanes, lane.index).flatMap((name): Diagnostic[] => {
+      const rows = game.sprites.find((s) => s.name === name)?.height ?? 0;
+      if (rows < lines) return [];
+      const named = lane.name === null ? '' : ` ("${lane.name}")`;
+      return [
+        {
+          code: 'E516',
+          message:
+            `sprite "${name}" is ${rows} rows, and lane ${lane.index}${named} is ${lines} lines; ` +
+            'art must be shorter than its lane',
+          span: lane.span,
+          hint:
+            'art is centred with at least one blank row below it, so a lane of H lines holds ' +
+            'art of at most H - 1 rows',
+        },
+      ];
+    });
+  });
+  const overPage: Diagnostic[] =
+    art.bytes <= PAGE_BYTES
+      ? []
+      : [
+          {
+            code: 'E517',
+            message:
+              `lanes block "${lanes.name}" needs ${art.bytes} bytes of art, and one page holds ` +
+              `${PAGE_BYTES}`,
+            span: lanes.span,
+            hint:
+              `the page holds ${art.tallest} blank rows for the tallest lane, then each sprite ` +
+              'padded to the tallest lane it is drawn in. Use more lanes, shorter ones, or fewer ' +
+              'distinct traffic sprites.',
+          },
+        ];
+  return [...tooTall, ...overPage];
+}
+
 /**
  * Every refusal that needs the layout and the ledger but no rule lowered.
  *
@@ -1289,6 +1420,7 @@ export function checkLayout(game: GameIr, ir: LayoutIr, ledger: Ledger): void {
   const diagnostics = [
     ...ballKernelHeights(game, ledger),
     ...undrawableY(game, ir, ledger),
+    ...lanesUndrawable(game, ledger),
     ...sharedLatches(game, ir),
   ];
   if (diagnostics.length > 0) throw new P1Error(diagnostics);

@@ -264,6 +264,9 @@ This section is what the reference kernel, the compiler and the playtester must 
   traffic lane directly.
 - **After the HUD come three lines**, in this order: two in the scene's background, then one black.
 - **The HUD is drawn on the scene's background.** Objects sit at x + 3, as everywhere.
+- **Until phase C2, a lanes scene needs a band of scores above the lanes** (`E518`). The three
+  lines after the HUD, and vertical blank's clean-up of the lanes' leftovers, were measured only
+  after a score HUD; C2 draws lanes without one.
 - In a lane's height the lane colour fills every row, edge to edge.
 
 ## How it maps to the hardware

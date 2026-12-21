@@ -158,3 +158,23 @@ describe('the ball', () => {
     expect(selected(request({ objects: 3, ball: true, playfield: false }))).toBe('E601');
   });
 });
+
+/**
+ * Lane crossing's lane kernel (phase C): the only entry that draws the three
+ * lane kinds, with the hardware's NUSIZ copies.
+ */
+describe('the lane kernel', () => {
+  it.each(['lane-entry', 'lane-boundary', 'lane'] as const)(
+    'selects lane-kernel for a %s row group',
+    (kind) => {
+      expect(
+        selected(request({ band: 'road', kind, copies: 'hardware-nusiz', playfield: false })),
+      ).toBe('lane-kernel');
+    },
+  );
+
+  it('is not chosen for a field, which asks for no copies', () => {
+    expect(selected(request({ playfield: false }))).toBe('two-sprite-static-field');
+    expect(selected(request({ kind: 'lane', copies: 'none', playfield: false }))).toBe('E601');
+  });
+});

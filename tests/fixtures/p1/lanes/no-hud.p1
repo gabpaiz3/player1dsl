@@ -1,0 +1,68 @@
+# Refused with E518 in phase C: a lanes scene with no band. Lane crossing's
+# phase C draws lanes only below a band of scores; phase C2
+# (docs/superpowers/plans/2026-12-20-lane-crossing-phase-c2.md) draws them
+# without one, and reuses this file. It is frog-crossing-reference.p1 with
+# `band hud` removed, and with both `score ... += 1` actions removed, because
+# with the scores gone those actions are E208 in the checker, which would
+# hide E518.
+game "Frog Crossing"
+target ntsc
+cartridge 4k
+
+palette road:
+  night = $00
+  hud = $0E
+  grass = $D2
+  asphalt = $04
+  tarmac = $06
+  verge = $C4
+  green = $C8
+  red = $46
+  yellow = $1E
+  blue = $86
+
+sprite frog 8x8:
+  X..XX..X
+  .XXXXXX.
+  ..XXXX..
+  XXXXXXXX
+  .XXXXXX.
+  ..XXXX..
+  .XX..XX.
+  XX....XX
+
+sprite car 8x8:
+  ..XXXX..
+  .XXXXXX.
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XX....XX
+  .XX..XX.
+
+scene crossing:
+  background night
+
+  lanes road:
+    lane goal color grass
+    lane color asphalt with car at 0 color red moving right speed 1
+    lane color tarmac with car at 20 color yellow moving left speed 1 copies 2 close
+    lane color asphalt with car at 40 color blue moving right speed 2 copies 2 medium
+    lane color verge
+    lane color tarmac with car at 80 color yellow moving right speed 3
+    lane color asphalt with car at 100 color blue moving left speed 1 copies 3 medium
+    lane height 9 color tarmac with car at 120 color red moving right speed 1
+    lane color asphalt with car at 140 color yellow moving left speed 2 copies 2 wide
+    lane start color grass
+    actor frog uses frog at 76 in start color green controls joystick1
+
+every frame:
+  traffic moves within road
+  frog hops with joystick1 within road
+
+when frog hits traffic:
+  frog returns to start
+
+when frog reaches goal:
+  frog returns to start

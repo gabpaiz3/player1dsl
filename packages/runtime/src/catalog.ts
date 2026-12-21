@@ -138,7 +138,35 @@ export function positionLines(count: number): number {
  * same reason `TiaObject` does -- `selectTemplate` and, in 5b, `emitRowGroup`
  * both need it, and the runtime must not import from the compiler.
  */
-export type RowGroupKind = 'glyphs' | 'run' | 'entry' | 'loop' | 'transition';
+export type RowGroupKind =
+  | 'glyphs'
+  | 'run'
+  | 'entry'
+  | 'loop'
+  | 'transition'
+  // Lane crossing's lane kernel: the three lines after the HUD, a traffic
+  // lane's two boundary lines, and one lane's own height.
+  | 'lane-entry'
+  | 'lane-boundary'
+  | 'lane';
+
+/**
+ * The lines before a lane with traffic: the lane above's colour, then black.
+ *
+ * MEASURED: `PosLaneX` (tests/fixtures/tia/lane-position.asm) places P1 at any
+ * x from 0 to 159 in exactly two lines, 262 at every x, and
+ * examples/frog-crossing/reference/lanes.asm draws its boundaries with it.
+ */
+export const LANE_BOUNDARY_LINES = 2;
+
+/**
+ * The lines between the HUD and the first lane: two in the scene's background,
+ * then one black, while the crosser is placed with `PosObjectX`. MEASURED in
+ * examples/frog-crossing/reference/lanes.asm. NOT `repositionLines(1)`, though
+ * the count agrees: here the HUD's last WSYNC is spent by the routine's own
+ * first one, and the comb line is the routine's second, not an extra line.
+ */
+export const LANES_AFTER_HUD_LINES = 3;
 
 /**
  * How an entry draws more than one copy of a sprite.
