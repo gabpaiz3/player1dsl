@@ -3,8 +3,11 @@
  * fixtures it is handed, and they come back in the order asked for, so the result is
  * the same on one core or twelve. Only the command uses this.
  *
- * Processes and not worker threads: on Node 20, which CI runs, a thread cannot be
- * started from a TypeScript file.
+ * Processes and not worker threads, because when this was written CI ran Node 20,
+ * where a thread could not be started from a TypeScript file. CI now runs Node 24.
+ * There, Node's own type stripping still cannot start one: the packages use
+ * parameter properties, which it refuses (ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX). A
+ * thread whose parent runs under tsx can, as `npm run simulate` does.
  */
 
 import { fork } from 'node:child_process';
