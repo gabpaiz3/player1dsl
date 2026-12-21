@@ -209,10 +209,16 @@ describe('the line ledger for lanes', () => {
       const [found, ...more] = (error as P1Error).diagnostics;
       expect(more).toEqual([]);
       expect(found?.code).toBe('E515');
-      expect(found?.message).toContain('161');
-      expect(found?.message).toContain('10');
-      expect(found?.message).toContain('16');
-      expect(found?.message).toContain('17');
+      // Pinned whole: phase A asserted the block's name, and `toContain('16')`
+      // could not fail on a message that already holds "161".
+      expect(found?.message).toBe(
+        'lanes block "road" has 161 lines left for 10 lanes: 16 each, and its art needs 17',
+      );
+      // At the block, not at a lane: no one lane is at fault when the share is
+      // too short (the coordinator's ruling; phase A pointed E515 here too).
+      const line = tall.split(/\r?\n/).indexOf('  lanes road:') + 1;
+      expect(line).toBeGreaterThan(0);
+      expect(found?.span).toMatchObject({ file: 'lanes.p1', line });
     }
     // 15-row art fits the same lanes.
     expect(() => lanesLedger(resize(resize(read(DESIGN), 'frog', 15), 'car', 15))).not.toThrow();

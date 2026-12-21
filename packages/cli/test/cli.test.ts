@@ -287,9 +287,12 @@ describe('p1 check and p1 build --static accept a lanes block, and p1 build refu
     const errors = io.errors();
     io.restore();
     expect(exit).toBe(1);
-    expect(errors).toContain('E515');
-    expect(errors).toContain('177');
-    expect(errors).toContain('20 lanes');
+    // The whole first line: the file and the lanes block's line, and the
+    // message with its share (8) and need (9), which `toContain` on single
+    // numbers did not pin.
+    expect(errors.split('\n')[0]).toBe(
+      `${path}:${start + 1}:3: E515 lanes block "road" has 177 lines left for 20 lanes: 8 each, and its art needs 9`,
+    );
     expect(errors).toContain('1 error');
   });
 

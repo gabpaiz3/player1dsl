@@ -43,6 +43,13 @@ export interface Ledger {
   readonly firstVisibleLine: number;
 }
 
+/** The lanes block's own span, which layout() gives its lane-entry row group. */
+function laneBlockSpan(groups: readonly RowGroup[]): RowGroup['span'] {
+  const entry = groups.find((g) => g.kind === 'lane-entry');
+  if (!entry) throw new Error('internal: shared lanes with no lane-entry row group');
+  return entry.span;
+}
+
 /**
  * Lanes without a height share what the rest of the frame leaves: each gets
  * the same whole number of lines, and the spare ones go to the LAST unsized
@@ -82,7 +89,8 @@ function sharedLanes(
         message:
           `lanes block "${last.band}" has ${left} lines left for ${lanes.length} lanes: ` +
           `${share} each, and its art needs ${need}`,
-        span: last.span,
+        // At the lanes block: no one lane is at fault when the share is short.
+        span: laneBlockSpan(groups),
         hint:
           'a lane needs its tallest art plus one blank row below it. Use fewer lanes, ' +
           'shorter art, or a shorter HUD; or give some lanes a height.',

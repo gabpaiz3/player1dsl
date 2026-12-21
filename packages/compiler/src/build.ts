@@ -784,8 +784,9 @@ function lowerRules(
   bindingFor: (actor: string) => TiaObject,
 ): { readonly blank: string[]; readonly overscan: string[] } {
   // Nothing below reads `reaches`, so one that got this far would be dropped.
-  // The layout refuses every lanes block today (E515), and a `reaches` rule
-  // needs one (E239), so only a hand-built IR reaches this.
+  // Since phase C a lanes block lays out, so a full build of the design's
+  // example reaches this loop (cli.test.ts holds it to E708) until phase D
+  // lowers `reaches`.
   for (const rule of game.reaches) {
     throw unlowered(`"when ${rule.actor} reaches" lane ${rule.lane}`, LANES_UNLOWERED);
   }
