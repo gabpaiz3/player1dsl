@@ -272,8 +272,9 @@ vertical blank's rules. `lanes-game.test.ts` holds it on the source and on the p
 `returns` in `every frame`; a second `hops` rule for the crosser; and **a second `traffic moves`
 rule**, which would move each car twice a frame, past `E234`'s speed limit of 3 (the
 coordinator's ruling, 2026-12-21). Any lanes form in a game with no lanes block is `E708` too,
-which only a hand-built IR reaches. Phase F's interpreter keeps the same refusals and the same
-resolution of opposite bits.
+which only a hand-built IR reaches. These refusals are permanent, not waiting on a lowering, so
+their messages say "is not supported", with the reason, rather than "is not lowered yet". Phase F's
+interpreter keeps the same refusals and the same resolution of opposite bits.
 
 ```p1
   lanes road:

@@ -866,8 +866,13 @@ function lowerRules(
         return lowerHop(action, lanes.crosser, lanes.lanes.length, hopArrived(game), `.hp${i}`);
       }
       case 'add':
-      case 'return':
         throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
+      case 'return':
+        // Refused for good (Decision 5), not waiting on a lowering.
+        throw refused(
+          `${describe(action)} in "every frame" is not supported: it would undo every hop, every frame`,
+          LANES_UNLOWERED,
+        );
       default:
         return noLowering(action);
     }
@@ -889,9 +894,18 @@ function lowerRules(
       case 'return':
         return lowerReturn(action, lanesOf(game).crosser);
       case 'move':
+        throw unlowered(`${describe(action)} in ${rule}`, unloweredHint(action));
       case 'traffic':
       case 'hop':
-        throw unlowered(`${describe(action)} in ${rule}`, unloweredHint(action));
+        // Refused for good (Decision 5), not waiting on a lowering.
+        throw refused(
+          `${describe(action)} in ${rule} is not supported: ${
+            action.kind === 'hop'
+              ? 'a hop reads the stick once a frame, in "every frame"'
+              : 'traffic moves once a frame, in "every frame"'
+          }`,
+          LANES_UNLOWERED,
+        );
       default:
         return noLowering(action);
     }
@@ -965,7 +979,10 @@ function isLanesForm(action: RuleAction): boolean {
   return action.kind === 'traffic' || action.kind === 'hop' || action.kind === 'return';
 }
 
-/** E708 with a message of its own: a form refused, rather than one not lowered yet. */
+/**
+ * E708 with a message of its own: a form refused for good, which no later
+ * phase will lower, rather than one not lowered yet.
+ */
 function refused(message: string, hint: string): P1Error {
   return new P1Error([{ code: 'E708', message, span: NO_SPAN, hint } satisfies Diagnostic]);
 }
@@ -1006,7 +1023,7 @@ function refuseLanesForms(game: GameIr): void {
   const secondHop = hops[1];
   if (secondHop) {
     throw refused(
-      `a second "hops" rule for "${secondHop.actor}"`,
+      `a second "hops" rule for "${secondHop.actor}" is not supported: one press is one hop`,
       'one press is one hop, and two rules would read the stick twice a frame. One `hops` ' +
         'rule moves the crosser a lane or 8 pixels for each press.',
     );
@@ -1015,7 +1032,8 @@ function refuseLanesForms(game: GameIr): void {
   const second = traffic[1];
   if (second) {
     throw refused(
-      `a second "traffic moves" rule for "${second.within}"`,
+      `a second "traffic moves" rule for "${second.within}" is not supported: it would move ` +
+        'each car twice a frame',
       'two would move each car twice a frame, an effective speed of up to 6, past the limit ' +
         'of 3 that E234 holds a lane to. One `traffic moves` rule moves every car by its own speed.',
     );

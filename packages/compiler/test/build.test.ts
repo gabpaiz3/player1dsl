@@ -738,6 +738,15 @@ describe('build lowers the lanes forms in a lanes scene, and refuses what nothin
     const found = lanesRefusal(rules(read(REFERENCE), `when frog hits traffic:\n${TRAFFIC}`));
     expect(found?.code).toBe('E708');
     expect(found?.message).toContain('"when frog hits traffic"');
+    // Refused for good (Decision 5): the message promises no later lowering.
+    expect(found?.message).toContain('is not supported: traffic moves once a frame');
+  });
+
+  it('refuses a traffic move in a reaches rule of the reference .p1 with E708, for good', () => {
+    const found = lanesRefusal(rules(read(REFERENCE), `when frog reaches goal:\n${TRAFFIC}`));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toContain('is not supported: traffic moves once a frame');
+    expect(found?.message).not.toContain('lowered yet');
   });
 
   const HOPS = '  frog hops with joystick1 within road\n';
@@ -746,13 +755,16 @@ describe('build lowers the lanes forms in a lanes scene, and refuses what nothin
     const found = lanesRefusal(rules(read(REFERENCE), `when frog hits traffic:\n${HOPS}`));
     expect(found?.code).toBe('E708');
     expect(found?.message).toContain('"when frog hits traffic"');
+    expect(found?.message).toContain('is not supported: a hop reads the stick once a frame');
   });
 
   it('refuses a second hops rule with E708, naming it', () => {
     // One press is one hop: two rules would read the stick twice.
     const found = lanesRefusal(rules(read(REFERENCE), `every frame:\n${HOPS}${HOPS}`));
     expect(found?.code).toBe('E708');
-    expect(found?.message).toBe('a second "hops" rule for "frog"');
+    expect(found?.message).toBe(
+      'a second "hops" rule for "frog" is not supported: one press is one hop',
+    );
   });
 
   it('refuses a return in every frame of the reference .p1 with E708, and the narrowed hint', () => {
@@ -760,6 +772,7 @@ describe('build lowers the lanes forms in a lanes scene, and refuses what nothin
     const found = lanesRefusal(rules(read(REFERENCE), 'every frame:\n  frog returns to start\n'));
     expect(found?.code).toBe('E708');
     expect(found?.message).toContain('"every frame"');
+    expect(found?.message).toContain('is not supported: it would undo every hop');
     expect(found?.hint).toBe(
       '`hops` and `traffic moves` run in `every frame`, and `returns` in a `when` rule',
     );
@@ -800,7 +813,9 @@ describe('build lowers the lanes forms in a lanes scene, and refuses what nothin
     // past E234's limit of 3 (the coordinator's ruling, 2026-12-21).
     const found = lanesRefusal(rules(read(REFERENCE), `every frame:\n${TRAFFIC}${TRAFFIC}`));
     expect(found?.code).toBe('E708');
-    expect(found?.message).toBe('a second "traffic moves" rule for "road"');
+    expect(found?.message).toBe(
+      'a second "traffic moves" rule for "road" is not supported: it would move each car twice a frame',
+    );
   });
 });
 
