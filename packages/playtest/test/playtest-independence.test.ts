@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
  *     code with no import to show it.
  */
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
-  '@player1dsl/parser': ['parse'],
+  '@player1dsl/parser': ['parse', 'P1Error'],
   '@player1dsl/assembler': ['assembleSource'],
   '@player1dsl/compiler': [
     'build',

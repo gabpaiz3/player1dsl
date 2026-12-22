@@ -11,3 +11,5 @@ export * from './simulate-cli.ts';
 export * from './simulate-cores.ts';
 export * from './simulate-rally.ts';
 export * from './statistics.ts';
+export * from './variants.ts';
+export * from './variants-cli.ts';
