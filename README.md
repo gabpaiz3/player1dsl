@@ -2,7 +2,7 @@
 
 Player1DSL is a readable, text-first language and compiler for building original Atari 2600-style games. It compiles `.p1` source into NTSC ROMs playable in Stella and compatible emulators, while explaining the real hardware constraints behind each visual design.
 
-Two games build today, both 4 KiB NTSC with one-digit scores: `tank-arena`, two joystick tanks in a walled arena, and [`rally`](examples/rally/README.md), two paddles and a puck.
+Three games build today, all 4 KiB NTSC with one-digit scores: `tank-arena`, two joystick tanks in a walled arena; [`rally`](examples/rally/README.md), two paddles and a puck; and [`frog-crossing`](examples/frog-crossing/README.md), a frog hopping across eight lanes of traffic.
 
 ## Why Player1DSL?
 
@@ -12,7 +12,7 @@ That includes strategies such as player copies, multiplexing, specialized kernel
 
 ## Status
 
-The compiler works for a small subset of the language: one scene of stacked bands, two sprite actors in a band, plus a solid ball if the band has no walls, joystick movement at speed 1, collisions, edge events, and one-digit scores. Projectiles, buttons, sound, timers and multiple scenes are refused with a diagnostic. See [the draft specification](docs/SPEC.md) for the language this is growing into, and [the roadmap](docs/roadmap.md) for what is done.
+The compiler works for a small subset of the language: one scene of stacked bands, two sprite actors in a band, plus a solid ball if the band has no walls, joystick movement at speed 1, collisions, edge events, one-digit scores, and a `lanes` block of wrapping traffic crossed by hops. Projectiles, buttons, sound, timers and multiple scenes are refused with a diagnostic. See [the draft specification](docs/SPEC.md) for the language this is growing into, and [the roadmap](docs/roadmap.md) for what is done.
 
 Some layouts the examples do not use built with no diagnostic and came out wrong. Each one known is now fixed or refused, and they are [listed here](docs/superpowers/specs/2026-12-19-five-genres-design.md#where-the-compiler-stops-today). There may be others.
 

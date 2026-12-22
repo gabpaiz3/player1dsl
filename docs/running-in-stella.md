@@ -2,7 +2,7 @@
 
 Applies to any ROM this project builds. The steps below use the hand-written
 `tank-arena` reference kernel. To build a `.p1` game and open it instead, use
-`sh scripts/stella.sh examples/rally`.
+`sh scripts/stella.sh examples/rally`, or `sh scripts/stella.sh examples/frog-crossing`.
 
 All key mappings and options below were read from Stella 7.0c's own bundled
 documentation at `C:\Users\gabpa\tools\stella\Stella-7.0c\docs\index.html`, not
