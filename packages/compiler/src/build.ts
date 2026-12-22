@@ -74,6 +74,7 @@ import {
   lowerAdd,
   lowerAssign,
   lowerCollision,
+  lowerHop,
   lowerMove,
   lowerTouches,
   lowerTraffic,
@@ -854,8 +855,11 @@ function lowerRules(
       case 'traffic':
         // `refuseLanesForms` has held a lanes form to a scene with lanes.
         return lowerTraffic(lanesOf(game), `.tf${i}`);
+      case 'hop': {
+        const lanes = lanesOf(game);
+        return lowerHop(action, lanes.crosser, lanes.lanes.length, hopArrived(game), `.hp${i}`);
+      }
       case 'add':
-      case 'hop':
       case 'return':
         throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
       default:
@@ -920,6 +924,20 @@ function lanesOf(game: GameIr): LanesIr {
   return lanes;
 }
 
+/**
+ * The byte `reaches` reads, or null when the game has no `reaches` rule.
+ *
+ * ONE predicate, read by both `allocateGameRam` and the hop's lowering, so the
+ * byte is allocated exactly when the gate writes it. Never in
+ * `game.variables`: it is the lowering's, not the language's, and the
+ * playtester compares every one of those.
+ */
+export function hopArrived(game: GameIr): string | null {
+  return game.reaches.length > 0 ? HOP_ARRIVED : null;
+}
+
+const HOP_ARRIVED = 'hopArrived';
+
 /** Is this action one of the lanes forms? */
 function isLanesForm(action: RuleAction): boolean {
   return action.kind === 'traffic' || action.kind === 'hop' || action.kind === 'return';
@@ -938,6 +956,8 @@ function refused(message: string, hint: string): P1Error {
  *   a hand-built IR can, and `build.test.ts`'s tank-arena rows do exactly that.
  *   A lowering there has no lanes to read, and one that emitted nothing would
  *   be the silent drop E708 exists to refuse.
+ * - **A second `hops` rule** for the crosser: one press is one hop, and two
+ *   rules would read the stick twice.
  * - **A second `traffic moves` rule.** It would move every car twice a frame,
  *   an effective speed of up to 6, past E234's limit of 3 (the coordinator's
  *   ruling, 2026-12-21).
@@ -959,6 +979,15 @@ function refuseLanesForms(game: GameIr): void {
         NO_LANES_HINT,
       );
     }
+  }
+  const hops = game.everyFrame.actions.filter((a) => a.kind === 'hop');
+  const secondHop = hops[1];
+  if (secondHop) {
+    throw refused(
+      `a second "hops" rule for "${secondHop.actor}"`,
+      'one press is one hop, and two rules would read the stick twice a frame. One `hops` ' +
+        'rule moves the crosser a lane or 8 pixels for each press.',
+    );
   }
   const traffic = game.everyFrame.actions.filter((a) => a.kind === 'traffic');
   const second = traffic[1];

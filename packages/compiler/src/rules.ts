@@ -15,7 +15,9 @@ import type { CollisionLatch, MovementBounds } from '@player1dsl/runtime';
 import type {
   AddRule,
   AssignRule,
+  CrosserIr,
   Edge,
+  HopRule,
   LanesIr,
   MoveRule,
   WhenHitsIr,
@@ -490,4 +492,130 @@ export function lowerTraffic(lanes: LanesIr, label: string): string[] {
       '    sta WSYNC',
     ];
   });
+}
+
+/** A sideways hop's step, and the highest x a hop may leave the crosser at (design). */
+export const HOP_X_STEP = 8;
+export const HOP_X_MAX = 149;
+
+/**
+ * `CROSSER hops with joystickN within LANES`: one press, one hop.
+ *
+ * THREE FRAGMENTS, each ending on its own `sta WSYNC` (lane crossing phase D,
+ * Decision 2), because `cycleCost` sums every arm of a fragment's text and one
+ * fragment would be charged about 150 cycles (E706):
+ *
+ * 1. **The gate** reads SWCHA once. Centred clears the held flag. A stick held
+ *    since the last press leaves Y = $FF, "nothing pressed". A fresh press
+ *    sets the flag, hop or not: "a hop that would leave the lanes or the sides
+ *    does nothing, and still uses up the press".
+ * 2. **The vertical hop.** Up beats down (opposite bits, which no joystick
+ *    makes: Decision 7). Either one sets Y = $FF, refused or not, so the
+ *    sideways fragment does nothing on a diagonal: "up or down wins".
+ * 3. **The sideways hop**, 8 pixels, x within 0 to 149. Left beats right.
+ *
+ * The stick travels between them in Y, which `sta WSYNC` does not change; the
+ * three are emitted together and nothing else writes Y between them
+ * (`rules.test.ts`). The held flag starts at 1 (the checker's initial value),
+ * so a stick held at power-on does not hop.
+ *
+ * `arrived` names the byte `reaches` reads, or null when no `reaches` rule
+ * exists: the gate writes it 0 every frame, and a vertical hop the new lane
+ * plus one. 0 must mean "none", because lane 0 is the goal and RAM is cleared
+ * to 0 at reset.
+ *
+ * The CONTROL is the rule's own, as with an actor's `moves with`; the
+ * crosser's `controls` attribute is not read (Decision 6). Pinned in
+ * `rules.test.ts`: 49, 60 and 50 worst-case cycles with `arrived`, 44, 52 and
+ * 50 without. The costed text is pasted in the plan; a change here re-derives
+ * the pins, P and the clocks together.
+ */
+export function lowerHop(
+  rule: HopRule,
+  crosser: CrosserIr,
+  lanes: number,
+  arrived: string | null,
+  label: string,
+): string[] {
+  const masks = JOYSTICK_MASKS.get(rule.control);
+  if (!masks) {
+    throw new P1Error([
+      {
+        code: 'E702',
+        message: `"${rule.actor}" hops with "${rule.control}", which is not a joystick`,
+        span: NOWHERE,
+        hint: `known controls: ${[...JOYSTICK_MASKS.keys()].join(', ')}`,
+      } satisfies Diagnostic,
+    ]);
+  }
+  const { x, lane, held } = crosser.state;
+  const others = rule.control === 'joystick1' ? 0x0f : 0xf0;
+  const last = lanes - 1;
+  return [
+    `; ${rule.actor} hops with ${rule.control} within ${rule.within}`,
+    ...(arrived
+      ? ['    lda #0', `    sta ${arrived}             ; no lane entered yet this frame`]
+      : []),
+    '    lda SWCHA',
+    `    ora #${hex(others)}                ; only ${rule.control}'s bits count; a released bit is 1`,
+    '    cmp #$FF',
+    `    bne ${label}Pressed`,
+    '    ldx #0',
+    `    stx ${held}               ; centred: the next press hops`,
+    `    beq ${label}Gate               ; always`,
+    `${label}Pressed`,
+    `    ldx ${held}`,
+    `    beq ${label}Fresh`,
+    '    lda #$FF                ; held since the last press: no hop this frame',
+    `    bne ${label}Gate               ; always`,
+    `${label}Fresh`,
+    '    ldx #1',
+    `    stx ${held}               ; the press is used, hop or not`,
+    `${label}Gate`,
+    '    tay                     ; Y carries the stick to the next two fragments',
+    '    sta WSYNC',
+    '    tya',
+    `    and #${hex(masks.up ?? 0)}                ; up`,
+    `    bne ${label}Down`,
+    '    ldy #$FF                ; up or down wins: no sideways hop',
+    `    ldx ${lane}`,
+    `    beq ${label}VDone              ; the top lane: nothing, and the press is used`,
+    ...(arrived ? [`    stx ${arrived}             ; the old lane is the new lane + 1`] : []),
+    '    dex',
+    `    stx ${lane}`,
+    `    jmp ${label}VDone`,
+    `${label}Down`,
+    '    tya',
+    `    and #${hex(masks.down ?? 0)}                ; down`,
+    `    bne ${label}VDone`,
+    '    ldy #$FF',
+    `    ldx ${lane}`,
+    `    cpx #${last}                  ; the last lane`,
+    `    bcs ${label}VDone`,
+    '    inx',
+    `    stx ${lane}`,
+    ...(arrived ? ['    inx', `    stx ${arrived}             ; the new lane + 1`] : []),
+    `${label}VDone`,
+    '    sta WSYNC',
+    '    tya',
+    `    and #${hex(masks.left ?? 0)}                ; left`,
+    `    bne ${label}Right`,
+    `    lda ${x}`,
+    `    cmp #${HOP_X_STEP}`,
+    `    bcc ${label}HDone              ; x - ${HOP_X_STEP} would leave the screen`,
+    `    sbc #${HOP_X_STEP}                  ; carry is set`,
+    `    sta ${x}`,
+    `    jmp ${label}HDone`,
+    `${label}Right`,
+    '    tya',
+    `    and #${hex(masks.right ?? 0)}                ; right`,
+    `    bne ${label}HDone`,
+    `    lda ${x}`,
+    `    cmp #${HOP_X_MAX - HOP_X_STEP + 1}`,
+    `    bcs ${label}HDone              ; x + ${HOP_X_STEP} would pass ${HOP_X_MAX}`,
+    `    adc #${HOP_X_STEP}                  ; carry is clear`,
+    `    sta ${x}`,
+    `${label}HDone`,
+    '    sta WSYNC',
+  ];
 }

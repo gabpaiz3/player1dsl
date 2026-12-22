@@ -1757,6 +1757,20 @@ completes on cycle 19 on the wrap path and 18 otherwise. Predicted clocks 54 and
 |---|---|---|---|---|
 | Traffic, right (lane 1, speed 1) | 21 | 16 (wrap) | 54 | 54 (wrap), 51 (no wrap) |
 | Traffic, left (lane 2, speed 1) | 19 | 14 (wrap) | 48 | not measured separately |
+| Hop gate, without `hopArrived` | 44 | 24 (fresh press) | 78 | **78**, the most over the 288-frame sweep |
+| Vertical hop, without `hopArrived` | 52 | 27 (down, moved) | 87 | **87** |
+| Sideways hop | 50 | 25 (right, moved) | 81 | **81** |
+
+The hop's lines are measured on the reference with only `frog hops with joystick1 within road`:
+the gate, the vertical hop and the sideways hop on frame lines 4, 5 and 6. **The vertical hop's
+margin:** `nop`s after the down arm's first `inx` (only a down hop that moves runs it), with the
+`sta WSYNC` completing on cycle 30 + 2k. Predicted, and measured: k = 23 keeps all 288 sweep
+frames at 262; k = 24 makes exactly the 24 frames where a down hop moves 263 lines.
+
+**Power-on.** The plan predicted that a ROM whose held flag starts at 0 hops on frame 1 when the
+stick is held from power-on. MEASURED: on frame 2. The first `runFrame` ends at the first VSYNC
+having run the reset and no rule, so frame 2 (which runs with VBLANK never set, 3/0/229/30) is
+the first frame any rule runs in. The real ROM, whose flag starts at 1, does not hop then or later.
 
 **The wrap path's margin, measured by `nop`s** before lane 1's `sbc #160`: the `sta WSYNC`
 completes on cycle 19 + 2k. Predicted, k = 28 keeps every frame 262 and k = 29 makes frames 160
