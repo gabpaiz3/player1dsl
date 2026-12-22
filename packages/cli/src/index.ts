@@ -218,11 +218,16 @@ export async function run(argv: readonly string[]): Promise<number> {
       console.log(`  ${band.name.padEnd(8)} ${list}`);
     }
     // A lanes block's two objects are placed by the lane kernel itself: the
-    // crosser once, after the HUD, and P1 again at every traffic lane's boundary.
+    // crosser once, after the HUD (or in vertical blank, with no HUD), and P1
+    // again at every traffic lane's boundary.
     const lanes = ir.scene.lanes;
     if (lanes) {
       const where = (holder: string) =>
-        holder === 'traffic' ? 'placed at each traffic boundary' : 'placed after the HUD';
+        holder === 'traffic'
+          ? 'placed at each traffic boundary'
+          : ir_layout.vblank.some((b) => b.holder === holder)
+            ? 'placed in vertical blank'
+            : 'placed after the HUD';
       const list = ir_layout.bindings
         .filter((b) => b.band === lanes.name)
         .map((b) => `${b.holder} -> ${b.object} (${where(b.holder)})`)

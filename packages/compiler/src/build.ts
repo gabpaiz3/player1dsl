@@ -234,6 +234,42 @@ function checkBudget(
   return { available, spent, free: available - spent };
 }
 
+/**
+ * The cycles of the line vertical blank's last positioning call strobes HMOVE
+ * on, worst case, read from the emitted text: the routine's `sta HMOVE / rts`,
+ * then `lead`, then the vertical-blank tail up to its first WSYNC. Throws if
+ * they overrun the line.
+ *
+ * `lead` spends no line of its own: it rides this one, which is charged as the
+ * tail's first. That held without a check while `lead` was a few stores. Since
+ * lane crossing's phase C2 it also carries a no-HUD scene's COLUP0 and lane 0's
+ * pointers (24 cycles), so the line is now read back like the glyph-pointer
+ * block's. MEASURED for no-hud.p1: the WSYNC completes on cycle 40 (clock 117)
+ * with the crosser in lane 0, the longest path; this reads 42, charging the
+ * branch taken across a page and the load it skips. An internal error, not a
+ * diagnostic: nothing a game writes changes what `lead` holds.
+ */
+export function vblankHmoveLine(
+  lead: readonly string[],
+  blankRemaining: number,
+  zeroPage: ReadonlySet<string>,
+): number {
+  const routine = positioningRoutine();
+  const hmove = routine.slice(
+    routine.map((l) => l.split(';')[0]?.trim()).lastIndexOf('sta WSYNC') + 1,
+  );
+  const tail = vblankTail(blankRemaining);
+  const end = tail.findIndex((l) => (l.split(';')[0]?.trim() ?? '') === 'sta WSYNC');
+  const cycles = cycleCost([...hmove, ...lead, ...tail.slice(0, end + 1)], { zeroPage });
+  if (cycles > CPU_CYCLES_PER_SCANLINE) {
+    throw new Error(
+      `the line vertical blank's last HMOVE is strobed on runs ${cycles} cycles of ` +
+        `${CPU_CYCLES_PER_SCANLINE}: the code placed after positioning no longer fits it`,
+    );
+  }
+  return cycles;
+}
+
 /** The WSYNC `lineGlyphPointers` inserts, named so a listing says why it is there. */
 const GLYPH_WSYNC =
   '    sta WSYNC               ; glyph pointers: the next would overrun this line';
@@ -451,8 +487,8 @@ const LANE_POINTERS: readonly Variable[] = ['lanePtr0', 'lanePtr1'].flatMap((nam
 /**
  * The widest band's object count: how many graphics bytes the kernel needs. A
  * lanes block counts as a band: its crosser and its traffic are two objects.
- * Never `Math.max()` of nothing, which is -Infinity: a scene with no band is
- * either refused (E518) or has nothing to draw.
+ * Never `Math.max()` of nothing, which is -Infinity: a scene with no band
+ * either has a lanes block, which counts, or has nothing to draw.
  */
 export function kernelObjects(ir: LayoutIr, scene: SceneIr): number {
   const regions = [
@@ -992,11 +1028,27 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // group: the frame wraps, and the playfield registers outlive it.
   const clears = codes.map(({ code }, i) => playfieldClear(codes.at(i - 1)?.group, code));
 
+  // A lanes scene with no HUD begins its visible region with lane 0's
+  // `jsr LaneLines`, so lane 0's pointers are chosen in vertical blank: its
+  // `setup` moves into `lead` below, and the kernel emits its body alone
+  // (lane crossing phase C2, lanes-no-hud.asm). In `lead`, after the blank
+  // rules and the crosser's placement, by the coordinator's ruling of
+  // 2026-12-21: chosen before the rules, the crosser's pointer would be read
+  // from last frame's lane once phase D's hops run there.
+  const firstLane =
+    scene.lanes && scene.bands.length === 0
+      ? codes.findIndex(({ group }) => group.kind === 'lane')
+      : -1;
+
   // The first group has no group before it to ride on, so its hoist, and any
   // clear it needs, run in vertical blank. Until 2026-12-19 its hoist was
   // dropped, and a borderless field at the top of a scene never wrote COLUP0
   // or COLUP1.
-  const lead = [...(clears[0] ?? []), ...(codes[0]?.code.hoist ?? [])];
+  const lead = [
+    ...(clears[0] ?? []),
+    ...(codes[0]?.code.hoist ?? []),
+    ...(firstLane >= 0 ? (codes[firstLane]?.code.setup ?? []) : []),
+  ];
 
   // The composer: for each group, its own setup, then the NEXT group's hoist,
   // then its lines. The hoist rides this group's setup line because the next
@@ -1008,7 +1060,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
       `${group.template ? ` (${group.template})` : ''}`,
     `;   ${row.note}`,
     ...(i > 0 ? (clears[i] ?? []) : []),
-    ...code.setup,
+    ...(i === firstLane ? [] : code.setup),
     ...(codes[i + 1]?.code.hoist ?? []),
     ...code.body,
   ]);
@@ -1174,6 +1226,9 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     blankRuleLines,
     glyphs.lines,
   );
+  if (vblankBindings.length > 0) {
+    vblankHmoveLine(lead, NTSC_VBLANK_LINES - setupLines, new Set(ram.slots.keys()));
+  }
 
   if (overscanRuleLines >= NTSC_OVERSCAN_LINES) {
     throw new P1Error([

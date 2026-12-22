@@ -11,6 +11,7 @@ import {
   type BandRequirement,
   LANE_BOUNDARY_LINES,
   LANES_AFTER_HUD_LINES,
+  LANES_NO_HUD_ENTRY_LINES,
   type ObjectBinding,
   POSITIONABLE_X_MAX,
   type RowGroupKind,
@@ -183,8 +184,8 @@ function ballStateConflicts(scene: SceneIr): Diagnostic[] {
  * is 263 lines from the first frame. MEASURED in our emulator and Stella.
  */
 function unplaceableX(scene: SceneIr): Diagnostic[] {
-  // The crosser is placed with PosObjectX after the HUD, so it is held to the
-  // same limit. Traffic is placed with PosLaneX, which reaches 159: the
+  // The crosser is placed with PosObjectX, after the HUD or in vertical blank,
+  // so it is held to the same limit. Traffic is placed with PosLaneX, which reaches 159: the
   // design's one exception.
   const crosser = scene.lanes?.crosser;
   const holders = [
@@ -464,36 +465,29 @@ export function laneSprites(lanes: LanesIr, index: number): string[] {
 }
 
 /**
- * A lanes block below its band of scores (lane crossing, phase C).
+ * A lanes block, below its band of scores (lane crossing, phase C) or with no
+ * band at all (phase C2).
  *
  * The band is the HUD, its objects placed in vertical blank as a first band's
- * are. Then the lane kernel's row groups, top down: the three lines after the
- * HUD, where the crosser is placed once; and for each lane, two boundary lines
- * if it has traffic, then its own lines. The checker has already refused every
- * other shape beside a lanes block (E231): a second band, a band below the
- * lanes, or a band holding anything but scores.
+ * are. Then the lane kernel's row groups, top down: the lines before the first
+ * lane (`lane-entry`); and for each lane, two boundary lines if it has
+ * traffic, then its own lines. The checker has already refused every other
+ * shape beside a lanes block (E231): a second band, a band below the lanes, or
+ * a band holding anything but scores.
+ *
+ * After a HUD the entry is three lines, and the crosser is placed on them.
+ * With no HUD it is one line, visible line 0, which LaneLines' first WSYNC
+ * ends; the crosser is then the first object drawn, so it goes in `vblank`
+ * like a first band's (examples/frog-crossing/reference/lanes-no-hud.asm).
  *
  * The crosser is bound to P0 and `traffic` to P1, with the lanes block's name
  * as their band, even when no lane has traffic: `when frog hits traffic` is
  * accepted there, and `sharedLatches` needs every holder bound (decision 7).
- * Neither goes in `vblank`: the crosser is placed after the HUD, and each car
- * at its boundary.
+ * Each car is placed at its boundary, never in `vblank`.
  */
 function layoutLanes(scene: SceneIr, lanes: LanesIr, sprites: readonly SpriteIr[]): LayoutIr {
   const [band] = scene.bands;
-  if (!band) {
-    throw new P1Error([
-      {
-        code: 'E518',
-        message: `lanes block "${lanes.name}" needs a band of scores above it`,
-        span: lanes.span,
-        hint:
-          "lane crossing's phase C2 draws lanes without one. Until then, put a `band` of " +
-          'scores with a `height` above the lanes.',
-      },
-    ]);
-  }
-  if (band.height === null) {
+  if (band && band.height === null) {
     throw new P1Error([
       {
         code: 'E502',
@@ -507,9 +501,15 @@ function layoutLanes(scene: SceneIr, lanes: LanesIr, sprites: readonly SpriteIr[
   }
 
   const hud = bindObjects(scene);
+  const crosser: ObjectBinding = {
+    holder: lanes.crosser.name,
+    object: 'p0',
+    band: lanes.name,
+    span: lanes.crosser.span,
+  };
   const bindings: ObjectBinding[] = [
     ...hud,
-    { holder: lanes.crosser.name, object: 'p0', band: lanes.name, span: lanes.crosser.span },
+    crosser,
     { holder: 'traffic', object: 'p1', band: lanes.name, span: lanes.span },
   ];
 
@@ -534,16 +534,26 @@ function layoutLanes(scene: SceneIr, lanes: LanesIr, sprites: readonly SpriteIr[
     }).id;
 
   const rowGroups: RowGroup[] = [
-    ...decompose(band, undefined, hud, false),
-    {
-      kind: 'lane-entry',
-      template: kernel('lane-entry'),
-      lines: LANES_AFTER_HUD_LINES,
-      band: lanes.name,
-      source: 'template',
-      note: `after the HUD: two background lines, then black; ${lanes.crosser.name} placed`,
-      span: lanes.span,
-    },
+    ...(band ? decompose(band, undefined, hud, false) : []),
+    band
+      ? {
+          kind: 'lane-entry',
+          template: kernel('lane-entry'),
+          lines: LANES_AFTER_HUD_LINES,
+          band: lanes.name,
+          source: 'template',
+          note: `after the HUD: two background lines, then black; ${lanes.crosser.name} placed`,
+          span: lanes.span,
+        }
+      : {
+          kind: 'lane-entry',
+          template: kernel('lane-entry'),
+          lines: LANES_NO_HUD_ENTRY_LINES,
+          band: lanes.name,
+          source: 'template',
+          note: `no HUD: one background line, entering the first lane; ${lanes.crosser.name} placed in vertical blank`,
+          span: lanes.span,
+        },
   ];
   for (const lane of lanes.lanes) {
     const named = lane.name === null ? '' : ` (${lane.name})`;
@@ -572,5 +582,5 @@ function layoutLanes(scene: SceneIr, lanes: LanesIr, sprites: readonly SpriteIr[
     });
   }
 
-  return { bands: scene.bands, rowGroups, bindings, vblank: hud };
+  return { bands: scene.bands, rowGroups, bindings, vblank: band ? hud : [crosser] };
 }

@@ -169,6 +169,15 @@ export const LANE_BOUNDARY_LINES = 2;
 export const LANES_AFTER_HUD_LINES = 3;
 
 /**
+ * The line before the first lane when there is no HUD: visible line 0, in the
+ * scene's background. `LaneLines` opens with a WSYNC, so the line the VBLANK
+ * write begins is spent entering the loop and cannot be a lane line. The
+ * crosser is placed in vertical blank instead of here. MEASURED in
+ * examples/frog-crossing/reference/lanes-no-hud.asm (lane crossing, phase C2).
+ */
+export const LANES_NO_HUD_ENTRY_LINES = 1;
+
+/**
  * How an entry draws more than one copy of a sprite.
  *
  * MEASURED for `hardware-nusiz` only: `tests/fixtures/kernels/sprite-formation.asm`
