@@ -458,6 +458,19 @@ describe('hops', () => {
     ]);
   });
 
+  /**
+   * The right bound, held by literals and not by the model: a fault the
+   * lowering and lane-model.ts share (149 read as 150 in both) agrees with
+   * itself, and only rules.test.ts's `cmp #142` text pin would see it. The
+   * design: "Left and right move 8 pixels, within x 0 to 149."
+   */
+  it('a right hop from x 141 lands on 149, and one from x 142 is refused', () => {
+    const last = hops([RIGHT], { lane: 9, x: 141 });
+    const past = hops([RIGHT], { lane: 9, x: 142 });
+    expect([last.states[0]?.x, past.states[0]?.x]).toEqual([149, 142]);
+    expect([last.states[0]?.lane, past.states[0]?.lane]).toEqual([9, 9]);
+  });
+
   /** Review Focus 1: a stick that moves between directions without passing the centre. */
   it('up, then up+left, then left, with no centre, is one hop; up then down is one hop', () => {
     const a = hops([UP, { up: true, left: true }, LEFT], { lane: 5, x: 76 });
