@@ -243,8 +243,9 @@ band, the crosser is placed in vertical blank and the lanes get those lines.
 **Refused, with a diagnostic:**
 - a second `lanes` block, any other band, or a band below the lanes;
 - no crosser, or a second one;
-- traffic in the crosser's starting lane or in the top lane (two objects would have to be placed at
-  once under the HUD, which nobody has measured);
+- traffic in the crosser's starting lane or in the top lane (the top lane's car would be placed on
+  the lines above it, where the crosser is placed after a HUD, or where the lanes are entered with
+  none; no kernel for either has been measured);
 - art that is not shorter than its lane, or a crosser taller than any lane allows;
 - more lanes than fit, with the line count in the message;
 - a speed above 3, a playfield in a lane, or a block as crosser or traffic;
@@ -274,7 +275,7 @@ This section is what the reference kernel, the compiler and the playtester must 
 
 | In the game | On the TIA |
 |---|---|
-| The frog | P0 in every lane. Its x does not change down the screen, so it is placed once, after the HUD |
+| The frog | P0 in every lane. Its x does not change down the screen, so it is placed once: after the HUD, or in vertical blank with none |
 | All traffic | P1, placed again at each lane that has some |
 | Copies | NUSIZ1, set at each lane |
 | Lane colour | COLUBK, written in horizontal blank on every row |
