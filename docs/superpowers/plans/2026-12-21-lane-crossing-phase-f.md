@@ -228,13 +228,14 @@ G chooses the golden and the frame counts. F only provides:
 
 ## Files phase E's plan also touches
 
-Phase E's planner listed theirs. Both plans touch:
-- `docs/testing.md` (E: the emulator and CLI rows; F: the Playtester table);
-- `docs/SPEC.md` (each at most a line);
-- the day's `docs/session-logs/<date>.md`;
-- the design's phase table, rows E and F.
+Phase E's plan is PR #58. Its planner confirmed the overlap. Both plans touch:
+- `docs/testing.md`: E edits the emulator, parser, assembler and CLI rows, the Goldens paragraph and the CI table; F edits the Playtester table;
+- `docs/SPEC.md`: E edits §9's row and §10's tree; F edits §4.4;
+- the session log of whichever day each runs.
 
-F touches nothing in `examples/`, `tools/`, `tests/goldens/` or `packages/emulator`. E touches nothing in `packages/playtest`. Whoever merges second rebases those four docs.
+E does not edit the design or its phase table, and touches nothing in `packages/playtest`. F touches nothing in `examples/`, `tools/`, `tests/goldens/` or `packages/emulator`. Whoever merges second rebases those three docs.
+
+**The corpus rests on E's contract.** `examples/frog-crossing/frog-crossing.p1` is the design's program verbatim. E's `frog-crossing-behaviour.test.ts` holds it to the same assembly as `tests/fixtures/p1/frog-crossing-surface.p1`, so playing the surface plays the example's ROM.
 
 ## File structure
 
