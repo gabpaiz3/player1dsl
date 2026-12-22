@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { plan, type Subject, soak } from '../src/index.ts';
+import { hop, IDLE, plan, type Subject, soak } from '../src/index.ts';
 import {
   compileFile,
   RALLY,
@@ -53,4 +53,16 @@ describe('tank-arena and rally play as they did before lanes', () => {
     },
     SOAK_TIMEOUT,
   );
+});
+
+describe('one hop, as input', () => {
+  // A ROM run cannot catch a malformed `hop`: both sides are given the same input.
+  const UP = { ...IDLE, up: true };
+  it('is the press for its frames, then the stick centred for its own', () => {
+    expect(hop('up', 2, 3)).toEqual([UP, UP, IDLE, IDLE, IDLE]);
+  });
+
+  it('presses every direction it is given together, for one frame each by default', () => {
+    expect(hop(['up', 'right'])).toEqual([{ ...UP, right: true }, IDLE]);
+  });
 });

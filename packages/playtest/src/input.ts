@@ -102,6 +102,25 @@ export interface Run {
   /** Written to RAM before the first compared frame. Null plays on from reset. */
   readonly start: ReadonlyMap<string, number> | null;
   readonly input: readonly Sticks[];
+  /**
+   * What the sticks hold on frames 0 and 1, before any input is compared: reset's
+   * frame and the first in which rules run. Absent, they are centred, as every run
+   * before lanes was played.
+   */
+  readonly powerOn?: Sticks;
+}
+
+/**
+ * One hop as input: the directions pressed together for `press` frames, then the
+ * stick centred for `release` (lane-crossing design: "One press is one hop...the
+ * stick must be fully centred before the next one").
+ */
+export function hop(direction: Direction | readonly Direction[], press = 1, release = 1): Stick[] {
+  const pressed = push(...(typeof direction === 'string' ? [direction] : direction));
+  return [
+    ...Array.from({ length: press }, () => pressed),
+    ...Array.from({ length: release }, () => IDLE),
+  ];
 }
 
 /** The four sides: an edge, the way that goes to it, and the way back. */
