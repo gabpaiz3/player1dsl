@@ -12,7 +12,19 @@
 
 import { type Diagnostic, P1Error } from '@player1dsl/parser';
 import type { CollisionLatch, MovementBounds } from '@player1dsl/runtime';
-import type { AddRule, AssignRule, Edge, MoveRule, WhenHitsIr, WhenTouchesIr } from './ir.ts';
+import type {
+  AddRule,
+  AssignRule,
+  CrosserIr,
+  Edge,
+  HopRule,
+  LanesIr,
+  MoveRule,
+  ReturnRule,
+  WhenHitsIr,
+  WhenReachesIr,
+  WhenTouchesIr,
+} from './ir.ts';
 
 /**
  * SWCHA bits, active LOW: a 0 bit means pressed.
@@ -304,6 +316,7 @@ export function lowerCollision(
   latch: CollisionLatch,
   label: string,
   actions: readonly string[],
+  options: { readonly endsContact?: boolean } = {},
 ): string[] {
   return [
     `; when ${rule.a} hits ${rule.b}`,
@@ -312,8 +325,11 @@ export function lowerCollision(
     `    lda ${rule.debounce}`,
     `    bne ${label}Done        ; already scored this contact`,
     ...actions,
-    '    lda #1',
-    `    sta ${rule.debounce}`,
+    // `endsContact`: the actions returned the crosser (lane crossing phase D,
+    // Decision 4). "A `hits` rule that returns the crosser leaves its contact
+    // flag clear", so a squash on the very next frame is counted. This path
+    // runs only when the flag was 0, so leaving it alone leaves it 0.
+    ...(options.endsContact ? [] : ['    lda #1', `    sta ${rule.debounce}`]),
     `    jmp ${label}Done`,
     `${label}NoContact`,
     '    lda #0',
@@ -431,6 +447,228 @@ export function lowerTouches(
     `${label}NoContact`,
     '    lda #0',
     `    sta ${rule.debounce}`,
+    `${label}Done`,
+  ];
+}
+
+/** Traffic x runs 0 to 159 and wraps there (design: "a car leaving one edge appears at the other"). */
+const TRAFFIC_WRAP = 160;
+
+/**
+ * `traffic moves within road`: every car by its own speed, wrapping at 160.
+ *
+ * ONE FRAGMENT, AND ONE LINE, PER LANE WITH TRAFFIC, top down (lane crossing
+ * phase D, Decision 1): the design's "8 for traffic". Packing several lanes a
+ * line would save lines nothing needs, and cost a line count that depends on
+ * the lane count in a way `ruleLines` would have to be trusted with.
+ *
+ * Right: `adc` then one compare. The checker holds x to 0 to 159 and speed to
+ * 1 to 3 (E234), so the sum is at most 162 and one `sbc #160` lands it in 0 to
+ * 2. No `sec` before it: the `bcc` fell through, so the carry is set. Left:
+ * `sbc` borrows below 0, which clears the carry, and `adc #160` with the carry
+ * clear lands 253 to 255 on 157 to 159.
+ *
+ * 21 worst-case cycles to the right and 19 to the left, pinned in
+ * `rules.test.ts`; the wrap path, the longest, completes its `sta WSYNC` on
+ * cycle 19 or 17. The opening comment names the lane, the direction and the
+ * speed, and known-positives anchor on it, so it is part of the interface.
+ */
+export function lowerTraffic(lanes: LanesIr, label: string): string[] {
+  return lanes.lanes.flatMap((lane) => {
+    const traffic = lane.traffic;
+    if (!traffic) return [];
+    const x = traffic.variable;
+    const done = `${label}_${lane.index}Ok`;
+    const step =
+      traffic.direction === 'right'
+        ? [
+            '    clc',
+            `    adc #${traffic.speed}`,
+            `    cmp #${TRAFFIC_WRAP}`,
+            `    bcc ${done}`,
+            `    sbc #${TRAFFIC_WRAP}`,
+          ]
+        : ['    sec', `    sbc #${traffic.speed}`, `    bcs ${done}`, `    adc #${TRAFFIC_WRAP}`];
+    return [
+      `; lane ${lane.index}'s traffic, ${traffic.direction} at speed ${traffic.speed}`,
+      `    lda ${x}`,
+      ...step,
+      done,
+      `    sta ${x}`,
+      '    sta WSYNC',
+    ];
+  });
+}
+
+/** A sideways hop's step, and the highest x a hop may leave the crosser at (design). */
+export const HOP_X_STEP = 8;
+export const HOP_X_MAX = 149;
+
+/**
+ * `CROSSER hops with joystickN within LANES`: one press, one hop.
+ *
+ * THREE FRAGMENTS, each ending on its own `sta WSYNC` (lane crossing phase D,
+ * Decision 2), because `cycleCost` sums every arm of a fragment's text and one
+ * fragment would be charged about 150 cycles (E706):
+ *
+ * 1. **The gate** reads SWCHA once. Centred clears the held flag. A stick held
+ *    since the last press leaves Y = $FF, "nothing pressed". A fresh press
+ *    sets the flag, hop or not: "a hop that would leave the lanes or the sides
+ *    does nothing, and still uses up the press".
+ * 2. **The vertical hop.** Up beats down (opposite bits, which no joystick
+ *    makes: Decision 7). Either one sets Y = $FF, refused or not, so the
+ *    sideways fragment does nothing on a diagonal: "up or down wins".
+ * 3. **The sideways hop**, 8 pixels, x within 0 to 149. Left beats right.
+ *
+ * The stick travels between them in Y, which `sta WSYNC` does not change; the
+ * three are emitted together and nothing else writes Y between them
+ * (`rules.test.ts`). The held flag starts at 1 (the checker's initial value),
+ * so a stick held at power-on does not hop.
+ *
+ * `arrived` names the byte `reaches` reads, or null when no `reaches` rule
+ * exists: the gate writes it 0 every frame, and a vertical hop the new lane
+ * plus one. 0 must mean "none", because lane 0 is the goal and RAM is cleared
+ * to 0 at reset.
+ *
+ * The CONTROL is the rule's own, as with an actor's `moves with`; the
+ * crosser's `controls` attribute is not read (Decision 6). Pinned in
+ * `rules.test.ts`: 49, 60 and 50 worst-case cycles with `arrived`, 44, 52 and
+ * 50 without. The costed text is pasted in the plan; a change here re-derives
+ * the pins, P and the clocks together.
+ */
+export function lowerHop(
+  rule: HopRule,
+  crosser: CrosserIr,
+  lanes: number,
+  arrived: string | null,
+  label: string,
+): string[] {
+  const masks = JOYSTICK_MASKS.get(rule.control);
+  if (!masks) {
+    throw new P1Error([
+      {
+        code: 'E702',
+        message: `"${rule.actor}" hops with "${rule.control}", which is not a joystick`,
+        span: NOWHERE,
+        hint: `known controls: ${[...JOYSTICK_MASKS.keys()].join(', ')}`,
+      } satisfies Diagnostic,
+    ]);
+  }
+  const { x, lane, held } = crosser.state;
+  const others = rule.control === 'joystick1' ? 0x0f : 0xf0;
+  const last = lanes - 1;
+  return [
+    `; ${rule.actor} hops with ${rule.control} within ${rule.within}`,
+    ...(arrived
+      ? ['    lda #0', `    sta ${arrived}             ; no lane entered yet this frame`]
+      : []),
+    '    lda SWCHA',
+    `    ora #${hex(others)}                ; only ${rule.control}'s bits count; a released bit is 1`,
+    '    cmp #$FF',
+    `    bne ${label}Pressed`,
+    '    ldx #0',
+    `    stx ${held}               ; centred: the next press hops`,
+    `    beq ${label}Gate               ; always`,
+    `${label}Pressed`,
+    `    ldx ${held}`,
+    `    beq ${label}Fresh`,
+    '    lda #$FF                ; held since the last press: no hop this frame',
+    `    bne ${label}Gate               ; always`,
+    `${label}Fresh`,
+    '    ldx #1',
+    `    stx ${held}               ; the press is used, hop or not`,
+    `${label}Gate`,
+    '    tay                     ; Y carries the stick to the next two fragments',
+    '    sta WSYNC',
+    '    tya',
+    `    and #${hex(masks.up ?? 0)}                ; up`,
+    `    bne ${label}Down`,
+    '    ldy #$FF                ; up or down wins: no sideways hop',
+    `    ldx ${lane}`,
+    `    beq ${label}VDone              ; the top lane: nothing, and the press is used`,
+    ...(arrived ? [`    stx ${arrived}             ; the old lane is the new lane + 1`] : []),
+    '    dex',
+    `    stx ${lane}`,
+    `    jmp ${label}VDone`,
+    `${label}Down`,
+    '    tya',
+    `    and #${hex(masks.down ?? 0)}                ; down`,
+    `    bne ${label}VDone`,
+    '    ldy #$FF',
+    `    ldx ${lane}`,
+    `    cpx #${last}                  ; the last lane`,
+    `    bcs ${label}VDone`,
+    '    inx',
+    `    stx ${lane}`,
+    ...(arrived ? ['    inx', `    stx ${arrived}             ; the new lane + 1`] : []),
+    `${label}VDone`,
+    '    sta WSYNC',
+    '    tya',
+    `    and #${hex(masks.left ?? 0)}                ; left`,
+    `    bne ${label}Right`,
+    `    lda ${x}`,
+    `    cmp #${HOP_X_STEP}`,
+    `    bcc ${label}HDone              ; x - ${HOP_X_STEP} would leave the screen`,
+    `    sbc #${HOP_X_STEP}                  ; carry is set`,
+    `    sta ${x}`,
+    `    jmp ${label}HDone`,
+    `${label}Right`,
+    '    tya',
+    `    and #${hex(masks.right ?? 0)}                ; right`,
+    `    bne ${label}HDone`,
+    `    lda ${x}`,
+    `    cmp #${HOP_X_MAX - HOP_X_STEP + 1}`,
+    `    bcs ${label}HDone              ; x + ${HOP_X_STEP} would pass ${HOP_X_MAX}`,
+    `    adc #${HOP_X_STEP}                  ; carry is clear`,
+    `    sta ${x}`,
+    `${label}HDone`,
+    '    sta WSYNC',
+  ];
+}
+
+/**
+ * `CROSSER returns to LANE`: back to the lane and x it was declared with. An
+ * ACTION, with no WSYNC of its own, like `lowerAssign`. It writes the x and
+ * the lane and nothing else: it does not release the stick (the held flag is
+ * not touched), and it does not count as reaching (the arrival byte is not
+ * touched). 10 cycles, pinned in `rules.test.ts`.
+ */
+export function lowerReturn(rule: ReturnRule, crosser: CrosserIr): string[] {
+  return [
+    `    lda #${crosser.x}`,
+    `    sta ${crosser.state.x}`,
+    `    lda #${rule.lane}`,
+    `    sta ${crosser.state.lane}`,
+  ];
+}
+
+/**
+ * `when CROSSER reaches LANE`, on the arrival byte the hop writes.
+ *
+ * NOT a compare of the lane (Decision 3). That would fire again on a sideways
+ * hop inside the lane, every frame in a goal that does not return, and when
+ * `returns` put the crosser there. `arrived` holds the lane a vertical hop
+ * entered this frame, plus one, and 0 for none, so lane 0 compares `#1`.
+ *
+ * No debounce: the gate clears the byte every frame, so the rule fires once,
+ * on the hop's frame. Runs in vertical blank after the moves and edge events,
+ * before the picture: a frog that reaches the goal and returns is drawn at
+ * the start. The caller ends the line, as with `lowerTouches`. The opening
+ * comment names the rule, and known-positives anchor on it.
+ */
+export function lowerReaches(
+  rule: WhenReachesIr,
+  arrived: string,
+  label: string,
+  actions: readonly string[],
+  laneName: string,
+): string[] {
+  return [
+    `; when ${rule.actor} reaches ${laneName}`,
+    `    lda ${arrived}`,
+    `    cmp #${rule.lane + 1}`,
+    `    bne ${label}Done`,
+    ...actions,
     `${label}Done`,
   ];
 }

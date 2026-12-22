@@ -76,7 +76,7 @@ function sharedLanes(
           `lanes block "${last.band}" has ${left} scanlines left for its ${lanes.length} unsized ` +
           `lanes after the other row groups take ${fixed} of ${NTSC_VISIBLE_LINES}`,
         span: last.span,
-        hint: "reduce a lane height, or the HUD's",
+        hint: "reduce a lane height, or the HUD's if the scene has one",
       },
     ]);
   }
@@ -93,7 +93,7 @@ function sharedLanes(
         span: laneBlockSpan(groups),
         hint:
           'a lane needs its tallest art plus one blank row below it. Use fewer lanes, ' +
-          'shorter art, or a shorter HUD; or give some lanes a height.',
+          'shorter art, or, if the scene has a HUD, a shorter one; or give some lanes a height.',
       },
     ]);
   }

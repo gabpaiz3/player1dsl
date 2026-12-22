@@ -1738,6 +1738,84 @@ top line red; `lanes-no-hud-near`: black. `collide-ball-x0` red, `collide-ball-x
 Not reachable: traffic in lane 0 with no HUD, where a boundary would follow the entry line
 directly. The checker refuses a top lane with traffic (`E233`).
 
+### The lanes rules
+
+Lane crossing phase D, 2026-12-21 (`docs/superpowers/plans/2026-12-21-lane-crossing-phase-d.md`).
+The rules run in vertical blank and overscan, and nothing in the visible region changes. Every
+fragment ends on its own `sta WSYNC`; `rules.test.ts` pins each worst case, and
+`lanes-rules.test.ts` measures each `WSYNC` clock from the trace of a full build. Every value is
+`observed` in our emulator unless marked.
+
+**The clock offset, measured first.** Phase C's rule, that a store completing on cycle c lands at
+clock (c - 1) x 3, was measured on a kernel line. The plan predicted it holds after a
+vertical-blank `WSYNC` too, and every later clock prediction rests on it. Lane 1's traffic
+fragment is the first rule fragment, on frame line 4 (line 3 is the clean-up's): its `sta WSYNC`
+completes on cycle 19 on the wrap path and 18 otherwise. Predicted clocks 54 and 51; measured
+**54 and 51**. The offset holds: the fragment starts at cycle 0 of its line.
+
+| Fragment (the reference `.p1`) | Worst case, pinned | P | Predicted clock | Measured clock |
+|---|---|---|---|---|
+| Traffic, right (lane 1, speed 1) | 21 | 16 (wrap) | 54 | 54 (wrap), 51 (no wrap) |
+| Traffic, left (lane 2, speed 1), frame line 5 | 19 | 14 (wrap) | 48 (wrap), 45 (no wrap) | **48** (wrap, frame 21), **45** (frame 20) |
+| Hop gate, without `hopArrived` | 44 | 24 (fresh press) | 78 | **78**, the most over the 288-frame sweep |
+| Vertical hop, without `hopArrived` | 52 | 27 (down, moved) | 87 | **87** |
+| Sideways hop | 50 | 25 (right, moved) | 81 | **81** |
+| Hop gate, with `hopArrived` | 49 | 29 | 93 | **93** |
+| Vertical hop, with `hopArrived` | 60 | 32 (down, moved) | 102 | **102** |
+| `when frog reaches goal` with `score p0 += 1` and `returns` | 40 | 33 (score wraps) | 105 | **105** on a wrap, **102** otherwise |
+| `when frog hits traffic` with `score p1 += 1`, `returns` and `CXCLR`, overscan's first line | 56 (+5 uncharged from the `VBLANK` write) | measured only | measured only | **144**: the store completes on cycle 49, re-derived as 5 + 3 (`bit CXPPMM` is zero page) + 2 + 3 + 2 + 15 + 10 + 3 + 3 + 3 |
+
+The hop's lines are measured on the reference with only `frog hops with joystick1 within road`:
+the gate, the vertical hop and the sideways hop on frame lines 4, 5 and 6. **The vertical hop's
+margin:** `nop`s after the down arm's first `inx` (only a down hop that moves runs it), with the
+`sta WSYNC` completing on cycle 30 + 2k. Predicted, and measured: k = 23 keeps all 288 sweep
+frames at 262; k = 24 makes exactly the 24 frames where a down hop moves 263 lines.
+
+**Vertical blank, in lines and cycles** (`budget.lines`, `budget.spent`), predicted and measured
+alike:
+
+| Scene, built in full | Clean-up | Positioning | Traffic | Hop | `reaches` | Lines of 36 | Cycles over the static build |
+|---|---|---|---|---|---|---|---|
+| `frog-crossing-reference.p1` | 1 | 5 | 7 | 3 | 1 | **17** | **340** (141 + 159 + 40), of 2356 available |
+| `frog-crossing-surface.p1` | 1 | 5 | 8 | 3 | 1 | **18** | **359** (160 + 159 + 40) |
+| `no-hud.p1` | 1 | 2 | 7 | 3 | 1 | **14** | |
+| `no-hud.p1` without `reaches` | 1 | 2 | 7 | 3 | 0 | **13** | |
+| one score, a 1-row sprite, 30 traffic lanes, hops | 1 | 2 | 30 | 3 | 0 | **36**, 262 lines run | |
+
+At 31 traffic lanes the same scene is `E705`: "the frame's rules need 34 scanlines on top of
+positioning's 3". Overscan is 1 line of 30 in every lanes scene with a hits rule.
+
+**The no-HUD `HMOVE` line with rules.** With 10 rule lines before positioning, the crosser's
+`HMOVE` line moves from frame line 6 to 16 and its cycles do not change: its `WSYNC` at clock
+**117** with the frog in lane 0 and **114** elsewhere, as C2 measured on line 6. The known-positive
+moves the whole of `lead` (`COLUP0` and lane 0's pointer setup) before the clean-up's `WSYNC`, as
+the plan writes it. That leaves `sta HMOVE` 3, `rts` 6, the tail's `lda` 2 and `ldx` 2 and `sta
+WSYNC` 3 on the line: 16 cycles, predicted clock **45** (the plan's reviewer's derivation; C2's 60
+moved the pointer setup alone, leaving `COLUP0`'s 5 cycles). Measured: **45**, and 262 lines.
+
+**ROM size.** Predicted about 272 bytes of rule code for the reference and 288 for the surface.
+Measured from `MainLoop.overscan`'s address in the full and static builds: **277** and **290**; the
+next `align 16` (`PosObjectX`) moves by **272** and **288**, which are the numbers the prediction
+had. Both fit, with the art page one page later (`$F500`).
+
+**The vertical hop's margin with `hopArrived`** (the plan's optional step): the same `nop`s, now
+completing on cycle 35 + 2k. Predicted and measured: k = 20 is 262 lines, k = 21 is 263 on a down
+hop that moves.
+
+**Power-on.** The plan predicted that a ROM whose held flag starts at 0 hops on frame 1 when the
+stick is held from power-on. MEASURED: on frame 2. The first `runFrame` ends at the first VSYNC
+having run the reset and no rule, so frame 2 (which runs with VBLANK never set, 3/0/229/30) is
+the first frame any rule runs in. The real ROM, whose flag starts at 1, does not hop then or later.
+
+**The wrap path's margin, measured by `nop`s** before lane 1's `sbc #160`: the `sta WSYNC`
+completes on cycle 19 + 2k. Predicted, k = 28 keeps every frame 262 and k = 29 makes frames 160
+and 320, the two on which lane 1 wraps in 400, 263 lines. Measured: exactly that.
+
+**A right wrap through 160** (`cmp #161`, a known-positive): the car goes 159, 160, 1. Frame 160
+is 262 lines, 3/37/192/30, and the car is drawn at pixel 3, where x 0 draws it: `PosLaneX` at 160
+lands where it does at 0. So no picture shows this fault, and only the RAM check against the model
+names it (frames 160 and 320; the plan predicted 160 alone, forgetting the second lap).
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.

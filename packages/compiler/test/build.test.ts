@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { P1Error, parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
-import { build, check, crossesPage, type RuleAction, type WhenHitsIr } from '../src/index.ts';
+import {
+  allocateGameRam,
+  build,
+  check,
+  crossesPage,
+  type RuleAction,
+  type WhenHitsIr,
+} from '../src/index.ts';
+import { NO_HUD, REFERENCE, read, rules } from './support/lane-scenes.ts';
 
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
 
@@ -644,13 +652,19 @@ when ball1 touches b1 left or right:
 });
 
 /**
- * Lane crossing, phase A: the three lanes rule kinds reach no lowering until
- * phase D. Each is refused in every context, with E708, rather than dropped.
+ * The lanes forms in a game with NO lanes block: E708, never dropped.
+ *
  * The IR is tank-arena's with the action added by hand, as the
- * exhaustive-switch tests above do, so each form is refused on its own rather
- * than behind the reaches rule a lanes scene's lowering meets first.
+ * exhaustive-switch tests above do. The checker never lets a lanes form through
+ * without a lanes block, so only a hand-built IR reaches this. Phase D lowers
+ * every form in a lanes scene, and a lowering that emitted nothing here, with
+ * no lanes to move, would be the silent drop these rows exist to catch. So each
+ * row is held by the null-lanes refusal, and the three in a context nothing
+ * lowers (a return in every frame, a hop or a traffic move in a hits rule) by
+ * that context's refusal as well (plan, Decision 5's table). Each context
+ * refusal alone is held by a lanes-scene twin below.
  */
-describe('build refuses the lanes rule forms with E708, until phase D', () => {
+describe('build refuses a lanes form with E708 where nothing lowers it', () => {
   const lanesActions: readonly (readonly [string, RuleAction])[] = [
     ['a hop', { kind: 'hop', actor: 'tank0', control: 'joystick1', within: 'road' }],
     ['a traffic move', { kind: 'traffic', within: 'road' }],
@@ -682,5 +696,151 @@ describe('build refuses the lanes rule forms with E708, until phase D', () => {
     expect(buildCode({ ...ir, reaches: [reach as ReturnType<typeof check>['reaches'][0]] })).toBe(
       'E708',
     );
+  });
+});
+
+/** The first diagnostic a lanes `.p1` is refused with, or undefined when it builds. */
+function lanesRefusal(
+  text: string,
+): { code: string; message: string; hint: string | undefined } | undefined {
+  try {
+    build(check(parse(text, REFERENCE)));
+  } catch (error) {
+    if (error instanceof P1Error) {
+      const [first] = error.diagnostics;
+      return first && { code: first.code, message: first.message, hint: first.hint };
+    }
+    throw error;
+  }
+  return undefined;
+}
+
+/**
+ * Lane crossing phase D: the lanes forms in a lanes scene. The reference .p1's
+ * rules are replaced (lane-scenes.ts `rules`), so no form left unlowered raises
+ * E708 before the one a test is about.
+ */
+describe('build lowers the lanes forms in a lanes scene, and refuses what nothing lowers', () => {
+  const TRAFFIC = '  traffic moves within road\n';
+
+  it('builds the reference .p1 with only `traffic moves within road`, in 13 vertical-blank lines', () => {
+    // Predicted: the clean-up's 1, positioning's 5 (two scores, 3n - 1), and
+    // one line for each of the 7 traffic lanes (plan, Decision 1).
+    const result = build(
+      check(parse(rules(read(REFERENCE), `every frame:\n${TRAFFIC}`), REFERENCE)),
+    );
+    expect(result.budget.lines).toBe(13);
+  });
+
+  it('refuses a traffic move in a hits rule of the reference .p1 with E708, naming that rule', () => {
+    // The twin of the tank-arena row above: here only the context refusal
+    // holds it, because the scene has lanes.
+    const found = lanesRefusal(rules(read(REFERENCE), `when frog hits traffic:\n${TRAFFIC}`));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toContain('"when frog hits traffic"');
+    // Refused for good (Decision 5): the message promises no later lowering.
+    expect(found?.message).toContain('is not supported: traffic moves once a frame');
+  });
+
+  it('refuses a traffic move in a reaches rule of the reference .p1 with E708, for good', () => {
+    const found = lanesRefusal(rules(read(REFERENCE), `when frog reaches goal:\n${TRAFFIC}`));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toContain('is not supported: traffic moves once a frame');
+    expect(found?.message).not.toContain('lowered yet');
+  });
+
+  const HOPS = '  frog hops with joystick1 within road\n';
+
+  it('refuses a hop in a hits rule of the reference .p1 with E708, naming that rule', () => {
+    const found = lanesRefusal(rules(read(REFERENCE), `when frog hits traffic:\n${HOPS}`));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toContain('"when frog hits traffic"');
+    expect(found?.message).toContain('is not supported: a hop reads the stick once a frame');
+  });
+
+  it('refuses a second hops rule with E708, naming it', () => {
+    // One press is one hop: two rules would read the stick twice.
+    const found = lanesRefusal(rules(read(REFERENCE), `every frame:\n${HOPS}${HOPS}`));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toBe(
+      'a second "hops" rule for "frog" is not supported: one press is one hop',
+    );
+  });
+
+  it('refuses a return in every frame of the reference .p1 with E708, and the narrowed hint', () => {
+    // The lanes-scene twin of the tank-arena row: the context refusal alone.
+    const found = lanesRefusal(rules(read(REFERENCE), 'every frame:\n  frog returns to start\n'));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toContain('"every frame"');
+    expect(found?.message).toContain('is not supported: it would undo every hop');
+    expect(found?.hint).toBe(
+      '`hops` and `traffic moves` run in `every frame`, and `returns` in a `when` rule',
+    );
+  });
+
+  it('builds the reference .p1 in full, with 17 vertical-blank lines and 1 overscan line', () => {
+    // Predicted: clean-up 1, positioning 5, traffic 7, the hop 3, reaches 1;
+    // and the hits rule's one line in overscan.
+    const result = build(check(parse(read(REFERENCE), REFERENCE)));
+    expect(result.budget.lines).toBe(17);
+    expect(result.overscanLines).toBe(1);
+    expect(result.rom.byteLength).toBe(4096);
+  });
+
+  it('allocates hopArrived after lanePtr1Hi when there is a reaches rule, and not otherwise', () => {
+    const full = check(parse(read(REFERENCE), REFERENCE));
+    expect(full.reaches).toHaveLength(1);
+    const names = [...allocateGameRam(full, 2, 2).slots.keys()];
+    expect(names.slice(-2)).toEqual(['lanePtr1Hi', 'hopArrived']);
+    expect(build(full).source).toMatch(/^hopArrived\s+= \$[0-9A-F]+$/m);
+    // Never game state: the playtester compares every one of those.
+    expect(full.variables.map((v) => v.name)).not.toContain('hopArrived');
+
+    const none = check(
+      parse(
+        rules(read(REFERENCE), 'every frame:\n  frog hops with joystick1 within road\n'),
+        REFERENCE,
+      ),
+    );
+    const without = [...allocateGameRam(none, 2, 2).slots.keys()];
+    expect(without.at(-1)).toBe('lanePtr1Hi');
+    expect(without).not.toContain('hopArrived');
+    expect(build(none).source).not.toContain('hopArrived');
+  });
+
+  it('refuses a second traffic moves rule with E708, naming it', () => {
+    // Two would move each car twice a frame: an effective speed of up to 6,
+    // past E234's limit of 3 (the coordinator's ruling, 2026-12-21).
+    const found = lanesRefusal(rules(read(REFERENCE), `every frame:\n${TRAFFIC}${TRAFFIC}`));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toBe(
+      'a second "traffic moves" rule for "road" is not supported: it would move each car twice a frame',
+    );
+  });
+});
+
+/**
+ * C2's review: with no HUD, lane 0's pointers are chosen in vertical blank
+ * (`firstLane`), which assumes no traffic boundary comes before lane 0. Only
+ * the checker's E233 (no traffic in the top lane) guarantees that, so the
+ * build asserts it rather than drawing a boundary nothing set up.
+ */
+describe('a no-HUD scene with a boundary before lane 0', () => {
+  it('throws an internal error naming E233, not a build', () => {
+    const ir = check(parse(read(NO_HUD), NO_HUD));
+    const lanes = ir.scene.lanes;
+    const lane1 = lanes?.lanes[1];
+    expect(lane1?.traffic).not.toBeNull(); // testing.md 3: there is traffic to copy
+    if (!lanes || !lane1?.traffic) throw new Error('no-hud.p1 has no lane 1 traffic');
+    const top = { ...lanes.lanes[0], traffic: { ...lane1.traffic, variable: 'traffic_x_0' } };
+    const edited = {
+      ...ir,
+      scene: {
+        ...ir.scene,
+        lanes: { ...lanes, lanes: [top, ...lanes.lanes.slice(1)] as typeof lanes.lanes },
+      },
+      variables: [...ir.variables, { name: 'traffic_x_0', type: 'byte' as const, initial: 0 }],
+    };
+    expect(() => build(edited as typeof ir)).toThrow(/E233.*boundary before lane 0/);
   });
 });

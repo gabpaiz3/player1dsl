@@ -52,6 +52,17 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
     p1: 'tests/fixtures/p1/rally-surface.p1',
     static: true,
   },
+  // Lane crossing phase D lowers the lanes rules: both build in full.
+  {
+    name: 'compiled-frog-crossing-surface',
+    p1: 'tests/fixtures/p1/frog-crossing-surface.p1',
+    static: false,
+  },
+  {
+    name: 'compiled-frog-crossing-reference',
+    p1: 'tests/fixtures/p1/frog-crossing-reference.p1',
+    static: false,
+  },
   {
     name: 'compiled-frog-crossing-surface.static',
     p1: 'tests/fixtures/p1/frog-crossing-surface.p1',

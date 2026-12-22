@@ -57,6 +57,7 @@ import type {
   ActorIr,
   AssignRule,
   GameIr,
+  LanesIr,
   PlayfieldIr,
   RuleAction,
   SceneIr,
@@ -73,8 +74,12 @@ import {
   lowerAdd,
   lowerAssign,
   lowerCollision,
+  lowerHop,
   lowerMove,
+  lowerReaches,
+  lowerReturn,
   lowerTouches,
+  lowerTraffic,
   unlowered,
 } from './rules.ts';
 
@@ -85,6 +90,8 @@ export interface BuildResult {
   readonly source: string;
   readonly ledger: Ledger;
   readonly budget: CycleBudget;
+  /** Overscan's rule lines, as charged: one per collision rule's fragment (Decision 8). */
+  readonly overscanLines: number;
 }
 
 /** Kept so nothing outside this file has to move. */
@@ -114,6 +121,13 @@ export interface CycleBudget {
   readonly available: number;
   readonly spent: number;
   readonly free: number;
+  /**
+   * Vertical blank's CHARGED lines: a lanes block's clean-up, positioning, the
+   * rules' lines and the glyph-pointer block's. E705 holds them to 36 (lane
+   * crossing phase D, Decision 8). Tests read the lines from here rather than
+   * counting WSYNCs in the emitted text.
+   */
+  readonly lines: number;
 }
 
 /**
@@ -231,7 +245,8 @@ function checkBudget(
   }
   const available = VBLANK_CYCLE_BUDGET - setupLines * CPU_CYCLES_PER_SCANLINE;
   const spent = cycleCost(rules, { zeroPage: new Set(ram.slots.keys()) });
-  return { available, spent, free: available - spent };
+  const lines = setupLines + ruleScanlines + glyphScanlines;
+  return { available, spent, free: available - spent, lines };
 }
 
 /**
@@ -471,7 +486,16 @@ export function allocateGameRam(game: GameIr, objects: number, scores: number): 
     ...game.variables,
     ...kernelScratch(objects, scores),
     ...(game.scene.lanes ? LANE_POINTERS : []),
+    // APPENDED, so no existing address moves (lane crossing phase D,
+    // Decision 3): the byte `reaches` reads, if the game has a `reaches` rule.
+    ...arrivalByte(game),
   ]);
+}
+
+/** `hopArrived`, as a byte the allocator places, when `hopArrived(game)` names it. */
+function arrivalByte(game: GameIr): Variable[] {
+  const name = hopArrived(game);
+  return name ? [{ name, type: 'byte', initial: 0 }] : [];
 }
 
 /**
@@ -819,13 +843,7 @@ function lowerRules(
   boundsFor: (actor: string) => MovementBounds,
   bindingFor: (actor: string) => TiaObject,
 ): { readonly blank: string[]; readonly overscan: string[] } {
-  // Nothing below reads `reaches`, so one that got this far would be dropped.
-  // Since phase C a lanes block lays out, so a full build of the design's
-  // example reaches this loop (cli.test.ts holds it to E708) until phase D
-  // lowers `reaches`.
-  for (const rule of game.reaches) {
-    throw unlowered(`"when ${rule.actor} reaches" lane ${rule.lane}`, LANES_UNLOWERED);
-  }
+  refuseLanesForms(game);
   const scoreVariables = new Set(game.scene.scores.map((score) => `${score.name}_score`));
   const assign = (action: AssignRule) => {
     checkAssignedPosition(action, game.scene, boundsFor);
@@ -840,11 +858,21 @@ function lowerRules(
         return lowerMove(action, boundsFor(action.actor), `.mv${i}`);
       case 'assign':
         return [`; ${describe(action)}`, ...assign(action), '    sta WSYNC'];
-      case 'add':
       case 'traffic':
-      case 'hop':
-      case 'return':
+        // `refuseLanesForms` has held a lanes form to a scene with lanes.
+        return lowerTraffic(lanesOf(game), `.tf${i}`);
+      case 'hop': {
+        const lanes = lanesOf(game);
+        return lowerHop(action, lanes.crosser, lanes.lanes.length, hopArrived(game), `.hp${i}`);
+      }
+      case 'add':
         throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
+      case 'return':
+        // Refused for good (Decision 5), not waiting on a lowering.
+        throw refused(
+          `${describe(action)} in "every frame" is not supported: it would undo every hop, every frame`,
+          LANES_UNLOWERED,
+        );
       default:
         return noLowering(action);
     }
@@ -863,11 +891,21 @@ function lowerRules(
         throw unlowered(`${describe(action)} in ${rule}`, unloweredHint(action));
       case 'assign':
         return assign(action);
+      case 'return':
+        return lowerReturn(action, lanesOf(game).crosser);
       case 'move':
+        throw unlowered(`${describe(action)} in ${rule}`, unloweredHint(action));
       case 'traffic':
       case 'hop':
-      case 'return':
-        throw unlowered(`${describe(action)} in ${rule}`, unloweredHint(action));
+        // Refused for good (Decision 5), not waiting on a lowering.
+        throw refused(
+          `${describe(action)} in ${rule} is not supported: ${
+            action.kind === 'hop'
+              ? 'a hop reads the stick once a frame, in "every frame"'
+              : 'traffic moves once a frame, in "every frame"'
+          }`,
+          LANES_UNLOWERED,
+        );
       default:
         return noLowering(action);
     }
@@ -884,8 +922,10 @@ function lowerRules(
     const name = `"when ${rule.a} hits ${rule.b}"`;
     const actions = rule.actions.flatMap((action, j) => conditional(action, name, `.sc${i}_${j}`));
     const last = i === game.collisions.length - 1;
+    // A rule whose actions return the crosser leaves its flag clear (Decision 4).
+    const endsContact = rule.actions.some((action) => action.kind === 'return');
     return [
-      ...lowerCollision(rule, latch, `.hit${i}`, actions),
+      ...lowerCollision(rule, latch, `.hit${i}`, actions, { endsContact }),
       // CXCLR clears every latch at once, so it belongs to the frame rather
       // than to any one rule -- and it must come AFTER the last rule has read
       // what it needs, and BEFORE the WSYNC that ends the line. Strobing it
@@ -897,8 +937,112 @@ function lowerRules(
       '    sta WSYNC',
     ];
   });
-  return { blank: [...moves, ...edges], overscan };
+  // `reaches` after the moves and the edge events, in vertical blank, so it
+  // sees this frame's hop: "traffic, then hops, then `reaches`, then the
+  // picture, then `hits`" (design, "Order in a frame").
+  const reaches = game.reaches.flatMap((rule, i) => {
+    const lanes = lanesOf(game);
+    const arrived = hopArrived(game);
+    if (!arrived) throw new Error('a reaches rule with no arrival byte');
+    const lane = lanes.lanes[rule.lane];
+    const laneName = lane?.name ?? `lane ${rule.lane}`;
+    const name = `"when ${rule.actor} reaches ${laneName}"`;
+    const actions = rule.actions.flatMap((action, j) => conditional(action, name, `.ra${i}_${j}`));
+    return [...lowerReaches(rule, arrived, `.rc${i}`, actions, laneName), '    sta WSYNC'];
+  });
+  return { blank: [...moves, ...edges, ...reaches], overscan };
 }
+
+/** The scene's lanes block, which `refuseLanesForms` has held every lanes form to. */
+function lanesOf(game: GameIr): LanesIr {
+  const lanes = game.scene.lanes;
+  if (!lanes) throw new Error('a lanes form reached its lowering in a scene with no lanes block');
+  return lanes;
+}
+
+/**
+ * The byte `reaches` reads, or null when the game has no `reaches` rule.
+ *
+ * ONE predicate, read by both `allocateGameRam` and the hop's lowering, so the
+ * byte is allocated exactly when the gate writes it. Never in
+ * `game.variables`: it is the lowering's, not the language's, and the
+ * playtester compares every one of those.
+ */
+export function hopArrived(game: GameIr): string | null {
+  return game.reaches.length > 0 ? HOP_ARRIVED : null;
+}
+
+const HOP_ARRIVED = 'hopArrived';
+
+/** Is this action one of the lanes forms? */
+function isLanesForm(action: RuleAction): boolean {
+  return action.kind === 'traffic' || action.kind === 'hop' || action.kind === 'return';
+}
+
+/**
+ * E708 with a message of its own: a form refused for good, which no later
+ * phase will lower, rather than one not lowered yet.
+ */
+function refused(message: string, hint: string): P1Error {
+  return new P1Error([{ code: 'E708', message, span: NO_SPAN, hint } satisfies Diagnostic]);
+}
+
+/**
+ * The lanes forms' refusals that hold in every context, raised before anything
+ * is lowered (lane crossing phase D, Decision 5).
+ *
+ * - **A lanes form with no lanes block.** The checker never lets one through;
+ *   a hand-built IR can, and `build.test.ts`'s tank-arena rows do exactly that.
+ *   A lowering there has no lanes to read, and one that emitted nothing would
+ *   be the silent drop E708 exists to refuse.
+ * - **A second `hops` rule** for the crosser: one press is one hop, and two
+ *   rules would read the stick twice.
+ * - **A second `traffic moves` rule.** It would move every car twice a frame,
+ *   an effective speed of up to 6, past E234's limit of 3 (the coordinator's
+ *   ruling, 2026-12-21).
+ */
+function refuseLanesForms(game: GameIr): void {
+  if (!game.scene.lanes) {
+    const rules = [...game.collisions, ...game.touches, ...game.reaches];
+    const form = [...game.everyFrame.actions, ...rules.flatMap((r) => r.actions)].find(isLanesForm);
+    if (form) {
+      throw refused(
+        `${describe(form)} needs a lanes block, and this scene has none`,
+        NO_LANES_HINT,
+      );
+    }
+    const [reach] = game.reaches;
+    if (reach) {
+      throw refused(
+        `"when ${reach.actor} reaches" lane ${reach.lane} needs a lanes block, and this scene has none`,
+        NO_LANES_HINT,
+      );
+    }
+  }
+  const hops = game.everyFrame.actions.filter((a) => a.kind === 'hop');
+  const secondHop = hops[1];
+  if (secondHop) {
+    throw refused(
+      `a second "hops" rule for "${secondHop.actor}" is not supported: one press is one hop`,
+      'one press is one hop, and two rules would read the stick twice a frame. One `hops` ' +
+        'rule moves the crosser a lane or 8 pixels for each press.',
+    );
+  }
+  const traffic = game.everyFrame.actions.filter((a) => a.kind === 'traffic');
+  const second = traffic[1];
+  if (second) {
+    throw refused(
+      `a second "traffic moves" rule for "${second.within}" is not supported: it would move ` +
+        'each car twice a frame',
+      'two would move each car twice a frame, an effective speed of up to 6, past the limit ' +
+        'of 3 that E234 holds a lane to. One `traffic moves` rule moves every car by its own speed.',
+    );
+  }
+}
+
+const NO_LANES_HINT =
+  'the lanes forms (`traffic moves`, `hops`, `returns` and `reaches`) act on a lanes block. ' +
+  'The checker refuses them without one, so this game IR was not made by `check`.';
 
 /**
  * The `never` default of every lowering switch. Unreachable while the IR's
@@ -981,10 +1125,13 @@ function describe(action: RuleAction): string {
   }
 }
 
-/** E708's hint for the lanes forms, until lane crossing's phase D lowers them. */
+/**
+ * E708's hint for a lanes form in a context nothing lowers it in (lane
+ * crossing phase D, Decision 5): a hop or a traffic move inside a `when` rule,
+ * and a return in `every frame`, which would undo every hop.
+ */
 const LANES_UNLOWERED =
-  'the lanes forms (`traffic moves`, `hops`, `returns` and `reaches`) are not lowered until ' +
-  "lane crossing's phase D";
+  '`hops` and `traffic moves` run in `every frame`, and `returns` in a `when` rule';
 
 function unloweredHint(action: RuleAction): string {
   if (action.kind === 'add') {
@@ -1039,6 +1186,19 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     scene.lanes && scene.bands.length === 0
       ? codes.findIndex(({ group }) => group.kind === 'lane')
       : -1;
+  // Lane 0's setup can ride into vertical blank only if nothing comes between
+  // the entry line and lane 0: a traffic boundary there would place a car no
+  // setup prepared. Only the checker's E233 (no traffic in the top lane)
+  // guarantees it, so a hand-built IR that slipped past it is refused here.
+  if (
+    firstLane >= 0 &&
+    codes.slice(0, firstLane).some(({ group }) => group.kind === 'lane-boundary')
+  ) {
+    throw new Error(
+      'internal error: E233 should have refused this scene, which has a boundary before lane 0: ' +
+        "a lane-boundary row group precedes lane 0's setup in a scene with no HUD",
+    );
+  }
 
   // The first group has no group before it to ride on, so its hoist, and any
   // clear it needs, run in vertical blank. Until 2026-12-19 its hoist was
@@ -1089,8 +1249,11 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // its starting x forever while its byte moved, with a 262-line frame.
   //
   // `lead` spends no line of its own. It follows the last positioning call's
-  // `sta HMOVE / rts`, on the line `vblankTail` ends: at most 21 cycles beside
-  // that line's 16.
+  // `sta HMOVE / rts`, on the line `vblankTail` ends, and `vblankHmoveLine`
+  // reads that line back and refuses one that overruns. With a HUD `lead` is
+  // a few stores; with no HUD it also carries COLUP0 and lane 0's pointers,
+  // 24 cycles measured and 26 worst case beside the line's own 16 (lane
+  // crossing phase C2, kernel-measurements.md "Lane crossing with no HUD").
   const setup = [
     ...emitTransition({
       moves: vblankBindings.map((binding) => ({
@@ -1270,7 +1433,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
       throw new Error(`the lane kernel is misplaced: ${misplaced.join('; ')}`);
   }
 
-  return { rom, source: `${source}\n`, ledger, budget };
+  return { rom, source: `${source}\n`, ledger, budget, overscanLines: overscanRuleLines };
 }
 
 /**

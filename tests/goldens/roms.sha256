@@ -2,7 +2,9 @@
 # `npm run rom-manifest -- --write`; checked in CI by `npm run rom-manifest`.
 # Write it again only for a ROM change that is meant: docs/testing.md, "Goldens".
 c57dc0a32a1652aac47c52315a62c623de2f9e22a7e42501fdc7e5e41bebf884  all-at-159.static.bin
+f325352ab089fc4c64a38a33c829d044b65a02af135c23d0265bdd7ae4816400  frog-crossing-reference.bin
 e4e582a0f5cb242c3e080f573a915e0823650d2a8b7dbcf8abe24cda245f730e  frog-crossing-reference.static.bin
+45b267e11af5ae0f39dc8bf50b83db3ab7389404865d5e5f1253ba6eda872b45  frog-crossing-surface.bin
 9f7de4ea70ca10fc3265efaaf351ad278b60bc3b99c26cb95ac01afc949c8806  frog-crossing-surface.static.bin
 efa4969479636e44f579804a014e0a7687546240b7c8debba663f3daaf604337  hits-only.bin
 29fb581f7efffaf3b6352afccebd94dc5c3300e43e0781f9ebeea8ef683cdf4d  max-art.static.bin

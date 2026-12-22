@@ -1,3 +1,4 @@
+import { parse } from '@player1dsl/parser';
 import {
   CPU_CYCLES_PER_SCANLINE,
   cycleCost,
@@ -7,15 +8,26 @@ import {
 } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import {
+  allocateGameRam,
+  build,
+  check,
   edgeRest,
+  type HopRule,
+  type LanesIr,
   lowerAdd,
   lowerAssign,
   lowerCollision,
+  lowerHop,
   lowerMove,
+  lowerReaches,
+  lowerReturn,
   lowerTouches,
+  lowerTraffic,
   type MoveRule,
+  type WhenHitsIr,
   type WhenTouchesIr,
 } from '../src/index.ts';
+import { REFERENCE, read, rules } from './support/lane-scenes.ts';
 
 const ARENA = {
   wallPixels: 4,
@@ -530,5 +542,336 @@ describe('lowerTouches', () => {
     const code = lowerTouches(rule(['left']), bounds, '.t0', []);
     expect(code.some((l) => l.includes('WSYNC'))).toBe(false);
     expect(code.at(-1)).toBe('.t0Done');
+  });
+});
+
+/** The reference .p1's lanes block, as the checker resolves it. */
+function referenceLanes(): LanesIr {
+  const lanes = check(parse(read(REFERENCE), REFERENCE)).scene.lanes;
+  if (!lanes) throw new Error('the reference has no lanes block');
+  return lanes;
+}
+
+/**
+ * Lane crossing phase D, Task 1: `traffic moves`. One fragment, and one line,
+ * per lane with traffic (plan, Decision 1).
+ */
+describe('lowerTraffic', () => {
+  /**
+   * PINNED from the plan's derivation, written before the lowering existed.
+   * Right: lda zp 3, clc 2, adc # 2, cmp # 2, bcc 4 (charged taken across a
+   * page), sbc # 2, sta zp 3, sta WSYNC 3 = 21. Left: lda 3, sec 2, sbc # 2,
+   * bcs 4, adc # 2, sta 3, sta WSYNC 3 = 19. The zero-page set is written here
+   * by name, never taken from the allocator, so a set that silently dropped a
+   * byte would charge it as absolute and move the pin.
+   */
+  it("costs a right-moving car's fragment 21 worst-case cycles, and a left-moving car's 19", () => {
+    const code = lowerTraffic(referenceLanes(), '.tf0');
+    const costs = fragmentCosts(code, { zeroPage: new Set(['traffic_x_1', 'traffic_x_2']) });
+    // Lane 1 moves right at speed 1, lane 2 left at speed 1 (the .p1's literals).
+    expect(costs.fragments[0]?.cycles).toBe(21);
+    expect(costs.fragments[1]?.cycles).toBe(19);
+    expect(costs.remainder).toBe(0);
+  });
+
+  it('emits one fragment per traffic lane, top down, each opening with its comment', () => {
+    const code = lowerTraffic(referenceLanes(), '.tf0');
+    const costs = fragmentCosts(code);
+    expect(costs.fragments).toHaveLength(7);
+    // The comment line is an interface: every known-positive anchors on it.
+    expect(code.filter((l) => l.startsWith('; lane '))).toEqual([
+      "; lane 1's traffic, right at speed 1",
+      "; lane 2's traffic, left at speed 1",
+      "; lane 3's traffic, right at speed 2",
+      "; lane 5's traffic, right at speed 3",
+      "; lane 6's traffic, left at speed 1",
+      "; lane 7's traffic, right at speed 1",
+      "; lane 8's traffic, left at speed 2",
+    ]);
+    // Each in turn writes its own lane's byte, and only that one.
+    const stores = code.filter((l) => /^\s+sta traffic_x_/.test(l)).map((l) => l.trim());
+    expect(stores).toEqual([1, 2, 3, 5, 6, 7, 8].map((i) => `sta traffic_x_${i}`));
+  });
+});
+
+/**
+ * Every lowered fragment is straight-line code with forward branches that land
+ * INSIDE it. A branch or jump past the fragment's `sta WSYNC` skips the line
+ * end it was charged for: the frame is a line short on the frames it is taken.
+ */
+const BRANCHES = new Set(['bcc', 'bcs', 'beq', 'bne', 'bmi', 'bpl', 'bvc', 'bvs', 'jmp']);
+
+/** Each branch or jump whose label is not after it and before the next `sta WSYNC`. */
+function escapes(code: readonly string[]): string[] {
+  const lines = code.map((l) => l.split(';')[0]?.trim() ?? '');
+  return lines.flatMap((line, i) => {
+    const [op, target] = line.split(/\s+/);
+    if (!op || !BRANCHES.has(op)) return [];
+    const end = lines.findIndex((l, j) => j > i && l === 'sta WSYNC');
+    const at = lines.findIndex((l, j) => j > i && l === target);
+    return at < 0 || end < 0 || at > end ? [`${line}, line ${i + 1}, leaves its fragment`] : [];
+  });
+}
+
+describe('no branch or jump in lowered rule code leaves its fragment', () => {
+  it('names a bcc and a jmp past a sta WSYNC in a hand-written list', () => {
+    const bad = [
+      '    lda frog_x',
+      '    bcc .far',
+      '    sta WSYNC',
+      '.far',
+      '    jmp .farther',
+      '    sta WSYNC',
+      '.farther',
+      '    sta WSYNC',
+    ];
+    expect(escapes(bad)).toEqual([
+      'bcc .far, line 2, leaves its fragment',
+      'jmp .farther, line 5, leaves its fragment',
+    ]);
+  });
+
+  const bounds = movementBounds(ARENA);
+  const latch = { register: 'CXPPMM', bit: 0x80 };
+  const add = lowerAdd({ kind: 'add', variable: 'p0_score', amount: 1 }, 10, '.s0');
+  const hit = {
+    a: 'tank0',
+    b: 'tank1',
+    debounce: 'tank0_tank1_hit',
+    actions: [],
+    span: { file: 't.p1', offset: 0, length: 0, line: 1, column: 1 },
+  };
+  const touch: WhenTouchesIr = {
+    actor: 'puck',
+    band: 'field',
+    edges: ['left', 'right'],
+    debounce: 'puck_touch',
+    actions: [],
+  };
+  // `lowerCollision` and `lowerTouches` end on their `Done` label: the caller
+  // ends the line, so its WSYNC is appended as `build.ts` appends it.
+  const lowered: readonly (readonly [string, readonly string[]])[] = [
+    ['a joystick move', lowerMove(RULE, bounds, '.m0')],
+    [
+      'a move by velocity',
+      lowerMove(
+        { ...RULE, actor: 'puck', source: { kind: 'velocity', vx: 'puck_vx', vy: 'puck_vy' } },
+        bounds,
+        '.v0',
+      ),
+    ],
+    ['an edge event', [...lowerTouches(touch, bounds, '.t0', add), '    sta WSYNC']],
+    ['a hits rule', [...lowerCollision(hit, latch, '.c0', add), '    sta CXCLR', '    sta WSYNC']],
+    ['the traffic', lowerTraffic(referenceLanes(), '.tf0')],
+  ];
+
+  it.each(lowered)('in %s', (_, code) => {
+    // testing.md 3: a list with no branch in it would pass with nothing checked.
+    expect(code.some((l) => BRANCHES.has(l.trim().split(/\s+/)[0] ?? ''))).toBe(true);
+    expect(escapes(code)).toEqual([]);
+  });
+});
+
+/**
+ * Lane crossing phase D, Task 2: `hops`. Three fragments, each ending on its
+ * own `sta WSYNC` (plan, Decision 2): the gate, the vertical hop, the sideways
+ * hop. The stick travels between them in Y.
+ */
+describe('lowerHop', () => {
+  const HOP: HopRule = { kind: 'hop', actor: 'frog', control: 'joystick1', within: 'road' };
+  const crosser = () => referenceLanes().crosser;
+  const WITH = new Set(['frog_held', 'frog_lane', 'frog_x', 'hopArrived']);
+  const WITHOUT = new Set(['frog_held', 'frog_lane', 'frog_x']);
+  const cycles = (code: readonly string[], zeroPage: ReadonlySet<string>) =>
+    fragmentCosts(code, { zeroPage }).fragments.map((f) => f.cycles);
+
+  /**
+   * PINNED from the plan's costed text ("The hop, exactly as costed"), written
+   * before the lowering. Each set is named here, never taken from the
+   * allocator: left out of it, `hopArrived` is charged as absolute, one cycle
+   * more a store, and the gate and the vertical hop read 50 and 62.
+   */
+  it('is three fragments, of 49, 60 and 50 worst-case cycles with hopArrived, and 44, 52 and 50 without', () => {
+    const withArrived = lowerHop(HOP, crosser(), 10, 'hopArrived', '.hp0');
+    expect(cycles(withArrived, WITH)).toEqual([49, 60, 50]);
+    expect(cycles(lowerHop(HOP, crosser(), 10, null, '.hp0'), WITHOUT)).toEqual([44, 52, 50]);
+    expect(cycles(withArrived, WITHOUT)).toEqual([50, 62, 50]);
+    expect(fragmentCosts(withArrived).remainder).toBe(0);
+  });
+
+  it("writes Y only with the gate's tay and the vertical hop's two ldy #$FF", () => {
+    const code = lowerHop(HOP, crosser(), 10, 'hopArrived', '.hp0').map(
+      (l) => l.split(';')[0]?.trim() ?? '',
+    );
+    const writesY = code.filter((l) => /^(ldy|tay|iny|dey)\b/.test(l));
+    expect(writesY).toEqual(['tay', 'ldy #$FF', 'ldy #$FF']);
+    // The tay ends the gate, so Y carries the stick into the next fragment.
+    const firstWsync = code.indexOf('sta WSYNC');
+    expect(code[firstWsync - 1]).toBe('tay');
+  });
+
+  it('is emitted as its three fragments together, so nothing writes Y between them', () => {
+    const text = rules(read(REFERENCE), 'every frame:\n  frog hops with joystick1 within road\n');
+    const ir = check(parse(text, REFERENCE));
+    const [rule] = ir.everyFrame.actions;
+    expect(rule?.kind).toBe('hop');
+    const lanes = ir.scene.lanes as LanesIr;
+    const hop = lowerHop(rule as HopRule, lanes.crosser, lanes.lanes.length, null, '.hp0');
+    expect(hop.length).toBeGreaterThan(30); // testing.md 3: there is a hop to find
+    expect(build(ir).source).toContain(hop.join('\n'));
+  });
+
+  it('keeps the high nibble for joystick1 and the low nibble for joystick2', () => {
+    const one = lowerHop(HOP, crosser(), 10, null, '.hp0').map((l) => l.split(';')[0]?.trim());
+    expect(one).toContain('ora #$0F');
+    expect(['and #$10', 'and #$20', 'and #$40', 'and #$80'].every((m) => one.includes(m))).toBe(
+      true,
+    );
+    const two = lowerHop({ ...HOP, control: 'joystick2' }, crosser(), 10, null, '.hp0').map((l) =>
+      l.split(';')[0]?.trim(),
+    );
+    expect(two).toContain('ora #$F0');
+    expect(['and #$01', 'and #$02', 'and #$04', 'and #$08'].every((m) => two.includes(m))).toBe(
+      true,
+    );
+    expect(two.some((l) => l === 'and #$10' || l === 'ora #$0F')).toBe(false);
+  });
+
+  it('refuses a hop with paddle1 with E702', () => {
+    try {
+      lowerHop({ ...HOP, control: 'paddle1' }, crosser(), 10, null, '.hp0');
+      throw new Error('should have thrown');
+    } catch (error) {
+      const first = (error as { diagnostics?: { code: string }[] }).diagnostics?.[0];
+      expect(first?.code).toBe('E702');
+    }
+  });
+
+  it('compares the last lane it is given and the x bounds of the design', () => {
+    const code = lowerHop(HOP, crosser(), 10, null, '.hp0').map((l) => l.split(';')[0]?.trim());
+    expect(code).toContain('cpx #9'); // ten lanes: the last is 9
+    expect(code).toContain('cmp #8'); // x - 8 would leave the screen below 8
+    expect(code).toContain('cmp #142'); // x + 8 would pass 149 from 142
+  });
+
+  it('branches only inside its own fragments', () => {
+    expect(escapes(lowerHop(HOP, crosser(), 10, 'hopArrived', '.hp0'))).toEqual([]);
+  });
+});
+
+/**
+ * Lane crossing phase D, Task 3: `returns`, `reaches` and the contact flag.
+ * Every zero-page set is written in its test by name. The score bytes are
+ * `p0_score` and `p1_score`, which is what `p1 check`'s RAM map (the same
+ * `allocateGameRam`) lists for the reference's two scores.
+ */
+describe('returns, reaches and the contact flag', () => {
+  const ir = () => check(parse(read(REFERENCE), REFERENCE));
+  const SCORES = ['p0_score', 'p1_score'];
+  const returnRule = { kind: 'return' as const, actor: 'frog', lane: 9 };
+  const ADD_P0 = lowerAdd({ kind: 'add', variable: 'p0_score', amount: 1 }, 10, '.a0');
+  const ADD_P1 = lowerAdd({ kind: 'add', variable: 'p1_score', amount: 1 }, 10, '.a1');
+
+  it("names the score bytes as p1 check's RAM map lists them", () => {
+    const map = allocateGameRam(ir(), 2, 2);
+    expect(SCORES.every((name) => map.slots.has(name))).toBe(true);
+  });
+
+  it('returns in 10 cycles, writing only frog_x and frog_lane', () => {
+    const code = lowerReturn(returnRule, referenceLanes().crosser);
+    expect(cycleCost(code, { zeroPage: new Set(['frog_x', 'frog_lane']) })).toBe(10);
+    // The .p1's `at 76 in start`, and start is lane 9.
+    expect(code.map((l) => l.split(';')[0]?.trim())).toEqual([
+      'lda #76',
+      'sta frog_x',
+      'lda #9',
+      'sta frog_lane',
+    ]);
+  });
+
+  /**
+   * PINNED: lda hopArrived 3, cmp # 2, bne 4, the score add 18, the return 10,
+   * sta WSYNC 3 = 40. The rule compares the lane entered plus one, so lane 0
+   * (the goal) is #1 and 0 means "none".
+   */
+  it("lowers the reference's reaches rule to one fragment of 40 cycles", () => {
+    const [rule] = ir().reaches;
+    expect(rule?.lane).toBe(0);
+    const code = [
+      ...lowerReaches(
+        rule as NonNullable<typeof rule>,
+        'hopArrived',
+        '.rc0',
+        [...ADD_P0, ...lowerReturn(returnRule, referenceLanes().crosser)],
+        'goal',
+      ),
+      '    sta WSYNC',
+    ];
+    expect(code[0]).toBe('; when frog reaches goal');
+    expect(code.map((l) => l.split(';')[0]?.trim()).slice(1, 3)).toEqual([
+      'lda hopArrived',
+      'cmp #1',
+    ]);
+    const zeroPage = new Set(['frog_x', 'frog_lane', 'hopArrived', ...SCORES]);
+    expect(fragmentCosts(code, { zeroPage }).fragments.map((f) => f.cycles)).toEqual([40]);
+    expect(escapes(code)).toEqual([]);
+  });
+
+  /**
+   * PINNED: the hits rule with its return, and no flag set after it, is 56
+   * (the flag store is 5, the return 10); `hits-only.p1`'s, which only
+   * scores, is still 51.
+   */
+  it('lowers its hits rule, with the return, in 56 cycles, and hits-only.p1 in 51 still', () => {
+    const latch = { register: 'CXPPMM', bit: 0x80 };
+    const [hit] = ir().collisions;
+    const withReturn = [
+      ...lowerCollision(
+        hit as WhenHitsIr,
+        latch,
+        '.hit0',
+        [...ADD_P1, ...lowerReturn(returnRule, referenceLanes().crosser)],
+        { endsContact: true },
+      ),
+      '    sta CXCLR',
+      '    sta WSYNC',
+    ];
+    const zeroPage = new Set(['frog_x', 'frog_lane', 'frog_traffic_hit', ...SCORES]);
+    expect(fragmentCosts(withReturn, { zeroPage }).fragments.map((f) => f.cycles)).toEqual([56]);
+    // The flag is left clear: no `lda #1` stores to it.
+    const lines = withReturn.map((l) => l.split(';')[0]?.trim() ?? '');
+    expect(lines.filter((l) => l === 'sta frog_traffic_hit')).toHaveLength(1);
+    expect(lines[lines.indexOf('sta frog_traffic_hit') - 1]).toBe('lda #0');
+    expect(escapes(withReturn)).toEqual([]);
+
+    const HITS_ONLY = 'tests/fixtures/p1/lanes/hits-only.p1';
+    const [only] = check(parse(read(HITS_ONLY), HITS_ONLY)).collisions;
+    expect(only?.actions).toEqual([{ kind: 'add', variable: 'p1_score', amount: 1 }]);
+    const scoring = [
+      ...lowerCollision(only as WhenHitsIr, latch, '.hit0', ADD_P1),
+      '    sta CXCLR',
+      '    sta WSYNC',
+    ];
+    const plain = new Set(['frog_traffic_hit', ...SCORES]);
+    expect(fragmentCosts(scoring, { zeroPage: plain }).fragments.map((f) => f.cycles)).toEqual([
+      51,
+    ]);
+  });
+
+  it('lowers a collision without endsContact exactly as before: the flag set after the actions', () => {
+    const RALLY = 'tests/fixtures/p1/rally-surface.p1';
+    const rally = check(parse(read(RALLY), RALLY));
+    expect(rally.collisions.length).toBeGreaterThan(0);
+    for (const [i, rule] of rally.collisions.entries()) {
+      const latch = { register: 'CXP0FB', bit: 0x40 };
+      const before = lowerCollision(rule, latch, `.hit${i}`, ADD_P0);
+      expect(lowerCollision(rule, latch, `.hit${i}`, ADD_P0, {})).toEqual(before);
+      expect(lowerCollision(rule, latch, `.hit${i}`, ADD_P0, { endsContact: false })).toEqual(
+        before,
+      );
+      const lines = before.map((l) => l.trim());
+      const set = lines.indexOf(`sta ${rule.debounce}`);
+      expect(lines.slice(set - 1, set + 1)).toEqual(['lda #1', `sta ${rule.debounce}`]);
+    }
   });
 });

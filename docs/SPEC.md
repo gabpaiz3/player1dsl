@@ -149,7 +149,7 @@ The conventional contract is to read latches after the visible region and clear 
 
 **Every band reuses the same objects, so the latch is only as good as the rest of the frame** (2026-12-19). Read once a frame, it also reports two digits of a HUD touching, or two actors of another band. Until latches are read band by band, a `hits` rule is refused (`E514`) if any other band draws both of its TIA objects, unless that band holds only scores whose digits can share no pixel. Two actors of different bands share no scanline, so a rule about them is refused too (`E223`). A lanes block is checked the same way (lane crossing phase C): its crosser is bound to P0 and `traffic` to P1, with the lanes block as their band, even in a block with no traffic lane, so `when frog hits traffic` is refused only if another band, in practice the HUD, could light both. A HUD of scores whose digits share no pixel, or of one score, cannot.
 
-**Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then the picture, then `hits` rules.
+**Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then `reaches` rules, then the picture, then `hits` rules. In a lanes game whose `every frame` rule moves the traffic before the hop, as the design's example writes it, that is the lane-crossing design's frame order (2026-12-21, phase D): traffic, then hops, then `reaches`, then the picture, then `hits`, so a hop into a car is seen for one frame, then scored.
 
 ### 4.4 Scenes, bands, and playfields
 
@@ -238,8 +238,43 @@ not be the bottom one. **A lanes scene with no band (2026-12-21, phase C2)** is 
 in the scene's background, which `LaneLines`' first `WSYNC` ends; the crosser is placed in
 vertical blank, as a first band's objects are; and lane 0's pointers are chosen there too, after
 the blank rules and the crosser's placement, so that a rule moving the crosser between lanes is
-seen on the frame it moves. `p1 check` prints each lane's row; `p1 build --static` builds the scene, and a full
-build refuses its lanes rules (`E708`) until phase D.
+seen on the frame it moves. `p1 check` prints each lane's row; `p1 build --static` builds the scene
+without its rules.
+
+**A full build plays (2026-12-21, lane crossing phase D).** `traffic moves`, `hops` and `reaches`
+rules are lowered into vertical blank, after the clean-up line and before any positioning;
+`returns` runs wherever its rule runs, in overscan for a `hits` rule:
+
+- `traffic moves within LANES` is one fragment and one line per traffic lane, adding or
+  subtracting its speed and wrapping at 160.
+- `CROSSER hops with joystickN within LANES` is three fragments, three lines: the gate reads
+  `SWCHA` once and settles the held flag, then the vertical hop, then the sideways hop, with the
+  stick's bits carried in Y between them. **Opposite stick bits together**, which no joystick
+  produces, resolve **up over down and left over right**, and up or down suppresses the sideways
+  hop. An up hop from the top lane, a down hop from the bottom lane, a left hop from x below 8 or
+  a right hop from x above 141 moves nothing and still uses the press; x stays within 0 to 149. The hop reads the joystick its own rule names, not the crosser's `controls`; any other
+  control is `E702`.
+- `CROSSER returns to LANE` writes the crosser's x and lane, and nothing else. A `hits` rule that
+  returns the crosser leaves its contact flag clear, so a squash on the next frame counts.
+- `when CROSSER reaches LANE` fires on the frame a vertical hop enters LANE, and never for standing
+  in it, a sideways hop inside it, or a return to it. It reads `hopArrived`, a RAM byte allocated
+  after the lane pointers only in a game with a `reaches` rule: the lane a hop entered this frame
+  plus one, 0 for none. It is the lowering's byte, not a game variable, so the playtester never
+  compares it.
+
+**The crosser-state invariant.** Every lane pointer the kernel stores, and every read it makes of
+the crosser's lane or x or a car's x, comes after all of that frame's vertical-blank rule code (the
+`hits` rules run after the picture, in overscan), on the HUD path
+and the no-HUD path alike. A frame always draws the crosser in exactly the lane RAM holds after
+vertical blank's rules. `lanes-game.test.ts` holds it on the source and on the picture.
+
+**`E708` still refuses**, in a lanes game: `hops` or `traffic moves` inside any `when` rule;
+`returns` in `every frame`; a second `hops` rule for the crosser; and **a second `traffic moves`
+rule**, which would move each car twice a frame, past `E234`'s speed limit of 3 (the
+coordinator's ruling, 2026-12-21). Any lanes form in a game with no lanes block is `E708` too,
+which only a hand-built IR reaches. These refusals are permanent, not waiting on a lowering, so
+their messages say "is not supported", with the reason, rather than "is not lowered yet". Phase F's
+interpreter keeps the same refusals and the same resolution of opposite bits.
 
 ```p1
   lanes road:
@@ -710,7 +745,7 @@ with an existing one.
 | `E4xx` | CLI | ambiguous project path |
 | `E5xx` | layout and ledger | `E501` too few movable objects, `E502` two remainder bands, `E503` frame does not sum to 192, `E504` no lines left for the remainder band, `E505` unaccounted exit lines, `E506` glyphs in one band disagree about their top line, `E507` more than one playfield in a scene, `E508` a block with no TIA object to draw it: a second block in one band, `E509` a block that disagrees with the playfield or another block on state the ball shares and the scene writes once (`COLUPF` colour, `CTRLPF` width), `E510` an authored x past 149, which the positioning routine cannot place in the lines it is charged for (at 150 it spends a third and the frame is 263 lines), `E511` a band holding both scores and actors, which no kernel draws together, `E512` an object too tall for the ball kernel's 256-entry table (its height plus the loop's lines exceeds 256), `E513` an actor whose authored y, or height, its band cannot draw whole, `E514` a `hits` rule whose two TIA objects can touch in another band, `E515` more lanes than fit: lanes without a height whose equal share is shorter than their art plus its blank row (the message gives the lines left, the lanes, the share and the share needed; it points at the `lanes` line, since no one lane is at fault), `E516` art that is not shorter than its lane, for a lane with a `height` ("sprite \"car\" is 9 rows, and lane 7 is 9 lines; art must be shorter than its lane"), `E517` a lanes block whose art does not fit on one 256-byte page (which also bounds every lane at 128 lines). `E518` is retired: it refused a lanes block with no band of scores above it until phase C2 drew one (2026-12-21), and is not reused. Beside lanes, `E502` is also a band with no `height`: the lanes already take the lines it would leave |
 | `E6xx` | catalog and selector | `E601` no template applies, `E602` unmeasured copy strategy, `E610`–`E613` catalog validation |
-| `E7xx` | rule lowering and the cycle budget | `E701` unlowered movement speed, `E702` a control that is not a joystick, `E703` a collision pair the TIA has no latch for, `E705` rules exceed a region's scanlines, `E706` one rule runs longer than a scanline between WSYNCs, `E707` a velocity component that is not ±1, `E708` a rule form not lowered in its context. `E704` is **retired, not free**: see below |
+| `E7xx` | rule lowering and the cycle budget | `E701` unlowered movement speed, `E702` a control that is not a joystick (for a move or a hop), `E703` a collision pair the TIA has no latch for, `E705` rules exceed a region's scanlines, `E706` one rule runs longer than a scanline between WSYNCs, `E707` a velocity component that is not ±1, `E708` a rule form not lowered in its context. `E704` is **retired, not free**: see below |
 
 `E5xx` and `E6xx` are split because they fail for different reasons and send the reader to
 different places: an `E5xx` means the scene does not fit, and an `E6xx` means the catalog has
@@ -740,8 +775,11 @@ refused every block before rally's phase C. Phase C narrowed it to more lanes th
 by the ledger with the line count in the message, and `p1 check` and `p1 build --static` now
 accept the design's example. The order the lanes refusals are raised in is fixed: `layout()`
 raises `E502`, the ledger `E503`, `E504` and `E515`, and `checkLayout` `E516` and
-`E517` together. `E708` refuses `traffic moves`, `hops` and `returns` in every context, and any
-`reaches` rule, until phase D lowers them, so a full build of a lanes game refuses until D.
+`E517` together. Until phase D, `E708` refused `traffic moves`, `hops` and `returns` in every
+context, and any `reaches` rule. Phase D (2026-12-21) lowers them and narrows `E708` to what
+nothing lowers: a lanes form in a game with no lanes block, `hops` or `traffic moves` in a `when`
+rule, `returns` in `every frame`, and a second `hops` or `traffic moves` rule (§4.4). `E702`
+also covers a hop on a control that is not a joystick.
 The checker raises `E231` to `E242` before either, and the playtester throws for the three new
 rule kinds until phase F.
 
