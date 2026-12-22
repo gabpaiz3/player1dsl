@@ -644,8 +644,9 @@ class Checker {
           'E233',
           `the top lane of "${block.name}" has traffic`,
           lane.span,
-          'the top lane takes no traffic: its car and the crosser would be placed at once under ' +
-            'the HUD, which nobody has measured',
+          'the top lane takes no traffic: its car would be placed on the lines above it, where ' +
+            'the crosser is placed or the lanes are entered, and no kernel for that has been ' +
+            'measured',
         );
       } else if (start !== null && lane.index === start) {
         this.report(

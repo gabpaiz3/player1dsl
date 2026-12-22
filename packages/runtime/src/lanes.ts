@@ -176,14 +176,15 @@ export function laneArtPage(tallest: number, regions: readonly LaneArtRegion[]):
 
 /**
  * Vertical blank's first line, before anything else in setup: the lanes'
- * leftovers undone before the HUD (decision 3). The last lane left GRP0 and
+ * leftovers undone before the HUD, or before visible line 0 with none
+ * (decision 3). The last lane left GRP0 and
  * GRP1 on its art, NUSIZ1 at its copies and COLUBK at its colour; the HUD is
  * drawn on the scene's background with one copy of each digit. Ends its line,
  * and is charged one.
  */
 export function laneCleanup(background: number): string[] {
   return [
-    "; the lanes' leftovers, undone before the HUD",
+    "; the lanes' leftovers, undone before the HUD, or before visible line 0 with none",
     ...stores([
       ['GRP0', 0],
       ['GRP1', 0],
