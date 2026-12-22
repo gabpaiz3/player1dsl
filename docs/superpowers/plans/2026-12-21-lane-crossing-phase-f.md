@@ -17,7 +17,8 @@
 - **Independence (the point of this phase).** The interpreter, the geometry and the input plans are written from the design and SPEC text this plan cites.
   - The builder **must not open** anything under `packages/compiler/src` or `packages/runtime/src`. The one exception is `packages/compiler/src/ir.ts`, for the IR's types and doc comments, which the existing interpreter already cites.
   - The builder must not open `packages/emulator/test/support/lane-model.ts`, `packages/emulator/test/lanes-*.test.ts` or `packages/emulator/test/support/lane-reference.ts`. They hold phase B's and D's own model.
-  - The builder must not open `examples/frog-crossing/reference/*.asm`.
+  - The builder must not open `examples/frog-crossing/reference/*.asm`, nor the phase B, C, C2 and D plans (`docs/superpowers/plans/2026-12-2*-lane-crossing-phase-{b,c,c2,d}.md`), which carry kernel and lowering code.
+  - The builders of Tasks 1 to 4 are given their own task and this plan's shared sections, not Task 5, whose table holds emitted assembly.
   - Emitted assembly is read only in Task 5, after the semantics are committed.
   - `packages/playtest/src` imports only what `playtest-independence.test.ts` allows. This plan adds IR **type** names and `P1Error` to that allowlist and nothing else. In particular it adds none of the `lanes.ts` helpers that the compiler's index re-exports.
 - **A disagreement is a finding.** Settle it from the design and SPEC, and record which side lost in the session log. Never edit the interpreter or the geometry until they agree with a ROM (README, "A disagreement is a finding").
@@ -73,7 +74,7 @@ Each line says what the interpreter does and cites where that comes from. "Desig
    - Frame N + 1: up is pressed, and the crosser hops into lane L onto the same car, which has moved at most 3 pixels.
    - Both frames' hits count. With the flag set by the first, the second would be lost.
 8. **Order in a frame** (SPEC §4.3, the kinds' fixed order; design, "Order in a frame"):
-   - `every frame` actions in **written** order (traffic and hops, either order);
+   - `every frame` actions in **written** order (traffic and hops, either order; they touch disjoint state, so which comes first cannot be seen);
    - `touches`, which a lanes scene cannot have, since it has no actors;
    - `reaches` rules in written order;
    - the picture;
@@ -133,22 +134,24 @@ All of this is from the design's "The picture", which "the reference kernel, the
 
   Up, up-left and up-right are drawn twice as often as each other position in a hop segment. The other stick follows `holds()`, as today.
 - **Power-on input.** `Run.powerOn?: Sticks` is fed to both sides on frames 0 and 1. It defaults to centred, which reproduces today's runs exactly.
-- **Staged runs** come first, as today ("staged runs first, because they are where a bug shows soonest", `input.ts`). Each is 20 frames unless it says otherwise. Scores are staged with `FIRST_SCORES`, so a wrap shows.
+- **Staged runs** come first, as today ("staged runs first, because they are where a bug shows soonest", `input.ts`). Each is as long as its row says. Scores are staged with `FIRST_SCORES`, so a wrap shows.
 
 | Stage | Start | Input |
 |---|---|---|
-| each traffic lane's wrap | that lane's x at the three values around its wrap: right at speed s: `160−s−1`, `160−s`, `159`; left: `s`, `s−1`, `0` | taps |
-| the hop bounds | crosser in the starting lane (no traffic, design "Refused" bullet 3) at x 7, 8, 141, 142, 0 and 149, pushing outward | `hop` script: press 2, release 2, press 1, release 1, press 3, release 11 |
+| each traffic lane's wrap | that lane's x at the distinct values around its wrap: right at speed s: `160−s−1`, `160−s`, `159`; left: `s`, `s−1`, `0` (two values at speed 1) | taps, 6 frames |
+| the hop bounds | crosser in the starting lane (no traffic, design "Refused" bullet 3) at x 7, 8, 141, 142, 0 and 149, pushing outward | `hop` script: press 2, release 2, press 1, release 1, press 3, release 3 (12 frames) |
 | the lane bounds | crosser in lane 0 pushing up; in the last lane pushing down; one lane in from each | the same script |
-| the exhaustive gate | all 16 combinations of the four bits, from the top, a middle and the bottom lane, `held` 0 and 1, x 76 | that pattern for 2 frames, centred for 2: 96 runs of 4 frames |
-| power-on holds | reset | `powerOn` and the first 30 frames holding up, down, left, right, up+right; then centred 2, then the same press 2 |
-| hit by hopping in | crosser one lane below, and one lane above, every traffic lane, at an x where the interpreter's own pixels (`lanesTouching`, Task 2) say the hop lands on a car **copy** this frame; every copy of a multi-copy lane once | `hop('up')` or `hop('down')`, then centred |
-| hit by a car arriving | crosser in each traffic lane, a car copy 1 to 3 steps short of it | centred |
+| the exhaustive gate | all 16 combinations of the four bits at x 76: from the top, a middle and the bottom lane with `held` 0, and from the middle lane with `held` 1 | that pattern for 2 frames, centred for 2: 64 runs of 4 frames |
+| power-on holds | reset | `powerOn` and the first 10 frames holding up, down, left, right, up+right, up+left; then centred 2, then the same press 2, then centred 2 |
+| hit by hopping in | crosser one lane below, and one lane above, every traffic lane, at an x where the interpreter's own pixels (`lanesTouching`, Task 2) say the hop lands on a car **copy** this frame; every copy of a multi-copy lane once | `hop('up')` or `hop('down')`, then centred (6 frames) |
+| hit by a car arriving | crosser in each traffic lane, a car copy 1 to 3 steps short of it | centred, 8 frames |
 | re-squash (semantics 7) | crosser at its declared x in the lane directly above its starting lane, that lane's car 1 to 3 steps short of it | centred until the hit frame, then `hop('up')` on the next |
-| holding through a squash | the same, with `held` 1 and up held from the first frame | up held 30 frames, then centred, then `hop('up')` |
-| each `reaches` lane | crosser one lane below and one lane above it, moving into it; and staged *in* it with a sideways hop, which must not fire | `hop(...)` |
+| holding through a squash | the same, with `held` 1 and up held from the first frame | up held 30 frames, then centred, then `hop('up')` (40 frames) |
+| each `reaches` lane | crosser one lane below and one lane above it, moving into it; and staged *in* it with a sideways hop, which must not fire | `hop(...)`, 6 frames |
 | one car into another (only when a `hits` rule has no `returns`) | crosser touching a car in lane i, with a car in lane i−1 at its x | `hop('up')` |
 | open play | from reset, then from random states: every `traffic_x` in 0..159, the crosser in any lane at any x in 0..149, `held` 0 or 1, contact flag 0 | `taps` on the hop's stick |
+
+**How many frames the stages take** (*derivation* for the surface, from the rows above): about 850. That leaves about 1,150 frames of open play in CI's 2,000, which includes a whole run of open play from reset (360 frames, `OPEN_FRAMES`). Task 4 asserts both.
 
 **What a stage may be.** Every staged value is within its bounds:
 - traffic x in 0..159;
@@ -175,7 +178,7 @@ The edits cover the design's list ("When it counts as working": "fewer and more 
 | `one-way` | every lane right, or every lane left | agrees (right builds, measured) |
 | `taller-car` | car rows up to 15; 16 | agrees; 16 `E515` (measured) |
 | `taller-frog` | frog rows up to 15 | agrees (*derivation*) |
-| `one-sided-art` | one row of each sprite made asymmetric, left to right and top to bottom | agrees (*derivation*). The surface's art is its own mirror both ways, so this catches a flipped sprite |
+| `one-sided-art` | one row of each sprite made asymmetric, left to right and top to bottom | agrees (*derivation*). The surface's car is its own mirror both ways and its frog its own mirror left to right, so this catches a flipped sprite |
 | `speed` | lane i at 1, 2, 3; 4 | agrees; 4 `E234` (measured) |
 | `copies` | lane i at 1, 2 or 3 copies of close, medium or wide; 3 wide | agrees; 3 wide `E237` (measured) |
 | `traffic-x` | lane i at 0, 149, 150, 159, an odd x at speed 2 | agrees (*derivation*) |
@@ -215,11 +218,11 @@ G chooses the golden and the frame counts. F only provides:
 
 ## Open decisions
 
-1. **Opposite stick bits are staged.** Recommended yes: 42 of the gate stage's 96 runs (the 7 combinations with up and down or left and right together, in 3 lanes with `held` 0 and 1). No joystick produces them, and the README says they are never held. But SPEC §4.4 defines their resolution and says "Phase F's interpreter keeps … the same resolution of opposite bits", so only a staged run can hold the ROM to it. The README line changes to say so.
+1. **Opposite stick bits are staged.** Recommended yes: 28 of the gate stage's 64 runs (the 7 combinations with up and down or left and right together, in each of the stage's 4 starts). No joystick produces them, and the README says they are never held. But SPEC §4.4 defines their resolution and says "Phase F's interpreter keeps … the same resolution of opposite bits", so only a staged run can hold the ROM to it. The README line changes to say so.
 2. **Staging off the reachable lattice.** Recommended yes: crosser x 0, 7, 142 and 149, joint traffic positions, and the crosser standing in a lane its `reaches` rule always returns it from. Each is within bounds, and the SPEC defines the rules there. Without it, the surface's crosser, declared at 76, only ever has x ≡ 4 (mod 8). It can then never test x 7 against 8, or 141 against 142, and the SPEC's literal bounds go unheld except by variants.
 3. **Where a hit's overlap comes from.** Recommended: the emulator's presence on the lanes block's lines, the version-1 convention (five-genres design: "taken from the emulator in version 1"). The alternative is the interpreter's own pixels, which F builds anyway for planning and for G. The two can differ only on a frame whose picture already disagrees.
 4. **Two `reaches` rules for one lane.** The probe shows it builds. Point 4 has both fire, because the arrival is fixed when the hop happens. That reading follows from SPEC §4.4's "nothing else", but the SPEC never says it in words. Recommended: add one sentence to SPEC §4.4 in Task 7.
-5. **CI's variant budget.** Recommended: a fixed named list of 12 variants, each played over its seed-1 staged runs only (no open play), with every refusal case checked by compiling alone. Random combinations go through `npm run variants`, run locally. The coordinator sets the cap after Task 6 reports the measured time.
+5. **CI's variant budget.** Recommended: a fixed named list of 12 variants, each played over its seed-1 staged runs only (no open play), with every refusal case checked by compiling alone. Random combinations go through `npm run variants`, run locally. Cost (*derivation*): 12 variants of about 850 staged frames at about 5 ms a frame is about 50 s, plus 12 compiles of about 70 ms. The coordinator sets the cap after Task 6 reports the measured time.
 6. **What makes a variant count for check 4.** Recommended: it agrees and a scoring, hit or reaches rule fired. The no-counters variant counts through `reaches` and `hits` firing.
 7. **The corpus is the surface fixture, not E's example.** This is agreed with the phase E planner, whose plan makes the example the same assembly as the surface.
 
@@ -260,7 +263,7 @@ F touches nothing in `examples/`, `tools/`, `tests/goldens/` or `packages/emulat
 - Create: `packages/playtest/test/playtest-lanes-interpreter.test.ts`
 
 **Interfaces:**
-- Consumes: the IR types `HopRule`, `TrafficRule`, `ReturnRule`, `TrafficIr`, `LaneIr`, `LanesIr`, `CrosserIr`, `WhenReachesIr` and `WhenHitsIr`, from `@player1dsl/compiler`, as types.
+- Consumes: the IR types `HopRule`, `TrafficRule`, `ReturnRule`, `TrafficIr`, `LaneIr`, `LanesIr`, `CrosserIr`, `WhenReachesIr`, `WhenHitsIr` and `Spacing`, from `@player1dsl/compiler`, as types.
 - Produces:
   - `Interpreter.arrival: number | null`, the lane a vertical hop entered this frame;
   - the `events` names `wrapped: <variable>`, `hopped: <up|down|left|right>`, `blocked: <…>`, `fired: <crosser> reaches <lane name, or "lane <i>">`, `returned: <crosser>`, and the existing `fired|held|ended: <crosser> hits traffic`;
@@ -280,7 +283,7 @@ Traffic:
 - `traffic_x_5` 158 at speed 3 right gives 1, and 157 gives 0;
 - `traffic_x_8` 1 at speed 2 left gives 159, and 0 gives 158;
 - `traffic_x_2` 0 at speed 1 left gives 159;
-- 100 cars at 100 of speed 1 right give 101.
+- x 100 at speed 1 right gives 101.
 
 Gate:
 - held 1 and up gives no hop, held stays 1;
@@ -320,14 +323,14 @@ Hits (`afterPicture` with a stub overlap):
 
 `returns`: held is unchanged by a hit's return.
 
-Order: with `hops` written before `traffic`, the end state equals the written-order result. With `reaches` evaluated, a hop into goal on frame N leaves the state at lane 9 before `afterPicture` runs.
+Order: a hop into goal on frame N leaves the crosser at lane 9 before `afterPicture` runs, since `reaches` comes before the picture. (No test orders traffic against hops: they touch disjoint state, so the order is unobservable. `hops-first` is only a build-and-agree variant.)
 
 Refusals: each case in semantics 10 on a hand-built IR throws, with "is not supported" and the SPEC wording in its message.
 
 Events: the exact names listed under **Produces**.
 
 - [ ] **Step 2: Run them and watch them fail.** Run `npx vitest run packages/playtest/test/playtest-lanes-interpreter.test.ts`. Expected: FAIL. The first failure is `no meaning yet for the lanes form "traffic"`, or a construction refusal.
-- [ ] **Step 3: Extend the allowlist.** In `playtest-independence.test.ts`, `ALLOWED['@player1dsl/compiler']` gains the nine type names above, with one line in the comment saying they are IR types. Run that file. Expected: PASS before the interpreter imports them, and still PASS after.
+- [ ] **Step 3: Extend the allowlist.** In `playtest-independence.test.ts`, `ALLOWED['@player1dsl/compiler']` gains the ten type names above, with one line in the comment saying they are IR types. Run that file. Expected: PASS before the interpreter imports them, and still PASS after.
 - [ ] **Step 4: Implement the semantics in `interpreter.ts`.**
   - The lanes block comes from `game.scene.lanes`.
   - The constructor validates semantics 10.
@@ -376,7 +379,7 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
     - lines 52 and 53 are `$00`, the background; and the black line 54 is `$00`. Also assert, on a copy with the background patched to `$02`, that 52 and 53 are `$02` and 54 is `$00`, since on `$00` it cannot fail (kernel-measurements, "two background lines, then black");
     - lines 71 and 72 are the goal's `$D2` and then `$00`;
     - every row of lane 1 is `$04`.
-  - `lanesTouching` is true with the crosser in lane 1 at x 0 and `traffic_x_1` 0, false with the crosser in lane 2 at x 0 and `traffic_x_1` 0, and true with `traffic_x_1` 156 and the crosser at x 0 in lane 1 (the car wraps onto pixels 0-3).
+  - `lanesTouching` is true with the crosser in lane 1 at x 0 and `traffic_x_1` 0, false with the crosser in lane 2 at x 0 and `traffic_x_1` 0, and true with `traffic_x_1` 156 and the crosser at x 0 in lane 1 (the car covers pixel 159 and pixels 0-6).
 - [ ] **Step 2: Run them.** Run `npx vitest run packages/playtest/test/playtest-lanes-geometry.test.ts`. Expected: FAIL (module missing).
 - [ ] **Step 3: Implement `lanes-geometry.ts`** from "The picture a lanes state gives".
 - [ ] **Step 4: Run them.** Same command. Expected: PASS.
@@ -386,7 +389,7 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
 
 **Files:**
 - Modify: `packages/playtest/src/picture.ts`, `packages/playtest/src/play.ts`, `packages/playtest/src/input.ts` (the `Run` type only), `packages/playtest/src/index.ts`
-- Test: `packages/playtest/test/playtest-lanes-soak.test.ts` (the first `describe`)
+- Test: `packages/playtest/test/playtest-lanes-soak.test.ts` (the first `describe`); `packages/playtest/test/playtest-lanes-input.test.ts` (Step 0's pin)
 
 **Interfaces:**
 - Consumes: Tasks 1 and 2.
@@ -397,6 +400,7 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
   - `crosserHit(presence: Uint8Array, rows: readonly LedgerRow[]): boolean`, exported: P0 and P1 sharing a pixel on `lanesBlockLines` only;
   - `Picture`'s protected `laneArtTop` and `copyStarts`, which delegate to Task 2's functions.
 
+- [ ] **Step 0: Pin today's plans before touching `input.ts`.** Create `packages/playtest/test/playtest-lanes-input.test.ts` with one test. It hashes, with `node:crypto`'s sha256, `JSON.stringify(plan(subject, 1, 2000).map((run) => ({ ...run, start: run.start && [...run.start] })))` for tank-arena and rally, because a `Map` stringifies as `{}`. It asserts the two hex digests printed by running it once on the unmodified code. Commit it green: it proves the later dispatch draws nothing new.
 - [ ] **Step 1: Write the failing tests.** Play the surface and the reference with hand-written runs, comparing every frame:
   - from reset, 400 frames centred. Lane 1's car wraps at least twice (*derivation*: a lap is 160 frames at speed 1);
   - from reset, `powerOn` up held for 40 frames, then `hop('up')` × 9 with 30 centred frames between hops;
@@ -423,8 +427,7 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
 
 **Files:**
 - Modify: `packages/playtest/src/input.ts`, `packages/playtest/src/cli.ts`
-- Create: `packages/playtest/test/playtest-lanes-input.test.ts`
-- Test: `packages/playtest/test/playtest-lanes-soak.test.ts` (the second `describe`)
+- Test: `packages/playtest/test/playtest-lanes-input.test.ts` (created in Task 3), `packages/playtest/test/playtest-lanes-soak.test.ts` (the second `describe`)
 
 **Interfaces:**
 - Consumes: Tasks 1 to 3.
@@ -435,7 +438,7 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
   - `plan()` calls `planLanes()` first thing when `subject.game.scene.lanes` is set.
   - `CORPUS` gains `'tests/fixtures/p1/frog-crossing-surface.p1'`.
 
-- [ ] **Step 1: Pin today's plans before touching `input.ts`.** In `playtest-lanes-input.test.ts`, write a test that hashes `JSON.stringify(plan(subject, 1, 2000))` for tank-arena and rally, and asserts the two hex digests printed by running it once on the unmodified code. Commit it green. This is the test that proves the dispatch draws nothing new.
+- [ ] **Step 1: Check today's pinned plans.** Task 3 Step 0 pinned them. Run that test again before editing. Expected: PASS.
 - [ ] **Step 2: Write the failing tests.**
   - `hop('up', 2, 3)` is two up frames then three centred.
   - `taps` from one seed is identical twice. In 10,000 frames it has at least one segment of each of the four kinds, every hop segment ends on at least one centred frame, and up is drawn more than down.
@@ -443,7 +446,8 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
     - has a run named for each stage in the table above;
     - starts every run within bounds;
     - stages `traffic_x_5` at 156, 157 and 159;
-    - gives the gate stage 96 runs of 4 frames, 42 of them with opposite bits;
+    - gives the gate stage 64 runs of 4 frames, 28 of them with opposite bits;
+    - has staged runs totalling under 1,000 frames, and an `open play from reset` run of 360 frames;
     - stages each re-squash run so that the interpreter alone, stepped with `lanesTouching`, fires `frog hits traffic` twice. Asserting the staging worked is discipline 3.
   - The soak (`playtest-lanes-soak.test.ts`) plays 2,000 frames of each lanes corpus fixture from seed 1 and asserts that `failure` is null. It also asserts at least one of each of:
     - `wrapped:` for every traffic lane;
@@ -496,7 +500,7 @@ The assembly anchors below were read from the surface's emitted source on `20e68
 | car art a row high | `Lane5Traffic    = LaneArt_car - 5` → `- 4` | open play from reset | picture `P1 (traffic)` on a lane 5 line |
 | lane 2 one copy | `    ldy #$01\n    lda traffic_x_2` → `    ldy #$00\n    lda traffic_x_2` | open play from reset | picture `P1 (traffic)` |
 | entry line not black | `    lda #0\n    sta COLUBK              ; black: this line carries the HMOVE comb` → `lda #$02` | open play from reset | colour `COLUBK` line 54, expected `$00`, actual `$02` |
-| crosser drawn in the wrong lane | `    cpy #1\n    bne .r4Frog` → `    cpy #2\n    bne .r4Frog` | the goal, from lane 2, hopping up through lane 1 | picture `P0 (frog)` |
+| crosser drawn in the wrong lane | `    cpy #1\n    bne .r4Frog` → `    cpy #2\n    bne .r4Frog` | hit by hopping into lane 1 from below | picture `P0 (frog)` |
 
 - [ ] **Step 2: Write the interpreter cases.** Each plays the **clean** ROM against a subclass passed as `PlayOptions.interpreter` or `PlayOptions.picture`, on the named run, and asserts a disagreement of the named kind and variable:
   - `trafficStep` wraps to 0: lane 5's wrap, state `traffic_x_5`;
@@ -506,7 +510,7 @@ The assembly anchors below were read from the surface's emitted source on `20e68
   - `arrivalFires` on the current lane rather than the arrival: the crosser staged in goal hopping sideways, `p0_score`;
   - `afterHit` that keeps the flag after a return: re-squash, `frog_traffic_hit`;
   - `returnCrosser` that clears held: holding through a squash, `frog_held`;
-  - `laneArtTop` with the spare row above (the spike's centring, design "Phase B"): open play from reset, picture `P0 (frog)` or `P1 (traffic)`;
+  - `laneArtTop` with the spare row above (the spike's centring, design "Phase B"): open play from reset, picture `P0 (frog)` in the start lane (every car lane of the surface has an even spare, so only the start's 17 lines show it);
   - `copyStarts` with medium as 16: open play from reset, picture `P1 (traffic)`.
 - [ ] **Step 3: Run them.** Run `npx vitest run packages/playtest/test/playtest-lanes-known-positives.test.ts`. Expected: every case red where it says, which is the test passing. A case caught by a different run or variable is corrected in the table and the session log, not by editing the interpreter.
 - [ ] **Step 4: Check the clean pair.** In the same file, assert that the unedited ROM with the default interpreter passes each named run, so every case's redness is the edit's.
