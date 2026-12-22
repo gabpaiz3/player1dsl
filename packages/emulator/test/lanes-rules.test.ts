@@ -135,8 +135,14 @@ describe('traffic', () => {
    * goes 159 -> 160 -> 1, not 159 -> 0 -> 1: from 160, `adc #1` is 161, which
    * the patched compare sends through `sbc #160`. So the model check names lane
    * 1 at frame 160, and frame 161 agrees again.
+   *
+   * PREDICTED (the plan): frame 160 alone. MEASURED: frames 160 and 320, which
+   * the prediction missed: 400 frames take lane 1 round the screen twice. Also
+   * MEASURED, the patched frame 160: 262 lines, 3/37/192/30, and the car drawn
+   * at pixel 3, exactly where x 0 draws it ((160 + 3) mod 160). So the picture
+   * cannot see this fault; only the RAM check does.
    */
-  it('names lane 1 at frame 160 when the right wrap passes through 160', () => {
+  it('names lane 1 at frames 160 and 320 when the right wrap passes through 160', () => {
     const run = runTraffic(400, (source) =>
       patchOnce(
         source,
@@ -144,7 +150,11 @@ describe('traffic', () => {
         lane1Through('    cmp #160').replace('cmp #160', 'cmp #161'),
       ),
     );
-    expect(run.mismatches).toEqual(['lane 1 frame 160: ROM 160, model 0']);
+    expect(run.mismatches).toEqual([
+      'lane 1 frame 160: ROM 160, model 0',
+      'lane 1 frame 320: ROM 160, model 0',
+    ]);
+    expect(run.play.long()).toEqual([]);
   });
 
   it('draws a car where its x says, on the frame it wraps and the frames either side', () => {

@@ -57,6 +57,7 @@ import type {
   ActorIr,
   AssignRule,
   GameIr,
+  LanesIr,
   PlayfieldIr,
   RuleAction,
   SceneIr,
@@ -75,6 +76,7 @@ import {
   lowerCollision,
   lowerMove,
   lowerTouches,
+  lowerTraffic,
   unlowered,
 } from './rules.ts';
 
@@ -114,6 +116,13 @@ export interface CycleBudget {
   readonly available: number;
   readonly spent: number;
   readonly free: number;
+  /**
+   * Vertical blank's CHARGED lines: a lanes block's clean-up, positioning, the
+   * rules' lines and the glyph-pointer block's. E705 holds them to 36 (lane
+   * crossing phase D, Decision 8). Tests read the lines from here rather than
+   * counting WSYNCs in the emitted text.
+   */
+  readonly lines: number;
 }
 
 /**
@@ -231,7 +240,8 @@ function checkBudget(
   }
   const available = VBLANK_CYCLE_BUDGET - setupLines * CPU_CYCLES_PER_SCANLINE;
   const spent = cycleCost(rules, { zeroPage: new Set(ram.slots.keys()) });
-  return { available, spent, free: available - spent };
+  const lines = setupLines + ruleScanlines + glyphScanlines;
+  return { available, spent, free: available - spent, lines };
 }
 
 /**
@@ -819,6 +829,7 @@ function lowerRules(
   boundsFor: (actor: string) => MovementBounds,
   bindingFor: (actor: string) => TiaObject,
 ): { readonly blank: string[]; readonly overscan: string[] } {
+  refuseLanesForms(game);
   // Nothing below reads `reaches`, so one that got this far would be dropped.
   // Since phase C a lanes block lays out, so a full build of the design's
   // example reaches this loop (cli.test.ts holds it to E708) until phase D
@@ -840,8 +851,10 @@ function lowerRules(
         return lowerMove(action, boundsFor(action.actor), `.mv${i}`);
       case 'assign':
         return [`; ${describe(action)}`, ...assign(action), '    sta WSYNC'];
-      case 'add':
       case 'traffic':
+        // `refuseLanesForms` has held a lanes form to a scene with lanes.
+        return lowerTraffic(lanesOf(game), `.tf${i}`);
+      case 'add':
       case 'hop':
       case 'return':
         throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
@@ -899,6 +912,68 @@ function lowerRules(
   });
   return { blank: [...moves, ...edges], overscan };
 }
+
+/** The scene's lanes block, which `refuseLanesForms` has held every lanes form to. */
+function lanesOf(game: GameIr): LanesIr {
+  const lanes = game.scene.lanes;
+  if (!lanes) throw new Error('a lanes form reached its lowering in a scene with no lanes block');
+  return lanes;
+}
+
+/** Is this action one of the lanes forms? */
+function isLanesForm(action: RuleAction): boolean {
+  return action.kind === 'traffic' || action.kind === 'hop' || action.kind === 'return';
+}
+
+/** E708 with a message of its own: a form refused, rather than one not lowered yet. */
+function refused(message: string, hint: string): P1Error {
+  return new P1Error([{ code: 'E708', message, span: NO_SPAN, hint } satisfies Diagnostic]);
+}
+
+/**
+ * The lanes forms' refusals that hold in every context, raised before anything
+ * is lowered (lane crossing phase D, Decision 5).
+ *
+ * - **A lanes form with no lanes block.** The checker never lets one through;
+ *   a hand-built IR can, and `build.test.ts`'s tank-arena rows do exactly that.
+ *   A lowering there has no lanes to read, and one that emitted nothing would
+ *   be the silent drop E708 exists to refuse.
+ * - **A second `traffic moves` rule.** It would move every car twice a frame,
+ *   an effective speed of up to 6, past E234's limit of 3 (the coordinator's
+ *   ruling, 2026-12-21).
+ */
+function refuseLanesForms(game: GameIr): void {
+  if (!game.scene.lanes) {
+    const rules = [...game.collisions, ...game.touches, ...game.reaches];
+    const form = [...game.everyFrame.actions, ...rules.flatMap((r) => r.actions)].find(isLanesForm);
+    if (form) {
+      throw refused(
+        `${describe(form)} needs a lanes block, and this scene has none`,
+        NO_LANES_HINT,
+      );
+    }
+    const [reach] = game.reaches;
+    if (reach) {
+      throw refused(
+        `"when ${reach.actor} reaches" lane ${reach.lane} needs a lanes block, and this scene has none`,
+        NO_LANES_HINT,
+      );
+    }
+  }
+  const traffic = game.everyFrame.actions.filter((a) => a.kind === 'traffic');
+  const second = traffic[1];
+  if (second) {
+    throw refused(
+      `a second "traffic moves" rule for "${second.within}"`,
+      'two would move each car twice a frame, an effective speed of up to 6, past the limit ' +
+        'of 3 that E234 holds a lane to. One `traffic moves` rule moves every car by its own speed.',
+    );
+  }
+}
+
+const NO_LANES_HINT =
+  'the lanes forms (`traffic moves`, `hops`, `returns` and `reaches`) act on a lanes block. ' +
+  'The checker refuses them without one, so this game IR was not made by `check`.';
 
 /**
  * The `never` default of every lowering switch. Unreachable while the IR's

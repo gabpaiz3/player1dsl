@@ -1738,6 +1738,35 @@ top line red; `lanes-no-hud-near`: black. `collide-ball-x0` red, `collide-ball-x
 Not reachable: traffic in lane 0 with no HUD, where a boundary would follow the entry line
 directly. The checker refuses a top lane with traffic (`E233`).
 
+### The lanes rules
+
+Lane crossing phase D, 2026-12-21 (`docs/superpowers/plans/2026-12-21-lane-crossing-phase-d.md`).
+The rules run in vertical blank and overscan, and nothing in the visible region changes. Every
+fragment ends on its own `sta WSYNC`; `rules.test.ts` pins each worst case, and
+`lanes-rules.test.ts` measures each `WSYNC` clock from the trace of a full build. Every value is
+`observed` in our emulator unless marked.
+
+**The clock offset, measured first.** Phase C's rule, that a store completing on cycle c lands at
+clock (c - 1) x 3, was measured on a kernel line. The plan predicted it holds after a
+vertical-blank `WSYNC` too, and every later clock prediction rests on it. Lane 1's traffic
+fragment is the first rule fragment, on frame line 4 (line 3 is the clean-up's): its `sta WSYNC`
+completes on cycle 19 on the wrap path and 18 otherwise. Predicted clocks 54 and 51; measured
+**54 and 51**. The offset holds: the fragment starts at cycle 0 of its line.
+
+| Fragment (the reference `.p1`) | Worst case, pinned | P | Predicted clock | Measured clock |
+|---|---|---|---|---|
+| Traffic, right (lane 1, speed 1) | 21 | 16 (wrap) | 54 | 54 (wrap), 51 (no wrap) |
+| Traffic, left (lane 2, speed 1) | 19 | 14 (wrap) | 48 | not measured separately |
+
+**The wrap path's margin, measured by `nop`s** before lane 1's `sbc #160`: the `sta WSYNC`
+completes on cycle 19 + 2k. Predicted, k = 28 keeps every frame 262 and k = 29 makes frames 160
+and 320, the two on which lane 1 wraps in 400, 263 lines. Measured: exactly that.
+
+**A right wrap through 160** (`cmp #161`, a known-positive): the car goes 159, 160, 1. Frame 160
+is 262 lines, 3/37/192/30, and the car is drawn at pixel 3, where x 0 draws it: `PosLaneX` at 160
+lands where it does at 0. So no picture shows this fault, and only the RAM check against the model
+names it (frames 160 and 320; the plan predicted 160 alone, forgetting the second lap).
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.

@@ -12,7 +12,15 @@
 
 import { type Diagnostic, P1Error } from '@player1dsl/parser';
 import type { CollisionLatch, MovementBounds } from '@player1dsl/runtime';
-import type { AddRule, AssignRule, Edge, MoveRule, WhenHitsIr, WhenTouchesIr } from './ir.ts';
+import type {
+  AddRule,
+  AssignRule,
+  Edge,
+  LanesIr,
+  MoveRule,
+  WhenHitsIr,
+  WhenTouchesIr,
+} from './ir.ts';
 
 /**
  * SWCHA bits, active LOW: a 0 bit means pressed.
@@ -433,4 +441,53 @@ export function lowerTouches(
     `    sta ${rule.debounce}`,
     `${label}Done`,
   ];
+}
+
+/** Traffic x runs 0 to 159 and wraps there (design: "a car leaving one edge appears at the other"). */
+const TRAFFIC_WRAP = 160;
+
+/**
+ * `traffic moves within road`: every car by its own speed, wrapping at 160.
+ *
+ * ONE FRAGMENT, AND ONE LINE, PER LANE WITH TRAFFIC, top down (lane crossing
+ * phase D, Decision 1): the design's "8 for traffic". Packing several lanes a
+ * line would save lines nothing needs, and cost a line count that depends on
+ * the lane count in a way `ruleLines` would have to be trusted with.
+ *
+ * Right: `adc` then one compare. The checker holds x to 0 to 159 and speed to
+ * 1 to 3 (E234), so the sum is at most 162 and one `sbc #160` lands it in 0 to
+ * 2. No `sec` before it: the `bcc` fell through, so the carry is set. Left:
+ * `sbc` borrows below 0, which clears the carry, and `adc #160` with the carry
+ * clear lands 253 to 255 on 157 to 159.
+ *
+ * 21 worst-case cycles to the right and 19 to the left, pinned in
+ * `rules.test.ts`; the wrap path, the longest, completes its `sta WSYNC` on
+ * cycle 19 or 17. The opening comment names the lane, the direction and the
+ * speed, and known-positives anchor on it, so it is part of the interface.
+ */
+export function lowerTraffic(lanes: LanesIr, label: string): string[] {
+  return lanes.lanes.flatMap((lane) => {
+    const traffic = lane.traffic;
+    if (!traffic) return [];
+    const x = traffic.variable;
+    const done = `${label}_${lane.index}Ok`;
+    const step =
+      traffic.direction === 'right'
+        ? [
+            '    clc',
+            `    adc #${traffic.speed}`,
+            `    cmp #${TRAFFIC_WRAP}`,
+            `    bcc ${done}`,
+            `    sbc #${TRAFFIC_WRAP}`,
+          ]
+        : ['    sec', `    sbc #${traffic.speed}`, `    bcs ${done}`, `    adc #${TRAFFIC_WRAP}`];
+    return [
+      `; lane ${lane.index}'s traffic, ${traffic.direction} at speed ${traffic.speed}`,
+      `    lda ${x}`,
+      ...step,
+      done,
+      `    sta ${x}`,
+      '    sta WSYNC',
+    ];
+  });
 }
