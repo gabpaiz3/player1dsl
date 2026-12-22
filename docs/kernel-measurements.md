@@ -1756,7 +1756,7 @@ completes on cycle 19 on the wrap path and 18 otherwise. Predicted clocks 54 and
 | Fragment (the reference `.p1`) | Worst case, pinned | P | Predicted clock | Measured clock |
 |---|---|---|---|---|
 | Traffic, right (lane 1, speed 1) | 21 | 16 (wrap) | 54 | 54 (wrap), 51 (no wrap) |
-| Traffic, left (lane 2, speed 1) | 19 | 14 (wrap) | 48 | not measured separately |
+| Traffic, left (lane 2, speed 1), frame line 5 | 19 | 14 (wrap) | 48 (wrap), 45 (no wrap) | **48** (wrap, frame 21), **45** (frame 20) |
 | Hop gate, without `hopArrived` | 44 | 24 (fresh press) | 78 | **78**, the most over the 288-frame sweep |
 | Vertical hop, without `hopArrived` | 52 | 27 (down, moved) | 87 | **87** |
 | Sideways hop | 50 | 25 (right, moved) | 81 | **81** |

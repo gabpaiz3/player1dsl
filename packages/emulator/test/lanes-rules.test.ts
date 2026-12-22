@@ -294,6 +294,32 @@ describe('traffic', () => {
     // Frame 159 moves 158 to 159; frame 160 wraps 159 to 0.
     expect(clocks).toEqual([[51], [54]]);
   });
+
+  /**
+   * PREDICTED, lane 2's left fragment on frame line 5: `lda` 3, `sec` 2,
+   * `sbc` 2, then the wrap path's untaken `bcs` 2 and `adc #160` 2, `sta` 3
+   * and `sta WSYNC` 3 complete on cycle 17, clock 48; the other path's taken
+   * `bcs` 3 skips `adc`, cycle 16, clock 45. Its car starts at 20 moving left
+   * 1: frame 20 moves 1 to 0, and frame 21 wraps 0 to 159.
+   */
+  it("measures lane 2's WSYNC at clock 48 on a wrap frame and 45 on another", () => {
+    const fresh = new LanePlay(TRAFFIC_ONLY);
+    stageAuthored(fresh, LANES);
+    const clocks: number[][] = [];
+    const xs: number[] = [];
+    for (let n = 1; n <= 21; n += 1) {
+      const { frame } = fresh.frame();
+      if (n !== 20 && n !== 21) continue;
+      xs.push(fresh.read('traffic_x_2'));
+      clocks.push(
+        (frame.writes ?? [])
+          .filter((w) => w.line === 5 && registerName(w.register) === 'WSYNC')
+          .map((w) => w.clock),
+      );
+    }
+    expect(xs).toEqual([0, 159]); // the frames are the ones named above
+    expect(clocks).toEqual([[45], [48]]);
+  });
 });
 
 /** Every car at its authored x, by lane index. */

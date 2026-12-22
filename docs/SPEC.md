@@ -241,8 +241,9 @@ the blank rules and the crosser's placement, so that a rule moving the crosser b
 seen on the frame it moves. `p1 check` prints each lane's row; `p1 build --static` builds the scene
 without its rules.
 
-**A full build plays (2026-12-21, lane crossing phase D).** The four lanes forms are lowered into
-vertical blank, after the clean-up line and before any positioning:
+**A full build plays (2026-12-21, lane crossing phase D).** `traffic moves`, `hops` and `reaches`
+rules are lowered into vertical blank, after the clean-up line and before any positioning;
+`returns` runs wherever its rule runs, in overscan for a `hits` rule:
 
 - `traffic moves within LANES` is one fragment and one line per traffic lane, adding or
   subtracting its speed and wrapping at 160.
@@ -250,8 +251,8 @@ vertical blank, after the clean-up line and before any positioning:
   `SWCHA` once and settles the held flag, then the vertical hop, then the sideways hop, with the
   stick's bits carried in Y between them. **Opposite stick bits together**, which no joystick
   produces, resolve **up over down and left over right**, and up or down suppresses the sideways
-  hop. A hop at the top or bottom lane or the x limits (8 and 141) moves nothing and still uses the
-  press. The hop reads the joystick its own rule names, not the crosser's `controls`; any other
+  hop. An up hop from the top lane, a down hop from the bottom lane, a left hop from x below 8 or
+  a right hop from x above 141 moves nothing and still uses the press; x stays within 0 to 149. The hop reads the joystick its own rule names, not the crosser's `controls`; any other
   control is `E702`.
 - `CROSSER returns to LANE` writes the crosser's x and lane, and nothing else. A `hits` rule that
   returns the crosser leaves its contact flag clear, so a squash on the next frame counts.
@@ -262,9 +263,10 @@ vertical blank, after the clean-up line and before any positioning:
   compares it.
 
 **The crosser-state invariant.** Every lane pointer the kernel stores, and every read it makes of
-the crosser's lane or x or a car's x, comes after all of that frame's rule code, on the HUD path
+the crosser's lane or x or a car's x, comes after all of that frame's vertical-blank rule code (the
+`hits` rules run after the picture, in overscan), on the HUD path
 and the no-HUD path alike. A frame always draws the crosser in exactly the lane RAM holds after
-the rules. `lanes-game.test.ts` holds it on the source and on the picture.
+vertical blank's rules. `lanes-game.test.ts` holds it on the source and on the picture.
 
 **`E708` still refuses**, in a lanes game: `hops` or `traffic moves` inside any `when` rule;
 `returns` in `every frame`; a second `hops` rule for the crosser; and **a second `traffic moves`
