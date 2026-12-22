@@ -540,8 +540,8 @@ const HOP_SWEEP: readonly SweepFrame[] = Array.from({ length: 16 }, (_, nibble) 
     ),
 );
 
-function hopSweep(patch?: (source: string) => string) {
-  const play = new LanePlay(HOPS_ONLY, patch ? { patch } : {});
+function hopSweep(patch?: (source: string) => string, text = HOPS_ONLY) {
+  const play = new LanePlay(text, patch ? { patch } : {});
   const mismatches: string[] = [];
   const long: string[] = [];
   /** The highest WSYNC clock on frame lines 4, 5 and 6: the gate, the vertical hop, the sideways. */
@@ -674,6 +674,9 @@ const GOAL_RETURNS = 'when frog reaches goal:\n  score p0 += 1\n  frog returns t
 const GOAL_SCORES = 'when frog reaches goal:\n  score p0 += 1\n';
 const START_SCORES = 'when frog reaches start:\n  score p1 += 1\n';
 
+/** Nine ups from the start, each followed by a centred frame: one crossing. */
+const CROSSING = times(9, UP, CENTRE);
+
 /** The reference with its traffic and hits rules removed. */
 const REACHES_RETURNS = variant(`every frame:\n${HOPS}\n${GOAL_RETURNS}`);
 /** Review Focus 3: a goal that only scores, so the frog stays in it. */
@@ -768,9 +771,6 @@ describe('reaches and returns', () => {
     ]);
   });
 
-  /** Nine ups from the start, each followed by a centred frame: one crossing. */
-  const CROSSING = times(9, UP, CENTRE);
-
   it('p1 stays 0 through 5 goal crossings: being returned to the start is not reaching it', () => {
     const play = new LanePlay(REACHES_START);
     const run = playScript(play, times(5, ...CROSSING));
@@ -813,6 +813,7 @@ describe('the contact flag', () => {
     expect(run.slice(0, hit).every((r) => r.lane === 8)).toBe(true);
     expect(run.slice(hit).map((r) => r.lane)).toEqual(times(30 - hit, 9));
     expect(30 - hit).toBeGreaterThanOrEqual(20); // held up 20 frames more
+    expect(run.at(-1)?.p1).toBe(1);
     expect(play.long()).toEqual([]);
   });
 
@@ -945,6 +946,88 @@ describe('reaches, returns and the flag: known-positives patched into the emitte
     const run = playScript(play, times(30, UP));
     const hit = run.findIndex((r) => r.p1 === 1);
     expect(hit).toBeGreaterThanOrEqual(0);
-    expect(run[hit + 1]?.lane).toBe(8);
+    // Released, the held stick hops the frog straight back into lane 8 on the
+    // next frame, into the car, which squashes it again: p1 is 2, where the
+    // unpatched ROM keeps it at the start and p1 at 1.
+    expect(run[hit + 1]?.p1).toBe(2);
+  });
+});
+
+/**
+ * MEASURED, the hits rule's WSYNC clock on a squash: 144, so the store
+ * completes on cycle 49. Re-derived from the text after measuring: the VBLANK
+ * write 5, `bit CXPPMM` 3 (zero page), `bpl` 2, `lda` 3, `bne` 2, the score add
+ * 15 (no wrap), the return 10, `jmp` 3, `sta CXCLR` 3, `sta WSYNC` 3 = 49. The
+ * static worst case, 56 + 5, charges the latch read as absolute and every
+ * branch taken across a page.
+ */
+const MEASURED_HITS_CLOCK = 144;
+
+/** The WSYNC clocks on frame line `line` of a frame. */
+const wsyncClocks = (frame: LaneFrame, line: number) =>
+  (frame.frame.writes ?? [])
+    .filter((w) => w.line === line && registerName(w.register) === 'WSYNC')
+    .map((w) => w.clock);
+
+describe('the rules with hopArrived, measured', () => {
+  /**
+   * PREDICTED with hopArrived (the "reaches and returns" variant): the gate's
+   * P is 29, clock 93; the vertical hop's 32, clock 102; the sideways hop is
+   * unchanged, 81. The sweep never enters the goal, so the reaches rule's
+   * line is measured on its own below.
+   */
+  it('puts the gate, vertical and sideways WSYNCs at clocks 93, 102 and 81 at most', () => {
+    const found = hopSweep(undefined, REACHES_RETURNS);
+    expect(found.mismatches).toEqual([]);
+    expect(found.long).toEqual([]);
+    expect(found.clocks).toEqual([93, 102, 81]);
+  });
+
+  /**
+   * The reaches rule is the fourth rule line, frame line 7. PREDICTED: P 33
+   * when the score wraps (9 + 1), clock 105; 32 otherwise, clock 102.
+   */
+  it("puts the reaches rule's WSYNC at clock 105 when the score wraps and 102 otherwise", () => {
+    const clocks = [9, 0].map((p0) => {
+      const play = new LanePlay(REACHES_RETURNS);
+      play.write({ frog_lane: 1, frog_x: 76, p0_score: p0 });
+      const frame = play.frame(UP);
+      expect(play.read('p0_score')).toBe((p0 + 1) % 10); // the rule fired
+      return wsyncClocks(frame, 7);
+    });
+    expect(clocks).toEqual([[105], [102]]);
+  });
+
+  /**
+   * The hits rule, with its return, runs on overscan's first line, frame line
+   * 232, after the VBLANK write's 5 cycles that no fragment is charged for.
+   * Worst case 56 + 5 = 61 cycles, within 76; measured only, as planned.
+   */
+  it("measures the hits rule's WSYNC on a squash, in overscan's first line", () => {
+    const play = new LanePlay(reference);
+    play.write({ ...SQUASH, frog_held: 0 });
+    const frame = play.frame();
+    expect(play.read('p1_score')).toBe(1); // the rule fired, with its return
+    expect(wsyncClocks(frame, 232)).toEqual([MEASURED_HITS_CLOCK]);
+    expect(MEASURED_HITS_CLOCK).toBeLessThan(76 * 3);
+  });
+
+  /**
+   * Optional in the plan: the down hop's margin with hopArrived. The `sta
+   * WSYNC` completes on cycle 35 + 2k. PREDICTED: k = 20 is cycle 75 and stays
+   * 262; k = 21 is cycle 77, 263 lines on a down hop that moves.
+   */
+  it.each([
+    [20, 262],
+    [21, 263],
+  ])('with %i nops on the moving down hop and hopArrived, the frame is %i lines', (k, lines) => {
+    const nops = Array.from({ length: k }, () => '    nop').join('\n');
+    const play = new LanePlay(REACHES_RETURNS, {
+      patch: (s) =>
+        patchOnce(s, '    bcs .hp0VDone\n    inx\n', `    bcs .hp0VDone\n    inx\n${nops}\n`),
+    });
+    play.write({ frog_lane: 5, frog_x: 76, frog_held: 0 });
+    expect(play.frame(DOWN).frame.scanlines).toBe(lines);
+    expect(play.read('frog_lane')).toBe(6);
   });
 });

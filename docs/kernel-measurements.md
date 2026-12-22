@@ -1760,12 +1760,20 @@ completes on cycle 19 on the wrap path and 18 otherwise. Predicted clocks 54 and
 | Hop gate, without `hopArrived` | 44 | 24 (fresh press) | 78 | **78**, the most over the 288-frame sweep |
 | Vertical hop, without `hopArrived` | 52 | 27 (down, moved) | 87 | **87** |
 | Sideways hop | 50 | 25 (right, moved) | 81 | **81** |
+| Hop gate, with `hopArrived` | 49 | 29 | 93 | **93** |
+| Vertical hop, with `hopArrived` | 60 | 32 (down, moved) | 102 | **102** |
+| `when frog reaches goal` with `score p0 += 1` and `returns` | 40 | 33 (score wraps) | 105 | **105** on a wrap, **102** otherwise |
+| `when frog hits traffic` with `score p1 += 1`, `returns` and `CXCLR`, overscan's first line | 56 (+5 uncharged from the `VBLANK` write) | measured only | measured only | **144**: the store completes on cycle 49, re-derived as 5 + 3 (`bit CXPPMM` is zero page) + 2 + 3 + 2 + 15 + 10 + 3 + 3 + 3 |
 
 The hop's lines are measured on the reference with only `frog hops with joystick1 within road`:
 the gate, the vertical hop and the sideways hop on frame lines 4, 5 and 6. **The vertical hop's
 margin:** `nop`s after the down arm's first `inx` (only a down hop that moves runs it), with the
 `sta WSYNC` completing on cycle 30 + 2k. Predicted, and measured: k = 23 keeps all 288 sweep
 frames at 262; k = 24 makes exactly the 24 frames where a down hop moves 263 lines.
+
+**The vertical hop's margin with `hopArrived`** (the plan's optional step): the same `nop`s, now
+completing on cycle 35 + 2k. Predicted and measured: k = 20 is 262 lines, k = 21 is 263 on a down
+hop that moves.
 
 **Power-on.** The plan predicted that a ROM whose held flag starts at 0 hops on frame 1 when the
 stick is held from power-on. MEASURED: on frame 2. The first `runFrame` ends at the first VSYNC

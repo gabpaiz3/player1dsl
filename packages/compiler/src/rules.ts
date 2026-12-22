@@ -20,7 +20,9 @@ import type {
   HopRule,
   LanesIr,
   MoveRule,
+  ReturnRule,
   WhenHitsIr,
+  WhenReachesIr,
   WhenTouchesIr,
 } from './ir.ts';
 
@@ -314,6 +316,7 @@ export function lowerCollision(
   latch: CollisionLatch,
   label: string,
   actions: readonly string[],
+  options: { readonly endsContact?: boolean } = {},
 ): string[] {
   return [
     `; when ${rule.a} hits ${rule.b}`,
@@ -322,8 +325,11 @@ export function lowerCollision(
     `    lda ${rule.debounce}`,
     `    bne ${label}Done        ; already scored this contact`,
     ...actions,
-    '    lda #1',
-    `    sta ${rule.debounce}`,
+    // `endsContact`: the actions returned the crosser (lane crossing phase D,
+    // Decision 4). "A `hits` rule that returns the crosser leaves its contact
+    // flag clear", so a squash on the very next frame is counted. This path
+    // runs only when the flag was 0, so leaving it alone leaves it 0.
+    ...(options.endsContact ? [] : ['    lda #1', `    sta ${rule.debounce}`]),
     `    jmp ${label}Done`,
     `${label}NoContact`,
     '    lda #0',
@@ -617,5 +623,52 @@ export function lowerHop(
     `    sta ${x}`,
     `${label}HDone`,
     '    sta WSYNC',
+  ];
+}
+
+/**
+ * `CROSSER returns to LANE`: back to the lane and x it was declared with. An
+ * ACTION, with no WSYNC of its own, like `lowerAssign`. It writes the x and
+ * the lane and nothing else: it does not release the stick (the held flag is
+ * not touched), and it does not count as reaching (the arrival byte is not
+ * touched). 10 cycles, pinned in `rules.test.ts`.
+ */
+export function lowerReturn(rule: ReturnRule, crosser: CrosserIr): string[] {
+  return [
+    `    lda #${crosser.x}`,
+    `    sta ${crosser.state.x}`,
+    `    lda #${rule.lane}`,
+    `    sta ${crosser.state.lane}`,
+  ];
+}
+
+/**
+ * `when CROSSER reaches LANE`, on the arrival byte the hop writes.
+ *
+ * NOT a compare of the lane (Decision 3). That would fire again on a sideways
+ * hop inside the lane, every frame in a goal that does not return, and when
+ * `returns` put the crosser there. `arrived` holds the lane a vertical hop
+ * entered this frame, plus one, and 0 for none, so lane 0 compares `#1`.
+ *
+ * No debounce: the gate clears the byte every frame, so the rule fires once,
+ * on the hop's frame. Runs in vertical blank after the moves and edge events,
+ * before the picture: a frog that reaches the goal and returns is drawn at
+ * the start. The caller ends the line, as with `lowerTouches`. The opening
+ * comment names the rule, and known-positives anchor on it.
+ */
+export function lowerReaches(
+  rule: WhenReachesIr,
+  arrived: string,
+  label: string,
+  actions: readonly string[],
+  laneName: string,
+): string[] {
+  return [
+    `; when ${rule.actor} reaches ${laneName}`,
+    `    lda ${arrived}`,
+    `    cmp #${rule.lane + 1}`,
+    `    bne ${label}Done`,
+    ...actions,
+    `${label}Done`,
   ];
 }
