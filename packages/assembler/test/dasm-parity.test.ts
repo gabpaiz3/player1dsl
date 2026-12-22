@@ -179,7 +179,7 @@ describe('every committed .p1 is accounted for', () => {
   });
 
   it('names a refused fixture missing from REFUSED_SCENES', () => {
-    const fixture = 'tests/fixtures/p1/lanes/no-hud.p1';
+    const fixture = 'tests/fixtures/p1/lanes/one-lane.p1';
     const refused: RefusedScene[] = REFUSED_SCENES.filter((s) => s.p1 !== fixture);
     expect(refused).toHaveLength(REFUSED_SCENES.length - 1);
     expect(

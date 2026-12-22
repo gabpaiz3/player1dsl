@@ -70,6 +70,7 @@ export const CASES: readonly RomCase[] = [
   { name: 'all-at-159.static.bin', example: 'tests/fixtures/p1/lanes/all-at-159.p1', static: true },
   { name: 'two-lanes.static.bin', example: 'tests/fixtures/p1/lanes/two-lanes.p1', static: true },
   { name: 'one-score.static.bin', example: 'tests/fixtures/p1/lanes/one-score.p1', static: true },
+  { name: 'no-hud.static.bin', example: 'tests/fixtures/p1/lanes/no-hud.p1', static: true },
 ];
 
 /** What one CLI run left behind. */
