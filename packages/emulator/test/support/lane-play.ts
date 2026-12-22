@@ -63,6 +63,29 @@ export function patchOnce(source: string, from: string, to: string): string {
   return source.replace(from, to);
 }
 
+/** Builds and assemblies, by text: many tests play one ROM from a fresh machine. */
+const builds = new Map<string, BuildResult>();
+const assemblies = new Map<string, ReturnType<typeof assembleSource>>();
+
+function built(text: string): BuildResult {
+  let found = builds.get(text);
+  if (!found) {
+    found = build(check(parse(text, SOURCE)));
+    builds.set(text, found);
+  }
+  return found;
+}
+
+function assembledFrom(source: string): ReturnType<typeof assembleSource> {
+  let found = assemblies.get(source);
+  if (!found) {
+    found = assembleSource(source, 'lane-play.asm');
+    if (found.rom.byteLength !== 4096) throw new Error('the ROM is not 4096 bytes');
+    assemblies.set(source, found);
+  }
+  return found;
+}
+
 export interface LanePlayOptions {
   /** Idle frames run before frame 1. Default 2. */
   readonly settle?: number;
@@ -84,10 +107,9 @@ export class LanePlay {
   last: LaneFrame | null = null;
 
   constructor(text: string, options: LanePlayOptions = {}) {
-    this.result = build(check(parse(text, SOURCE)));
+    this.result = built(text);
     this.source = options.patch ? options.patch(this.result.source) : this.result.source;
-    const assembled = assembleSource(this.source, 'lane-play.asm');
-    if (assembled.rom.byteLength !== 4096) throw new Error('the ROM is not 4096 bytes');
+    const assembled = assembledFrom(this.source);
     this.symbols = assembled.symbols;
     this.machine = new Machine(assembled.rom);
     for (let i = 0; i < (options.settle ?? 2); i += 1) this.machine.runFrame();

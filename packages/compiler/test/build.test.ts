@@ -9,7 +9,7 @@ import {
   type RuleAction,
   type WhenHitsIr,
 } from '../src/index.ts';
-import { REFERENCE, read, rules } from './support/lane-scenes.ts';
+import { NO_HUD, REFERENCE, read, rules } from './support/lane-scenes.ts';
 
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
 
@@ -801,5 +801,31 @@ describe('build lowers the lanes forms in a lanes scene, and refuses what nothin
     const found = lanesRefusal(rules(read(REFERENCE), `every frame:\n${TRAFFIC}${TRAFFIC}`));
     expect(found?.code).toBe('E708');
     expect(found?.message).toBe('a second "traffic moves" rule for "road"');
+  });
+});
+
+/**
+ * C2's review: with no HUD, lane 0's pointers are chosen in vertical blank
+ * (`firstLane`), which assumes no traffic boundary comes before lane 0. Only
+ * the checker's E233 (no traffic in the top lane) guarantees that, so the
+ * build asserts it rather than drawing a boundary nothing set up.
+ */
+describe('a no-HUD scene with a boundary before lane 0', () => {
+  it('throws an internal error naming E233, not a build', () => {
+    const ir = check(parse(read(NO_HUD), NO_HUD));
+    const lanes = ir.scene.lanes;
+    const lane1 = lanes?.lanes[1];
+    expect(lane1?.traffic).not.toBeNull(); // testing.md 3: there is traffic to copy
+    if (!lanes || !lane1?.traffic) throw new Error('no-hud.p1 has no lane 1 traffic');
+    const top = { ...lanes.lanes[0], traffic: { ...lane1.traffic, variable: 'traffic_x_0' } };
+    const edited = {
+      ...ir,
+      scene: {
+        ...ir.scene,
+        lanes: { ...lanes, lanes: [top, ...lanes.lanes.slice(1)] as typeof lanes.lanes },
+      },
+      variables: [...ir.variables, { name: 'traffic_x_0', type: 'byte' as const, initial: 0 }],
+    };
+    expect(() => build(edited as typeof ir)).toThrow(/E233.*boundary before lane 0/);
   });
 });

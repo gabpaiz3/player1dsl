@@ -1,10 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { assembleSource } from '@player1dsl/assembler';
 import { describe, expect, it } from 'vitest';
 import { registerName } from '../src/index.ts';
 import { drawn } from './support/drawn.ts';
-import { type LaneFrame, runLaneCase } from './support/lane-cases.ts';
+import type { LaneFrame } from './support/lane-cases.ts';
 import {
   carAfter,
   type HopState,
@@ -16,8 +15,8 @@ import {
   type Stick,
 } from './support/lane-model.ts';
 import { LanePlay, type LanePlayOptions, patchOnce, withRules } from './support/lane-play.ts';
+import { referenceFrame } from './support/lane-reference.ts';
 import { compareLaneFrames } from './support/lane-trace.ts';
-import { fixtureSource, ROM_SOURCES } from './support/roms.ts';
 
 /**
  * Lane crossing phase D: the lanes rules, lowered, run in the emulator
@@ -296,39 +295,6 @@ describe('traffic', () => {
     expect(clocks).toEqual([[51], [54]]);
   });
 });
-
-/** lanes.asm, the hand-written lane kernel: what the frog's picture is held to. */
-const LANES_ASM = assembleSource(fixtureSource('lanes'), ROM_SOURCES.lanes ?? '', {
-  includeDirs: [`${root}/kernels/include`],
-});
-const referenceFrames = new Map<string, LaneFrame>();
-
-/**
- * The FIRST traced frame of lanes.asm staged with the frog at `lane` and `x`,
- * the cars at `cars` (by lane index) and the scores given. Never its second:
- * the reference moves nothing, so its frames do not advance with a build's.
- */
-function referenceFrame(
-  lane: number,
-  x: number,
-  cars: Readonly<Record<number, number>>,
-  scores: readonly [number, number] = [0, 0],
-): LaneFrame {
-  const key = JSON.stringify([lane, x, cars, scores]);
-  let found = referenceFrames.get(key);
-  if (!found) {
-    const [first] = runLaneCase(LANES_ASM.rom, LANES_ASM.symbols, {
-      frogLane: lane,
-      frogX: x,
-      carX: cars,
-      scores,
-    });
-    if (!first) throw new Error('lanes.asm gave no frame');
-    found = first;
-    referenceFrames.set(key, found);
-  }
-  return found;
-}
 
 /** Every car at its authored x, by lane index. */
 const AUTHORED_CARS = Object.fromEntries(
