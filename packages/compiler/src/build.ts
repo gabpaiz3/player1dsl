@@ -1168,6 +1168,19 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     scene.lanes && scene.bands.length === 0
       ? codes.findIndex(({ group }) => group.kind === 'lane')
       : -1;
+  // Lane 0's setup can ride into vertical blank only if nothing comes between
+  // the entry line and lane 0: a traffic boundary there would place a car no
+  // setup prepared. Only the checker's E233 (no traffic in the top lane)
+  // guarantees it, so a hand-built IR that slipped past it is refused here.
+  if (
+    firstLane >= 0 &&
+    codes.slice(0, firstLane).some(({ group }) => group.kind === 'lane-boundary')
+  ) {
+    throw new Error(
+      'internal error: E233 should have refused this scene, which has a boundary before lane 0: ' +
+        "a lane-boundary row group precedes lane 0's setup in a scene with no HUD",
+    );
+  }
 
   // The first group has no group before it to ride on, so its hoist, and any
   // clear it needs, run in vertical blank. Until 2026-12-19 its hoist was
@@ -1218,8 +1231,11 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // its starting x forever while its byte moved, with a 262-line frame.
   //
   // `lead` spends no line of its own. It follows the last positioning call's
-  // `sta HMOVE / rts`, on the line `vblankTail` ends: at most 21 cycles beside
-  // that line's 16.
+  // `sta HMOVE / rts`, on the line `vblankTail` ends, and `vblankHmoveLine`
+  // reads that line back and refuses one that overruns. With a HUD `lead` is
+  // a few stores; with no HUD it also carries COLUP0 and lane 0's pointers,
+  // 24 cycles measured and 26 worst case beside the line's own 16 (lane
+  // crossing phase C2, kernel-measurements.md "Lane crossing with no HUD").
   const setup = [
     ...emitTransition({
       moves: vblankBindings.map((binding) => ({
