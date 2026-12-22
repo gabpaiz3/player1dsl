@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { P1Error, parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
 import { build, check, crossesPage, type RuleAction, type WhenHitsIr } from '../src/index.ts';
+import { REFERENCE, read, rules } from './support/lane-scenes.ts';
 
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
 
@@ -644,13 +645,19 @@ when ball1 touches b1 left or right:
 });
 
 /**
- * Lane crossing, phase A: the three lanes rule kinds reach no lowering until
- * phase D. Each is refused in every context, with E708, rather than dropped.
+ * The lanes forms in a game with NO lanes block: E708, never dropped.
+ *
  * The IR is tank-arena's with the action added by hand, as the
- * exhaustive-switch tests above do, so each form is refused on its own rather
- * than behind the reaches rule a lanes scene's lowering meets first.
+ * exhaustive-switch tests above do. The checker never lets a lanes form through
+ * without a lanes block, so only a hand-built IR reaches this. Phase D lowers
+ * every form in a lanes scene, and a lowering that emitted nothing here, with
+ * no lanes to move, would be the silent drop these rows exist to catch. So each
+ * row is held by the null-lanes refusal, and the three in a context nothing
+ * lowers (a return in every frame, a hop or a traffic move in a hits rule) by
+ * that context's refusal as well (plan, Decision 5's table). Each context
+ * refusal alone is held by a lanes-scene twin below.
  */
-describe('build refuses the lanes rule forms with E708, until phase D', () => {
+describe('build refuses a lanes form with E708 where nothing lowers it', () => {
   const lanesActions: readonly (readonly [string, RuleAction])[] = [
     ['a hop', { kind: 'hop', actor: 'tank0', control: 'joystick1', within: 'road' }],
     ['a traffic move', { kind: 'traffic', within: 'road' }],
@@ -682,5 +689,53 @@ describe('build refuses the lanes rule forms with E708, until phase D', () => {
     expect(buildCode({ ...ir, reaches: [reach as ReturnType<typeof check>['reaches'][0]] })).toBe(
       'E708',
     );
+  });
+});
+
+/** The first diagnostic a lanes `.p1` is refused with, or undefined when it builds. */
+function lanesRefusal(text: string): { code: string; message: string } | undefined {
+  try {
+    build(check(parse(text, REFERENCE)));
+  } catch (error) {
+    if (error instanceof P1Error) {
+      const [first] = error.diagnostics;
+      return first && { code: first.code, message: first.message };
+    }
+    throw error;
+  }
+  return undefined;
+}
+
+/**
+ * Lane crossing phase D: the lanes forms in a lanes scene. The reference .p1's
+ * rules are replaced (lane-scenes.ts `rules`), so no form left unlowered raises
+ * E708 before the one a test is about.
+ */
+describe('build lowers the lanes forms in a lanes scene, and refuses what nothing lowers', () => {
+  const TRAFFIC = '  traffic moves within road\n';
+
+  it('builds the reference .p1 with only `traffic moves within road`, in 13 vertical-blank lines', () => {
+    // Predicted: the clean-up's 1, positioning's 5 (two scores, 3n - 1), and
+    // one line for each of the 7 traffic lanes (plan, Decision 1).
+    const result = build(
+      check(parse(rules(read(REFERENCE), `every frame:\n${TRAFFIC}`), REFERENCE)),
+    );
+    expect(result.budget.lines).toBe(13);
+  });
+
+  it('refuses a traffic move in a hits rule of the reference .p1 with E708, naming that rule', () => {
+    // The twin of the tank-arena row above: here only the context refusal
+    // holds it, because the scene has lanes.
+    const found = lanesRefusal(rules(read(REFERENCE), `when frog hits traffic:\n${TRAFFIC}`));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toContain('"when frog hits traffic"');
+  });
+
+  it('refuses a second traffic moves rule with E708, naming it', () => {
+    // Two would move each car twice a frame: an effective speed of up to 6,
+    // past E234's limit of 3 (the coordinator's ruling, 2026-12-21).
+    const found = lanesRefusal(rules(read(REFERENCE), `every frame:\n${TRAFFIC}${TRAFFIC}`));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toBe('a second "traffic moves" rule for "road"');
   });
 });

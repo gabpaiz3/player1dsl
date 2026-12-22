@@ -1,3 +1,4 @@
+import { parse } from '@player1dsl/parser';
 import {
   CPU_CYCLES_PER_SCANLINE,
   cycleCost,
@@ -7,15 +8,19 @@ import {
 } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import {
+  check,
   edgeRest,
+  type LanesIr,
   lowerAdd,
   lowerAssign,
   lowerCollision,
   lowerMove,
   lowerTouches,
+  lowerTraffic,
   type MoveRule,
   type WhenTouchesIr,
 } from '../src/index.ts';
+import { REFERENCE, read } from './support/lane-scenes.ts';
 
 const ARENA = {
   wallPixels: 4,
@@ -530,5 +535,132 @@ describe('lowerTouches', () => {
     const code = lowerTouches(rule(['left']), bounds, '.t0', []);
     expect(code.some((l) => l.includes('WSYNC'))).toBe(false);
     expect(code.at(-1)).toBe('.t0Done');
+  });
+});
+
+/** The reference .p1's lanes block, as the checker resolves it. */
+function referenceLanes(): LanesIr {
+  const lanes = check(parse(read(REFERENCE), REFERENCE)).scene.lanes;
+  if (!lanes) throw new Error('the reference has no lanes block');
+  return lanes;
+}
+
+/**
+ * Lane crossing phase D, Task 1: `traffic moves`. One fragment, and one line,
+ * per lane with traffic (plan, Decision 1).
+ */
+describe('lowerTraffic', () => {
+  /**
+   * PINNED from the plan's derivation, written before the lowering existed.
+   * Right: lda zp 3, clc 2, adc # 2, cmp # 2, bcc 4 (charged taken across a
+   * page), sbc # 2, sta zp 3, sta WSYNC 3 = 21. Left: lda 3, sec 2, sbc # 2,
+   * bcs 4, adc # 2, sta 3, sta WSYNC 3 = 19. The zero-page set is written here
+   * by name, never taken from the allocator, so a set that silently dropped a
+   * byte would charge it as absolute and move the pin.
+   */
+  it("costs a right-moving car's fragment 21 worst-case cycles, and a left-moving car's 19", () => {
+    const code = lowerTraffic(referenceLanes(), '.tf0');
+    const costs = fragmentCosts(code, { zeroPage: new Set(['traffic_x_1', 'traffic_x_2']) });
+    // Lane 1 moves right at speed 1, lane 2 left at speed 1 (the .p1's literals).
+    expect(costs.fragments[0]?.cycles).toBe(21);
+    expect(costs.fragments[1]?.cycles).toBe(19);
+    expect(costs.remainder).toBe(0);
+  });
+
+  it('emits one fragment per traffic lane, top down, each opening with its comment', () => {
+    const code = lowerTraffic(referenceLanes(), '.tf0');
+    const costs = fragmentCosts(code);
+    expect(costs.fragments).toHaveLength(7);
+    // The comment line is an interface: every known-positive anchors on it.
+    expect(code.filter((l) => l.startsWith('; lane '))).toEqual([
+      "; lane 1's traffic, right at speed 1",
+      "; lane 2's traffic, left at speed 1",
+      "; lane 3's traffic, right at speed 2",
+      "; lane 5's traffic, right at speed 3",
+      "; lane 6's traffic, left at speed 1",
+      "; lane 7's traffic, right at speed 1",
+      "; lane 8's traffic, left at speed 2",
+    ]);
+    // Each in turn writes its own lane's byte, and only that one.
+    const stores = code.filter((l) => /^\s+sta traffic_x_/.test(l)).map((l) => l.trim());
+    expect(stores).toEqual([1, 2, 3, 5, 6, 7, 8].map((i) => `sta traffic_x_${i}`));
+  });
+});
+
+/**
+ * Every lowered fragment is straight-line code with forward branches that land
+ * INSIDE it. A branch or jump past the fragment's `sta WSYNC` skips the line
+ * end it was charged for: the frame is a line short on the frames it is taken.
+ */
+const BRANCHES = new Set(['bcc', 'bcs', 'beq', 'bne', 'bmi', 'bpl', 'bvc', 'bvs', 'jmp']);
+
+/** Each branch or jump whose label is not after it and before the next `sta WSYNC`. */
+function escapes(code: readonly string[]): string[] {
+  const lines = code.map((l) => l.split(';')[0]?.trim() ?? '');
+  return lines.flatMap((line, i) => {
+    const [op, target] = line.split(/\s+/);
+    if (!op || !BRANCHES.has(op)) return [];
+    const end = lines.findIndex((l, j) => j > i && l === 'sta WSYNC');
+    const at = lines.findIndex((l, j) => j > i && l === target);
+    return at < 0 || end < 0 || at > end ? [`${line}, line ${i + 1}, leaves its fragment`] : [];
+  });
+}
+
+describe('no branch or jump in lowered rule code leaves its fragment', () => {
+  it('names a bcc and a jmp past a sta WSYNC in a hand-written list', () => {
+    const bad = [
+      '    lda frog_x',
+      '    bcc .far',
+      '    sta WSYNC',
+      '.far',
+      '    jmp .farther',
+      '    sta WSYNC',
+      '.farther',
+      '    sta WSYNC',
+    ];
+    expect(escapes(bad)).toEqual([
+      'bcc .far, line 2, leaves its fragment',
+      'jmp .farther, line 5, leaves its fragment',
+    ]);
+  });
+
+  const bounds = movementBounds(ARENA);
+  const latch = { register: 'CXPPMM', bit: 0x80 };
+  const add = lowerAdd({ kind: 'add', variable: 'p0_score', amount: 1 }, 10, '.s0');
+  const hit = {
+    a: 'tank0',
+    b: 'tank1',
+    debounce: 'tank0_tank1_hit',
+    actions: [],
+    span: { file: 't.p1', offset: 0, length: 0, line: 1, column: 1 },
+  };
+  const touch: WhenTouchesIr = {
+    actor: 'puck',
+    band: 'field',
+    edges: ['left', 'right'],
+    debounce: 'puck_touch',
+    actions: [],
+  };
+  // `lowerCollision` and `lowerTouches` end on their `Done` label: the caller
+  // ends the line, so its WSYNC is appended as `build.ts` appends it.
+  const lowered: readonly (readonly [string, readonly string[]])[] = [
+    ['a joystick move', lowerMove(RULE, bounds, '.m0')],
+    [
+      'a move by velocity',
+      lowerMove(
+        { ...RULE, actor: 'puck', source: { kind: 'velocity', vx: 'puck_vx', vy: 'puck_vy' } },
+        bounds,
+        '.v0',
+      ),
+    ],
+    ['an edge event', [...lowerTouches(touch, bounds, '.t0', add), '    sta WSYNC']],
+    ['a hits rule', [...lowerCollision(hit, latch, '.c0', add), '    sta CXCLR', '    sta WSYNC']],
+    ['the traffic', lowerTraffic(referenceLanes(), '.tf0')],
+  ];
+
+  it.each(lowered)('in %s', (_, code) => {
+    // testing.md 3: a list with no branch in it would pass with nothing checked.
+    expect(code.some((l) => BRANCHES.has(l.trim().split(/\s+/)[0] ?? ''))).toBe(true);
+    expect(escapes(code)).toEqual([]);
   });
 });
