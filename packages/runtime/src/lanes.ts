@@ -197,11 +197,17 @@ export function laneCleanup(background: number): string[] {
 /** What a lane-kernel row group draws, from the scene and the ledger. */
 export type LaneContent =
   | {
-      /** The three lines after the HUD, where the crosser is placed once. */
+      /**
+       * The lines before the first lane: after a HUD, the three where the
+       * crosser is placed once; with no HUD, visible line 0, the crosser
+       * having been placed in vertical blank.
+       */
       readonly part: 'entry';
       readonly crosserColor: number;
       /** The crosser's x, a RAM byte. */
       readonly crosserX: string;
+      /** False for a scene with no band of scores above the lanes (phase C2). */
+      readonly hud: boolean;
     }
   | {
       /** The two lines before a lane with traffic, where its car is placed. */
@@ -236,9 +242,28 @@ function laneContent<P extends LaneContent['part']>(
   return lane as Extract<LaneContent, { part: P }>;
 }
 
-/** lanes.asm lines 391-397: the crosser's colour and position, then black. */
+/**
+ * After a HUD, lanes.asm lines 391-397: the crosser's colour and position,
+ * then black.
+ *
+ * With no HUD (lanes-no-hud.asm), the crosser is placed in vertical blank, and
+ * this line draws nothing of its own: lane 0's `jsr LaneLines` opens with the
+ * WSYNC that ends it. Its one job is COLUP0, set in `hoist`, which for the
+ * first row group runs in vertical blank (the composer's `lead`), after the
+ * crosser's placement.
+ */
 export function emitLaneEntry(ctx: EmitContext): RowGroupCode {
   const entry = laneContent(ctx, 'entry');
+  if (!entry.hud) {
+    return {
+      hoist: [
+        `    lda #${hex(entry.crosserColor)}`,
+        '    sta COLUP0              ; P0 is only ever the crosser',
+      ],
+      setup: [],
+      body: [],
+    };
+  }
   return {
     hoist: [],
     setup: [],

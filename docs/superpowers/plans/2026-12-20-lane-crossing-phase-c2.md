@@ -1,6 +1,6 @@
 # Lane crossing phase C2: a lanes scene with no HUD
 
-> **Status: not yet scheduled.** It must land before phase G. Split out of [phase C](2026-12-20-lane-crossing-phase-c.md) by the coordinator on 2026-12-20, under the user's delegation.
+> **Status: scheduled 2026-12-21.** It must land before phase G. Split out of [phase C](2026-12-20-lane-crossing-phase-c.md) by the coordinator on 2026-12-20, under the user's delegation.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -30,6 +30,8 @@ Decided by the coordinator on 2026-12-20 under the user's delegation: [phase C](
 - Art of 8 rows sits on lane lines 5-12 of an 18-line lane, 0-7 of lane 7, and 8-15 of the start.
 
 **C2's first step is a hand-written reference, measured in Stella, before any emitter.**
+
+**Decided by the coordinator on 2026-12-21, under the user's delegation** (a deviation from the emitter step below): lane 0's pointer setup goes in the composer's `lead`, in vertical blank after the blank rules and the crosser's `PosObjectX`, not in the clean-up fragment. Chosen in the clean-up, before the rules, a crosser pointer would be read from last frame's `frog_lane` once phase D's hops run in vertical blank. COLUP0 goes there too. Conditions: the `HMOVE` line's cycles measured and gated (`vblankHmoveLine`), with a known-positive; the source-order test shown failing with the setup moved back; the HUD scenes' ordering checked (they choose every pointer in the visible region, after the rules: correct).
 
 ### Task 1: The no-HUD reference, then the compiler
 

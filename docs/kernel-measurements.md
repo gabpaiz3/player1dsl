@@ -1709,6 +1709,35 @@ row's reference clock plus 3, the branch-placement allowance.
 Not yet seen in Stella: the compiled ROMs. `build/stella/` holds them for the orchestrator's
 spot-check (lane 2's three close copies at x 159 in `all-at-159.static.bin`).
 
+### Lane crossing with no HUD
+
+Lane crossing phase C2, 2026-12-21. `examples/frog-crossing/reference/lanes-no-hud.asm` is
+`lanes.asm` with the HUD's work moved: the frog placed in vertical blank with `COLUP0`, lane 0's
+pointers chosen there after it, and one entry line. Its frame table was committed before it was
+first assembled (`331f16f`); `lanes-no-hud.test.ts` holds it, and `lanes-no-hud-emitted.test.ts`
+holds a static build of `tests/fixtures/p1/lanes/no-hud.p1` to it, in the 44 `LANE_CASES` with
+the scores absent, on two frames. Every value below is `observed` in our emulator unless marked.
+
+| Prediction (C2 plan, and the reference's header) | Measured |
+|---|---|
+| 262 lines, 3/37/192/30 | Yes, every case. Known-positive, lane 0 one line short: 261, 3/37/191/30 |
+| Visible line 0 is one entry line in the scene's background, `GRP0` = `GRP1` = 0, since `LaneLines` opens with a `WSYNC` | Yes, on $00 and on $02; the $02 kernel against the black table differs on line 0 only |
+| Lanes of 18, lane 7 of 9, the start of 24: lane 0 on 1-18, boundaries 19-20, 39-40, 59-60, 97-98, 117-118, 137-138, 148-149, the start on 168-191 | Yes, every `COLUBK` of all 192 lines. Line 97 carries lane 4's colour, as a boundary's first line should; one test's count forgot it (2 x 18 written, 2 x 19 measured), and the count was fixed, not the kernel |
+| 8-row art on lane lines 5-12 of an 18-line lane, 0-7 of lane 7, 8-15 of the start | Yes: the frog on visible 6-13 in the goal, 139-146 in lane 7, 176-183 in the start, at `frog_x + 3` |
+| The frog's `HMOVE` on frame line 6, in vertical blank, at clock 6; each boundary's on its second line at clock 6; 8 `HMCLR`s, none on an `HMOVE` line | Yes |
+| The P0/P1 latch exactly on an overlap in the frog's own lane | Yes; the spike's centring (`ODD_ROW` 0) smears lane 7's rows onto 148 and 149 and sets it |
+| Lane 0's pointers chosen after the crosser's `PosObjectX`, on the `HMOVE` line: the `WSYNC` ending frame line 6 at cycle 40, clock **117**, with the crosser in lane 0 (the `bne` falls through); one cycle sooner, **114**, elsewhere. Statically (`vblankHmoveLine`, worst case) 42 | Yes: 117 and 114, and 42. Known-positive: 19 `nop`s more, 263 lines, and the gate refuses 80 cycles |
+| The compiled `no-hud.p1` matches `lanes-no-hud.asm` write for write | **All 44 cases, both frames, on the first run.** With lane 0's pointer setup moved back into the clean-up, the order test fails and the line-6 `WSYNC` moves to clock 60, while `compareLaneFrames` stays green: a static build cannot see where the pointer is chosen |
+
+**Stella 7.0, 2026-12-21, run by the coordinator:** all six agree, each at 262 lines.
+`lanes-no-hud`: no digits, one dark line at the top, then grass; a black line above each traffic
+lane only; the verge meets lane 3 with no black line; lane 7 about half height; the start visibly
+taller. `lanes-no-hud-white`: one white line at the very top, then grass. `lanes-no-hud-hit`: the
+top line red; `lanes-no-hud-near`: black. `collide-ball-x0` red, `collide-ball-x2` black.
+
+Not reachable: traffic in lane 0 with no HUD, where a boundary would follow the entry line
+directly. The checker refuses a top lane with traffic (`E233`).
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
