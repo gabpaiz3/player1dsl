@@ -114,6 +114,7 @@ jobs:
           sh examples/tank-arena/reference/build.sh
           sh tools/build-asm.sh tests/fixtures/tia/lane-position.asm
           sh tools/build-asm.sh examples/frog-crossing/reference/lanes.asm
+          sh tools/build-asm.sh examples/frog-crossing/reference/lanes-no-hud.asm
 
       # The compiler's own output, which no second assembler had read before:
       # every scene in COMPILED_SCENES, written exactly as build() returns it.

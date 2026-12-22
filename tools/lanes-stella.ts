@@ -81,6 +81,32 @@ const VARIANTS: readonly Variant[] = [
     shouldShow: '262; a car at both edges in lanes 2, 3, 6 and 8',
   },
   {
+    name: 'lanes-no-hud',
+    base: 'lanes-no-hud',
+    shouldShow:
+      '262; no digits; ONE black line at the top, then grass (lane 0, 18 lines); a black line ' +
+      'above each traffic lane only; lane 4 (green verge) meeting lane 3 with no black line; ' +
+      'lane 7 about half the others; the start at the bottom a third taller than a lane',
+  },
+  {
+    name: 'lanes-no-hud-white',
+    base: 'lanes-no-hud',
+    set: { BACKGROUND: 0x0e },
+    shouldShow: '262; ONE white line at the top, then grass: the entry line is the background',
+  },
+  {
+    name: 'lanes-no-hud-hit',
+    base: 'lanes-no-hud',
+    set: hit(40, 40),
+    shouldShow: '262, top line red',
+  },
+  {
+    name: 'lanes-no-hud-near',
+    base: 'lanes-no-hud',
+    set: hit(40, 40, { FROG_LANE: 2, CAR_X_2: 100 }),
+    shouldShow: '262, top line black',
+  },
+  {
     name: 'lane-position-150',
     base: 'lane-position',
     set: { CAR_X: 150 },
