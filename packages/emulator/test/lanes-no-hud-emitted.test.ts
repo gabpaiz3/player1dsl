@@ -39,7 +39,9 @@ function assemble(source: string): Built {
   let found = assembled.get(source);
   if (!found) {
     found =
-      source === reference
+      // The reference, or a patched copy of it, includes vcs.h; the
+      // compiler's output carries its own equates.
+      /^\s+include "vcs\.h"/m.test(source)
         ? assembleSource(source, ROM_SOURCES['lanes-no-hud'] ?? '', {
             includeDirs: [`${root}/kernels/include`],
           })
@@ -110,6 +112,29 @@ describe('a static build of no-hud.p1, against lanes-no-hud.asm', () => {
     const found = differences(late, cases.slice(0, 1));
     expect(found.length).toBeGreaterThan(0);
     expect(found.some((p) => /clock 60 COLUBK/.test(p))).toBe(true);
+  });
+
+  it("draws the entry line in the scene's background, not black: both on $02", () => {
+    // On a black background "line 0 is the background" cannot fail. Both
+    // sides on $02: the .p1's night, and the reference's BACKGROUND.
+    const grey = (text: string, from: string, to: string) => patched(text, from, to);
+    const p1 = grey(readFileSync(`${root}/${NO_HUD}`, 'utf8'), 'night = $00', 'night = $02');
+    const greyCompiled = buildStatic(check(parse(p1, NO_HUD))).source;
+    const greyReference = grey(reference, 'BACKGROUND   = $00', 'BACKGROUND   = $02');
+    const some = cases.slice(0, 4);
+    const against = (ref: string, got: string) =>
+      some.flatMap((c) =>
+        framesOf(ref, c).flatMap((frame, i) => {
+          const other = framesOf(got, c)[i];
+          return other ? compareLaneFrames(frame, other) : ['no frame'];
+        }),
+      );
+    expect(against(greyReference, greyCompiled)).toEqual([]);
+    // Known-positive: the grey build against the black reference differs at
+    // line 0's background, by value as line 40 starts.
+    const found = against(reference, greyCompiled);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((p) => p.includes('COLUBK'))).toBe(true);
   });
 
   it("is laid out as the reference's frame table: one entry line, lanes of 18, 9 and 24", () => {

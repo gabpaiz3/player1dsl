@@ -144,8 +144,9 @@ export type RowGroupKind =
   | 'entry'
   | 'loop'
   | 'transition'
-  // Lane crossing's lane kernel: the three lines after the HUD, a traffic
-  // lane's two boundary lines, and one lane's own height.
+  // Lane crossing's lane kernel: the lines before the first lane (three after
+  // a HUD, one with none), a traffic lane's two boundary lines, and one lane's
+  // own height.
   | 'lane-entry'
   | 'lane-boundary'
   | 'lane';

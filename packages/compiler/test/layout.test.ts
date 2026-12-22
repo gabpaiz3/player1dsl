@@ -220,7 +220,7 @@ describe('a band holding both scores and actors', () => {
  * Phase A refused every one with E515 here; phase C narrows E515 to shared
  * lanes shorter than their art (the ledger's), and adds the refusals below. A
  * test for one code uses a scene that passes every earlier stage: layout()
- * raises E502 (E518, a scene with no band, was phase C2's until it drew one), buildLedger E503, E504 and E515, and checkLayout E516
+ * raises E502 (phase C raised E518 for a scene with no band; C2 draws it and retired the code), buildLedger E503, E504 and E515, and checkLayout E516
  * and E517 together.
  */
 describe('layout: a lanes block', () => {
@@ -355,6 +355,21 @@ describe('layout: a lanes block', () => {
     expect(found[0]?.message).toContain('frog');
     expect(() =>
       accepted(edit(read(REFERENCE), 'with car at 140', 'with car at 159')),
+    ).not.toThrow();
+  });
+
+  // With no HUD the crosser is placed in vertical blank by the same
+  // PosObjectX, so x 150 would cost a third line there: a 263-line frame.
+  it('E510 for a crosser at x 150 with no HUD', () => {
+    const found = refused(() =>
+      layout(
+        game(edit(read(NO_HUD), 'actor frog uses frog at 76', 'actor frog uses frog at 150')).scene,
+      ),
+    );
+    expect(found.map((d) => d.code)).toEqual(['E510']);
+    expect(found[0]?.message).toContain('frog is at x 150');
+    expect(() =>
+      accepted(edit(read(NO_HUD), 'actor frog uses frog at 76', 'actor frog uses frog at 149')),
     ).not.toThrow();
   });
 
