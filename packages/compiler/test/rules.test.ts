@@ -8,19 +8,22 @@ import {
 } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import {
+  build,
   check,
   edgeRest,
+  type HopRule,
   type LanesIr,
   lowerAdd,
   lowerAssign,
   lowerCollision,
+  lowerHop,
   lowerMove,
   lowerTouches,
   lowerTraffic,
   type MoveRule,
   type WhenTouchesIr,
 } from '../src/index.ts';
-import { REFERENCE, read } from './support/lane-scenes.ts';
+import { REFERENCE, read, rules } from './support/lane-scenes.ts';
 
 const ARENA = {
   wallPixels: 4,
@@ -662,5 +665,92 @@ describe('no branch or jump in lowered rule code leaves its fragment', () => {
     // testing.md 3: a list with no branch in it would pass with nothing checked.
     expect(code.some((l) => BRANCHES.has(l.trim().split(/\s+/)[0] ?? ''))).toBe(true);
     expect(escapes(code)).toEqual([]);
+  });
+});
+
+/**
+ * Lane crossing phase D, Task 2: `hops`. Three fragments, each ending on its
+ * own `sta WSYNC` (plan, Decision 2): the gate, the vertical hop, the sideways
+ * hop. The stick travels between them in Y.
+ */
+describe('lowerHop', () => {
+  const HOP: HopRule = { kind: 'hop', actor: 'frog', control: 'joystick1', within: 'road' };
+  const crosser = () => referenceLanes().crosser;
+  const WITH = new Set(['frog_held', 'frog_lane', 'frog_x', 'hopArrived']);
+  const WITHOUT = new Set(['frog_held', 'frog_lane', 'frog_x']);
+  const cycles = (code: readonly string[], zeroPage: ReadonlySet<string>) =>
+    fragmentCosts(code, { zeroPage }).fragments.map((f) => f.cycles);
+
+  /**
+   * PINNED from the plan's costed text ("The hop, exactly as costed"), written
+   * before the lowering. Each set is named here, never taken from the
+   * allocator: left out of it, `hopArrived` is charged as absolute, one cycle
+   * more a store, and the gate and the vertical hop read 50 and 62.
+   */
+  it('is three fragments, of 49, 60 and 50 worst-case cycles with hopArrived, and 44, 52 and 50 without', () => {
+    const withArrived = lowerHop(HOP, crosser(), 10, 'hopArrived', '.hp0');
+    expect(cycles(withArrived, WITH)).toEqual([49, 60, 50]);
+    expect(cycles(lowerHop(HOP, crosser(), 10, null, '.hp0'), WITHOUT)).toEqual([44, 52, 50]);
+    expect(cycles(withArrived, WITHOUT)).toEqual([50, 62, 50]);
+    expect(fragmentCosts(withArrived).remainder).toBe(0);
+  });
+
+  it("writes Y only with the gate's tay and the vertical hop's two ldy #$FF", () => {
+    const code = lowerHop(HOP, crosser(), 10, 'hopArrived', '.hp0').map(
+      (l) => l.split(';')[0]?.trim() ?? '',
+    );
+    const writesY = code.filter((l) => /^(ldy|tay|iny|dey)\b/.test(l));
+    expect(writesY).toEqual(['tay', 'ldy #$FF', 'ldy #$FF']);
+    // The tay ends the gate, so Y carries the stick into the next fragment.
+    const firstWsync = code.indexOf('sta WSYNC');
+    expect(code[firstWsync - 1]).toBe('tay');
+  });
+
+  it('is emitted as its three fragments together, so nothing writes Y between them', () => {
+    const text = rules(read(REFERENCE), 'every frame:\n  frog hops with joystick1 within road\n');
+    const ir = check(parse(text, REFERENCE));
+    const [rule] = ir.everyFrame.actions;
+    expect(rule?.kind).toBe('hop');
+    const lanes = ir.scene.lanes as LanesIr;
+    const hop = lowerHop(rule as HopRule, lanes.crosser, lanes.lanes.length, null, '.hp0');
+    expect(hop.length).toBeGreaterThan(30); // testing.md 3: there is a hop to find
+    expect(build(ir).source).toContain(hop.join('\n'));
+  });
+
+  it('keeps the high nibble for joystick1 and the low nibble for joystick2', () => {
+    const one = lowerHop(HOP, crosser(), 10, null, '.hp0').map((l) => l.split(';')[0]?.trim());
+    expect(one).toContain('ora #$0F');
+    expect(['and #$10', 'and #$20', 'and #$40', 'and #$80'].every((m) => one.includes(m))).toBe(
+      true,
+    );
+    const two = lowerHop({ ...HOP, control: 'joystick2' }, crosser(), 10, null, '.hp0').map((l) =>
+      l.split(';')[0]?.trim(),
+    );
+    expect(two).toContain('ora #$F0');
+    expect(['and #$01', 'and #$02', 'and #$04', 'and #$08'].every((m) => two.includes(m))).toBe(
+      true,
+    );
+    expect(two.some((l) => l === 'and #$10' || l === 'ora #$0F')).toBe(false);
+  });
+
+  it('refuses a hop with paddle1 with E702', () => {
+    try {
+      lowerHop({ ...HOP, control: 'paddle1' }, crosser(), 10, null, '.hp0');
+      throw new Error('should have thrown');
+    } catch (error) {
+      const first = (error as { diagnostics?: { code: string }[] }).diagnostics?.[0];
+      expect(first?.code).toBe('E702');
+    }
+  });
+
+  it('compares the last lane it is given and the x bounds of the design', () => {
+    const code = lowerHop(HOP, crosser(), 10, null, '.hp0').map((l) => l.split(';')[0]?.trim());
+    expect(code).toContain('cpx #9'); // ten lanes: the last is 9
+    expect(code).toContain('cmp #8'); // x - 8 would leave the screen below 8
+    expect(code).toContain('cmp #142'); // x + 8 would pass 149 from 142
+  });
+
+  it('branches only inside its own fragments', () => {
+    expect(escapes(lowerHop(HOP, crosser(), 10, 'hopArrived', '.hp0'))).toEqual([]);
   });
 });

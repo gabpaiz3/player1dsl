@@ -731,6 +731,21 @@ describe('build lowers the lanes forms in a lanes scene, and refuses what nothin
     expect(found?.message).toContain('"when frog hits traffic"');
   });
 
+  const HOPS = '  frog hops with joystick1 within road\n';
+
+  it('refuses a hop in a hits rule of the reference .p1 with E708, naming that rule', () => {
+    const found = lanesRefusal(rules(read(REFERENCE), `when frog hits traffic:\n${HOPS}`));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toContain('"when frog hits traffic"');
+  });
+
+  it('refuses a second hops rule with E708, naming it', () => {
+    // One press is one hop: two rules would read the stick twice.
+    const found = lanesRefusal(rules(read(REFERENCE), `every frame:\n${HOPS}${HOPS}`));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toBe('a second "hops" rule for "frog"');
+  });
+
   it('refuses a second traffic moves rule with E708, naming it', () => {
     // Two would move each car twice a frame: an effective speed of up to 6,
     // past E234's limit of 3 (the coordinator's ruling, 2026-12-21).

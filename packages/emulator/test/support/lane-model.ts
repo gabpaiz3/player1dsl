@@ -127,3 +127,51 @@ export interface Stick {
   readonly left?: boolean;
   readonly right?: boolean;
 }
+
+/** Where the crosser is, and whether the stick has been held since its last hop. */
+export interface HopState {
+  readonly lane: number;
+  readonly x: number;
+  readonly held: 0 | 1;
+}
+
+/** "Left and right move 8 pixels, within x 0 to 149." */
+const HOP_STEP = 8;
+const HOP_X_MAX = 149;
+
+/**
+ * One frame of `hops`, from the design's five bullets ("What the new forms
+ * mean") and nothing else:
+ *
+ * - "Up and down move one lane. Left and right move 8 pixels, within x 0 to
+ *   149. One press is one hop."
+ * - "After a hop, the stick must be fully centred before the next one."
+ * - "A hop that would leave the lanes or the sides does nothing, and still
+ *   uses up the press."
+ * - "The game starts as if the stick were held" (the caller's starting
+ *   `held: 1`).
+ * - "If two directions are pressed together, up or down wins." Opposite
+ *   directions together, which no joystick makes, resolve up over down and
+ *   left over right (plan, Decision 7).
+ *
+ * `entered` is the lane a vertical hop moved the crosser into this frame, or
+ * null: what `reaches` fires on.
+ */
+export function hop(
+  state: HopState,
+  stick: Stick,
+  lastLane: number,
+): { readonly state: HopState; readonly entered: number | null } {
+  const pressed = Boolean(stick.up || stick.down || stick.left || stick.right);
+  if (!pressed) return { state: { ...state, held: 0 }, entered: null };
+  if (state.held === 1) return { state, entered: null };
+  const used = { ...state, held: 1 as const };
+  if (stick.up || stick.down) {
+    const lane = stick.up ? state.lane - 1 : state.lane + 1;
+    if (lane < 0 || lane > lastLane) return { state: used, entered: null };
+    return { state: { ...used, lane }, entered: lane };
+  }
+  const x = stick.left ? state.x - HOP_STEP : state.x + HOP_STEP;
+  if (x < 0 || x > HOP_X_MAX) return { state: used, entered: null };
+  return { state: { ...used, x }, entered: null };
+}

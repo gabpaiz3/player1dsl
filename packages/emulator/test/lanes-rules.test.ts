@@ -1,10 +1,23 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { assembleSource } from '@player1dsl/assembler';
 import { describe, expect, it } from 'vitest';
 import { registerName } from '../src/index.ts';
 import { drawn } from './support/drawn.ts';
-import { carAfter, type ModelLane, type ModelTraffic, readLanes } from './support/lane-model.ts';
-import { LanePlay, patchOnce, withRules } from './support/lane-play.ts';
+import { type LaneFrame, runLaneCase } from './support/lane-cases.ts';
+import {
+  carAfter,
+  type HopState,
+  hop,
+  type ModelLane,
+  type ModelTraffic,
+  readCrosser,
+  readLanes,
+  type Stick,
+} from './support/lane-model.ts';
+import { LanePlay, type LanePlayOptions, patchOnce, withRules } from './support/lane-play.ts';
+import { compareLaneFrames } from './support/lane-trace.ts';
+import { fixtureSource, ROM_SOURCES } from './support/roms.ts';
 
 /**
  * Lane crossing phase D: the lanes rules, lowered, run in the emulator
@@ -281,5 +294,357 @@ describe('traffic', () => {
     }
     // Frame 159 moves 158 to 159; frame 160 wraps 159 to 0.
     expect(clocks).toEqual([[51], [54]]);
+  });
+});
+
+/** lanes.asm, the hand-written lane kernel: what the frog's picture is held to. */
+const LANES_ASM = assembleSource(fixtureSource('lanes'), ROM_SOURCES.lanes ?? '', {
+  includeDirs: [`${root}/kernels/include`],
+});
+const referenceFrames = new Map<string, LaneFrame>();
+
+/**
+ * The FIRST traced frame of lanes.asm staged with the frog at `lane` and `x`,
+ * the cars at `cars` (by lane index) and the scores given. Never its second:
+ * the reference moves nothing, so its frames do not advance with a build's.
+ */
+function referenceFrame(
+  lane: number,
+  x: number,
+  cars: Readonly<Record<number, number>>,
+  scores: readonly [number, number] = [0, 0],
+): LaneFrame {
+  const key = JSON.stringify([lane, x, cars, scores]);
+  let found = referenceFrames.get(key);
+  if (!found) {
+    const [first] = runLaneCase(LANES_ASM.rom, LANES_ASM.symbols, {
+      frogLane: lane,
+      frogX: x,
+      carX: cars,
+      scores,
+    });
+    if (!first) throw new Error('lanes.asm gave no frame');
+    found = first;
+    referenceFrames.set(key, found);
+  }
+  return found;
+}
+
+/** Every car at its authored x, by lane index. */
+const AUTHORED_CARS = Object.fromEntries(
+  withTraffic(LANES).map(({ index, traffic }) => [index, traffic.x]),
+);
+
+const HOPS_ONLY = variant('every frame:\n  frog hops with joystick1 within road\n');
+const LAST_LANE = LANES.length - 1;
+const START = readCrosser(reference);
+
+/** The stick a SWCHA high nibble holds, active low. */
+const nibbleStick = (nibble: number): Stick => ({
+  up: (nibble & 1) === 0,
+  down: (nibble & 2) === 0,
+  left: (nibble & 4) === 0,
+  right: (nibble & 8) === 0,
+});
+const pressed = (s: Stick) => Boolean(s.up || s.down || s.left || s.right);
+
+interface HopRun {
+  readonly play: LanePlay;
+  /** RAM after each frame. */
+  readonly states: HopState[];
+  /** Each frame where RAM is not `hop()`'s, or held is not "a direction is pressed". */
+  readonly mismatches: string[];
+  /** Each frame where the picture is not lanes.asm's at the model's lane and x. */
+  readonly picture: string[];
+}
+
+/** A scripted hops-only game: the frog staged at `from`, then one frame a stick. */
+function hops(
+  sticks: readonly Stick[],
+  from: { readonly lane: number; readonly x: number } = START,
+  options: LanePlayOptions & { readonly picture?: boolean } = {},
+): HopRun {
+  const play = new LanePlay(HOPS_ONLY, options);
+  play.write({ frog_lane: from.lane, frog_x: from.x });
+  // With no settle frame the ROM has not run its reset yet: the design's
+  // "the game starts as if the stick were held" is the model's start.
+  const held = options.settle === 0 ? 1 : (play.read('frog_held') as 0 | 1);
+  let model: HopState = { lane: from.lane, x: from.x, held };
+  const states: HopState[] = [];
+  const mismatches: string[] = [];
+  const picture: string[] = [];
+  sticks.forEach((stick, i) => {
+    const frame = play.frame(stick);
+    model = hop(model, stick, LAST_LANE).state;
+    const got = {
+      lane: play.read('frog_lane'),
+      x: play.read('frog_x'),
+      held: play.read('frog_held') as 0 | 1,
+    };
+    states.push(got);
+    const show = (s: HopState) => `lane ${s.lane} x ${s.x} held ${s.held}`;
+    if (show(got) !== show(model)) {
+      mismatches.push(
+        `frame ${i + 1} ${JSON.stringify(stick)}: ROM ${show(got)}, model ${show(model)}`,
+      );
+    }
+    if (got.held !== (pressed(stick) ? 1 : 0)) {
+      mismatches.push(`frame ${i + 1}: held ${got.held} with ${JSON.stringify(stick)}`);
+    }
+    if (options.picture) {
+      const want = referenceFrame(model.lane, model.x, AUTHORED_CARS);
+      for (const p of compareLaneFrames(want, frame)) picture.push(`frame ${i + 1}: ${p}`);
+    }
+  });
+  return { play, states, mismatches, picture };
+}
+
+const UP: Stick = { up: true };
+const DOWN: Stick = { down: true };
+const LEFT: Stick = { left: true };
+const RIGHT: Stick = { right: true };
+const CENTRE: Stick = {};
+const times = <T>(n: number, ...items: T[]): T[] => Array.from({ length: n }, () => items).flat();
+
+/** Each scripted case: its sticks, where it starts, and its hand-written expectation. */
+const SCRIPTS = {
+  'held up for 20 frames from the start lane hops once: 9 to 8': {
+    sticks: times(20, UP),
+    from: START,
+    lanes: times(20, 8),
+  },
+  'up, centred, nine times, reaches lane 0, and a tenth up does nothing': {
+    sticks: times(10, UP, CENTRE),
+    from: START,
+    lanes: [8, 8, 7, 7, 6, 6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 0, 0, 0, 0],
+  },
+  'down at lane 9 does nothing': { sticks: [DOWN, CENTRE], from: START, lanes: [9, 9] },
+  'left from 76, centred between: 68 ... 4, then 4': {
+    sticks: times(10, LEFT, CENTRE),
+    from: START,
+    xs: [68, 60, 52, 44, 36, 28, 20, 12, 4, 4],
+  },
+  'right from 76: 84 ... 148, then 148': {
+    sticks: times(10, RIGHT, CENTRE),
+    from: START,
+    xs: [84, 92, 100, 108, 116, 124, 132, 140, 148, 148],
+  },
+} as const;
+
+describe('hops', () => {
+  it('starts the scripts with the stick released: the idle settle frames centred it', () => {
+    const play = new LanePlay(HOPS_ONLY);
+    expect(play.read('frog_held')).toBe(0);
+    expect(START).toEqual({ x: 76, lane: 9 }); // the .p1's `at 76 in start`
+  });
+
+  it.each(Object.entries(SCRIPTS))('%s', (_, script) => {
+    const run = hops(script.sticks, script.from);
+    expect(run.mismatches).toEqual([]);
+    if ('lanes' in script) expect(run.states.map((s) => s.lane)).toEqual(script.lanes);
+    if ('xs' in script) {
+      // One x a press: the frames after each press, the centred ones between.
+      expect(run.states.filter((_, i) => i % 2 === 0).map((s) => s.x)).toEqual(script.xs);
+    }
+    expect(run.play.long()).toEqual([]);
+  });
+
+  /**
+   * Review Focus 2: a refused hop uses the press. At x 4: left is refused,
+   * then right with no centre between does nothing, then centre, then right
+   * hops to 12. At lane 0: up is refused, and left after it does nothing.
+   */
+  it('a refused hop still uses the press, at the side and at the top', () => {
+    const side = hops([LEFT, RIGHT, CENTRE, RIGHT], { lane: 9, x: 4 });
+    expect(side.mismatches).toEqual([]);
+    expect(side.states.map((s) => s.x)).toEqual([4, 4, 4, 12]);
+    const top = hops([UP, LEFT], { lane: 0, x: 76 });
+    expect(top.mismatches).toEqual([]);
+    expect(top.states.map((s) => [s.lane, s.x])).toEqual([
+      [0, 76],
+      [0, 76],
+    ]);
+  });
+
+  /** Review Focus 1: a stick that moves between directions without passing the centre. */
+  it('up, then up+left, then left, with no centre, is one hop; up then down is one hop', () => {
+    const a = hops([UP, { up: true, left: true }, LEFT], { lane: 5, x: 76 });
+    expect(a.mismatches).toEqual([]);
+    expect(a.states.map((s) => [s.lane, s.x])).toEqual([
+      [4, 76],
+      [4, 76],
+      [4, 76],
+    ]);
+    const b = hops([UP, DOWN], { lane: 5, x: 76 });
+    expect(b.mismatches).toEqual([]);
+    expect(b.states.map((s) => s.lane)).toEqual([4, 4]);
+  });
+
+  it('a diagonal from centre moves the lane and not x: up+left, and down+right', () => {
+    const a = hops([{ up: true, left: true }], { lane: 5, x: 76 });
+    const b = hops([{ down: true, right: true }], { lane: 5, x: 76 });
+    expect([...a.mismatches, ...b.mismatches]).toEqual([]);
+    expect([a.states[0], b.states[0]].map((s) => [s?.lane, s?.x])).toEqual([
+      [4, 76],
+      [6, 76],
+    ]);
+  });
+
+  it('does not hop for a stick held up from power-on, for 30 frames', () => {
+    const run = hops(times(30, UP), START, { settle: 0 });
+    expect(run.mismatches).toEqual([]);
+    expect(run.states.map((s) => s.lane)).toEqual(times(30, 9));
+    expect(run.play.long().filter((l) => !l.startsWith('frame 1:'))).toEqual([]);
+  });
+
+  /**
+   * Each frame of the scripts against lanes.asm's FIRST traced frame, staged
+   * at the model's lane and x after that frame, with the cars where the .p1
+   * puts them: nothing moves them in this variant.
+   */
+  it('draws the frog where the model says on every frame', () => {
+    const sticks = [
+      ...times(3, UP, CENTRE),
+      ...times(2, LEFT, CENTRE),
+      ...times(2, RIGHT, RIGHT, CENTRE),
+      DOWN,
+      CENTRE,
+      { up: true, right: true },
+    ];
+    const run = hops(sticks, START, { picture: true });
+    expect(run.mismatches).toEqual([]);
+    expect(run.states.length).toBe(sticks.length);
+    expect(new Set(run.states.map((s) => `${s.lane},${s.x}`)).size).toBeGreaterThan(5);
+    expect(run.picture).toEqual([]);
+  });
+});
+
+/**
+ * Every one of joystick 1's 16 nibbles, with held 0 and 1, at lanes 0, 5 and 9
+ * and x 4, 76 and 148: 288 single frames, each against `hop()`, each 262 lines.
+ * It covers the refused diagonals: up+left at lane 0, down+right at lane 9.
+ */
+interface SweepFrame {
+  readonly nibble: number;
+  readonly held: 0 | 1;
+  readonly lane: number;
+  readonly x: number;
+}
+const HOP_SWEEP: readonly SweepFrame[] = Array.from({ length: 16 }, (_, nibble) => nibble).flatMap(
+  (nibble) =>
+    ([0, 1] as const).flatMap((held) =>
+      [0, 5, 9].flatMap((lane) => [4, 76, 148].map((x) => ({ nibble, held, lane, x }))),
+    ),
+);
+
+function hopSweep(patch?: (source: string) => string) {
+  const play = new LanePlay(HOPS_ONLY, patch ? { patch } : {});
+  const mismatches: string[] = [];
+  const long: string[] = [];
+  /** The highest WSYNC clock on frame lines 4, 5 and 6: the gate, the vertical hop, the sideways. */
+  const clocks = [0, 0, 0];
+  for (const c of HOP_SWEEP) {
+    play.write({ frog_lane: c.lane, frog_x: c.x, frog_held: c.held });
+    const stick = nibbleStick(c.nibble);
+    const { frame } = play.frame(stick);
+    const want = hop({ lane: c.lane, x: c.x, held: c.held }, stick, LAST_LANE).state;
+    const got = {
+      lane: play.read('frog_lane'),
+      x: play.read('frog_x'),
+      held: play.read('frog_held'),
+    };
+    if (JSON.stringify(got) !== JSON.stringify(want)) {
+      mismatches.push(
+        `${JSON.stringify(c)}: ROM ${JSON.stringify(got)}, model ${JSON.stringify(want)}`,
+      );
+    }
+    if (frame.scanlines !== 262) long.push(`${JSON.stringify(c)}: ${frame.scanlines}`);
+    for (const w of frame.writes ?? []) {
+      const at = w.line - 4;
+      if (at >= 0 && at < 3 && registerName(w.register) === 'WSYNC') {
+        clocks[at] = Math.max(clocks[at] ?? 0, w.clock);
+      }
+    }
+  }
+  return { mismatches, long, clocks, frames: play.lengths.length };
+}
+
+describe('the hop sweep', () => {
+  it('agrees with hop() on all 288 frames, each 262 lines', () => {
+    const found = hopSweep();
+    expect(found.frames).toBe(288);
+    expect(found.mismatches).toEqual([]);
+    expect(found.long).toEqual([]);
+  });
+
+  /**
+   * MEASURED, each fragment's WSYNC clock at its maximum over the sweep.
+   * PREDICTED from P, the longest real path before each `sta WSYNC`, and
+   * (P + 2) x 3 (Task 1 measured that offset): with no `reaches` rule there is
+   * no hopArrived, so the gate's P is 24 (a fresh press), clock 78; the
+   * vertical hop's 27 (down, moved), clock 87; the sideways hop's 25 (right,
+   * moved), clock 81.
+   */
+  it('puts the gate, vertical and sideways WSYNCs at clocks 78, 87 and 81 at most', () => {
+    expect(hopSweep().clocks).toEqual([78, 87, 81]);
+  });
+});
+
+describe('hops, known-positives patched into the emitted source', () => {
+  /**
+   * The debounce skipped: `ldx frog_held` in the gate made `ldx #0`. Held up
+   * for 20 frames then hops on every frame. The same patch turns Review Focus
+   * 2 red: right straight after a refused left hops.
+   */
+  it('names more than one hop for a held stick when the debounce is skipped', () => {
+    const patch = (s: string) =>
+      patchOnce(s, '.hp0Pressed\n    ldx frog_held', '.hp0Pressed\n    ldx #0');
+    const play = new LanePlay(HOPS_ONLY, { patch });
+    const lanes = times(5, UP).map((stick) => {
+      play.frame(stick);
+      return play.read('frog_lane');
+    });
+    expect(lanes).toEqual([8, 7, 6, 5, 4]);
+    const side = hops([LEFT, RIGHT], { lane: 9, x: 4 }, { patch });
+    expect(side.states.map((s) => s.x)).toEqual([4, 12]);
+  });
+
+  it('names a hop on frame 1 for a stick held at power-on when held starts at 0', () => {
+    const patch = (s: string) =>
+      patchOnce(s, '    lda #$01\n    sta frog_held', '    lda #$00\n    sta frog_held');
+    const run = hops(times(3, UP), START, { settle: 0, patch });
+    expect(run.states.map((s) => s.lane)).toEqual([8, 8, 8]);
+  });
+
+  it("names x changing on up+left when the up arm's ldy #$FF is removed", () => {
+    const patch = (s: string) =>
+      patchOnce(s, '    bne .hp0Down\n    ldy #$FF\n', '    bne .hp0Down\n');
+    const run = hops([{ up: true, left: true }], { lane: 5, x: 76 }, { patch });
+    expect(run.states.map((s) => [s.lane, s.x])).toEqual([[4, 68]]);
+  });
+
+  /**
+   * The vertical hop's margin. `nop`s after the first `inx` of the down arm,
+   * which runs only on a down hop that moves. With no hopArrived the `sta
+   * WSYNC` completes on cycle 30 + 2k. PREDICTED: k = 23 is cycle 76 and every
+   * sweep frame stays 262; k = 24 is cycle 78, and the 24 sweep frames where a
+   * down hop moves (4 nibbles with down and not up, held 0, lanes 0 and 5, 3
+   * x) are 263, and only they.
+   */
+  it.each([
+    [23, 0],
+    [24, 24],
+  ])('with %i nops on the moving down hop, %i sweep frames are 263 lines', (k, count) => {
+    const nops = Array.from({ length: k }, () => '    nop').join('\n');
+    const found = hopSweep((s) =>
+      patchOnce(s, '    bcs .hp0VDone\n    inx\n', `    bcs .hp0VDone\n    inx\n${nops}\n`),
+    );
+    expect(found.long).toHaveLength(count);
+    for (const frame of found.long) {
+      const c = JSON.parse(frame.slice(0, frame.lastIndexOf('}') + 1)) as SweepFrame;
+      const s = nibbleStick(c.nibble);
+      expect(s.down && !s.up && c.held === 0 && c.lane !== 9, frame).toBe(true);
+      expect(frame.endsWith(': 263')).toBe(true);
+    }
   });
 });
