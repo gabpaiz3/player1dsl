@@ -55,7 +55,7 @@
 - **Independent reading.** Expected values come from the `.p1`'s own literals and the design's words, through `support/lane-model.ts` (Task 1). Never from the emitted source, the IR, or a constant the lowering uses.
 - **Never skip, focus or delete a test.** Do not hand-edit the count line in `docs/testing.md`.
 - **Phase D does not touch `packages/playtest`.** The interpreter is phase F's, written from the design by someone else. Nor does it touch `examples/frog-crossing/`, except to read `reference/lanes.asm` and `reference/lanes-no-hud.asm`.
-- **Phase D changes no logic in `layout.ts`, `ledger.ts` or either `lanes.ts`.** It edits only the wordings C2's review named (Tasks 3 and 5): diagnostic hints and comments, which change no ROM byte. If a task seems to need more, stop and report it.
+- **Phase D changes no logic in `layout.ts`, `ledger.ts` or either `lanes.ts`.** It edits only the wordings C2's review named (Tasks 4 and 5), and `build.ts` gains one assertion (Task 4): diagnostic hints and comments, which change no ROM byte. If a task seems to need more, stop and report it.
 
 ## Review Focus
 
@@ -94,7 +94,7 @@
    - `hops` and `traffic moves` inside any `when` rule;
    - `returns` in `every frame`. No game in the design needs it, and a rule that undoes every hop is more likely a mistake;
    - a second `hops` rule for the crosser. One press is one hop, and two rules would read the stick twice;
-   - a second `traffic moves` rule, **decided by the coordinator on 2026-12-21**. Two would move each car twice a frame. That is an effective speed of up to 6, which gets round `E234`'s limit of 3. A test builds a variant of the reference with the `traffic moves` line written twice and expects `E708` naming the second rule; deleting the guard turns it red, because the variant then builds.
+   - a second `traffic moves` rule, **decided by the coordinator on 2026-12-21**. Two would move each car twice a frame. That is an effective speed of up to 6, which gets round `E234`'s limit of 3. A test gives the reference only two `traffic moves within road` lines as its rules, so no unlowered form raises `E708` first, and expects `E708` naming the second; deleting the guard turns it red, because the variant then builds.
 
    **Which guard holds each of `build.test.ts`'s seven tank-arena rows.** Each row is watched red by deleting what holds it.
 
@@ -151,7 +151,7 @@ The predicted WSYNC clock is (P + 2) × 3. It uses phase C's measured rule: a st
 - the hop: `frog_held`, `frog_lane` and `frog_x`, plus `hopArrived` where it exists;
 - `reaches` and `hits`: those, plus the score and the debounce flag.
 
-The pins use the allocator's own set (`ram.slots.keys()`). A test that builds a fragment by hand passes its set explicitly. With `hopArrived` left out of the set, the gate costs 50 and the vertical hop 62, not 49 and 60. In Task 2 the byte does not exist in the variant, so Task 2's pins of 49 and 60 call `lowerHop` with `arrived: 'hopArrived'` and put it in the set.
+Every pin's set is written into its test by name, never taken from the allocator, so a set that silently drops a byte is seen. With `hopArrived` left out of the set, the gate costs 50 and the vertical hop 62, not 49 and 60. In Task 2 the byte does not exist in the variant, so Task 2's pins of 49 and 60 call `lowerHop` with `arrived: 'hopArrived'` and put it in the set.
 
 **Code no fragment is charged for.**
 - The first rule fragment follows the clean-up. That line also holds the frame's vsync tail, and the clean-up's `sta WSYNC` lands at clock 75, so every rule fragment starts on a fresh line.
@@ -303,7 +303,10 @@ The patch replaces the anchor and its target together, and asserts that the pair
 | `packages/emulator/test/lanes-game.test.ts` | full builds against `lanes.asm`, the crosser-state invariant, `E705` |
 | `packages/cli/test/cli.test.ts` | the full build of the design's example |
 | `tools/compiled-asm.ts`, `tools/rom-manifest.ts`, `tests/goldens/roms.sha256` | full builds of the reference and surface `.p1`s |
-| `docs/SPEC.md`, `docs/testing.md`, `docs/kernel-measurements.md`, `docs/session-logs/<date>.md` | Task 5 |
+| `packages/compiler/src/check.ts`, `packages/compiler/src/ledger.ts`, `packages/runtime/src/lanes.ts` | C2's review: the `E233`, `E504` and `E515` hints and the clean-up comment, wordings only (Task 4) |
+| `tests/fixtures/p1/frog-crossing-surface.p1` | its header comment (Task 4) |
+| `packages/assembler/test/dasm-parity.test.ts` | only if it enumerates `COMPILED_SCENES` by count or name (Task 4) |
+| `docs/SPEC.md`, `docs/testing.md`, `docs/kernel-measurements.md`, `docs/session-logs/<date>.md`, `docs/session-logs/2026-12-21.md`, the design | Task 5 |
 
 ## Files phase C2 also edited (already merged)
 
@@ -313,6 +316,7 @@ C2 merged as #56 (`fa4d6aa`) before this revision, and this branch has `main` me
 |---|---|---|
 | `packages/compiler/src/build.ts` | vertical-blank order: lane 0's pointer setup and `COLUP0` in `lead`, after the rules and the crosser's `PosObjectX` (`firstLane`); `vblankHmoveLine` reads that line back | `lowerRules`, `allocateGameRam`, `checkBudget`'s `lines`, `BuildResult`; the `lead` comment and the `firstLane` assertion (Task 4) |
 | `tools/compiled-asm.ts` | `no-hud.p1` in `COMPILED_SCENES` | full builds of two fixtures added |
+| `packages/assembler/test/dasm-parity.test.ts` | added `lanes-no-hud.asm` to its DASM cases, and moved its "refused fixture" example from `no-hud.p1` to `one-lane.p1` | checks whether two new `COMPILED_SCENES` entries change anything it pins; if so, a listed test change |
 | `tools/rom-manifest.ts`, `tests/goldens/roms.sha256` | the `no-hud.static.bin` line | two full-build lines |
 | `docs/SPEC.md` | §4.4 lanes paragraph, §13 (`E518` removed), "The picture" | §4.3 order, §4.4 lanes paragraph, §13 (`E708` narrowed) |
 | `docs/testing.md`, `docs/kernel-measurements.md` | rows, and "Lane crossing with no HUD" | rows |
@@ -364,8 +368,8 @@ C2 merged as #56 (`fa4d6aa`) before this revision, and this branch has `main` me
     - All seven rows of `build refuses the lanes rule forms with E708, until phase D` stay, assertions unchanged. They use tank-arena's IR, which has no lanes block. Decision 5's table names the guard that holds each.
     - **At Task 1, deleting the null-lanes refusal reddens one row only**, "a traffic move in every frame": traffic is the only form lowered yet. The other six stay green, held by the "not lowered yet" refusal or by a context refusal. Watch that one row go red, and record that the other six stayed green.
     - Rename the `describe` to `build refuses a lanes form with E708 where nothing lowers it`, and rewrite its comment to say why.
-    - Add the lanes-scene twin "a traffic move in a hits rule of the reference .p1 is E708, naming that rule". Use `withRules` to give the reference only that hits rule, so no unlowered form (the reference's `reaches`) raises `E708` first. The context refusal alone holds it: watch it go red with that refusal deleted.
-    - Add "a second traffic moves rule is E708, naming it". Use the reference with the `traffic moves within road` line written twice. **Watch it go red** with the guard deleted: the variant then builds.
+    - Add the lanes-scene twin "a traffic move in a hits rule of the reference .p1 is E708, naming that rule". Use `rules(text, replacement)` from `packages/compiler/test/support/lane-scenes.ts` (the compiler's own helper; `withRules` is the emulator's) to give the reference only that hits rule, so no unlowered form (the reference's `reaches`) raises `E708` first. The checker accepts `traffic moves` and `frog hops` inside a `when` rule (`check.ts` has no context check for either), so the twin comes from `.p1` text. The context refusal alone holds it: watch it go red with that refusal deleted.
+    - Add "a second traffic moves rule is E708, naming it". Use `rules(reference, …)` with only two `traffic moves within road` lines under `every frame:`. **Watch it go red** with the guard deleted: the variant then builds.
     - Add "the reference .p1 with only `traffic moves within road` builds, and its vertical blank is 13 lines": 1 + 5 + 7, read from `budget.lines`.
   - **`lanes-rules.test.ts`, "traffic":**
     - "readLanes finds 10 lanes and 7 with traffic in the reference .p1". This is the extraction guard.
@@ -415,7 +419,7 @@ C2 merged as #56 (`fa4d6aa`) before this revision, and this branch has `main` me
     - "the hop's fragments are adjacent, and only they write Y between the gate's `tay` and the sideways fragment's `sta WSYNC`".
     - "joystick2's gate keeps the low nibble". The `ora` constant is `$F0`, and the masks are `$01`, `$02`, `$04` and `$08`.
     - "a hop with paddle1 is E702".
-  - **`build.test.ts`:** add "a second hops rule is E708, naming it", and "a hop in a hits rule of the reference .p1 is E708, naming that rule". The second is the lanes-scene twin of the kept tank-arena row: built with `withRules` so that only lowered forms besides it remain, and watched red with the `when` refusal of `hop` deleted. Deleting the null-lanes refusal now reddens two of the seven rows: traffic and hop in every frame.
+  - **`build.test.ts`:** add "a second hops rule is E708, naming it", with `rules(reference, …)` giving only two `frog hops with joystick1 within road` lines, so no unlowered form raises `E708` first; and "a hop in a hits rule of the reference .p1 is E708, naming that rule". The second is the lanes-scene twin of the kept tank-arena row: built with the same `rules()` helper so that only lowered forms besides it remain, and watched red with the `when` refusal of `hop` deleted. Deleting the null-lanes refusal now reddens two of the seven rows: traffic and hop in every frame.
   - **`lanes-rules.test.ts`, "hops".** The variant is the reference with only `frog hops with joystick1 within road`. No traffic moves, there is no `reaches`, and no hits rule. Every expected value comes from `hop()`, and the tables below are written by hand as well. The test asserts both agree.
     - "held up for 20 frames from the start lane hops once: 9 → 8".
     - "up, centred, up, centred … nine times reaches lane 0, and a tenth up does nothing".
@@ -471,6 +475,7 @@ C2 merged as #56 (`fa4d6aa`) before this revision, and this branch has `main` me
 **Steps:**
 - [ ] Write the failing tests.
   - **`rules.test.ts`:**
+    - **Zero-page sets, written in each test:** `returns`, `{frog_x, frog_lane}`; `reaches`, `{frog_x, frog_lane, hopArrived}` plus the two score bytes; the hits rule, `{frog_x, frog_lane, frog_traffic_hit}` plus the score bytes; `hits-only`, its own debounce flag and score bytes. The score bytes are named as `p1 check`'s RAM map lists them for `p0` and `p1`, read once and written in, with a test that the map does list them.
     - "returns is 10 cycles and writes only frog_x and frog_lane".
     - "the reference's reaches rule is one fragment of 40 cycles".
     - "its hits rule, with the return, is 56, and hits-only's is still 51".
@@ -547,7 +552,7 @@ C2 merged as #56 (`fa4d6aa`) before this revision, and this branch has `main` me
       - This is the C2 hazard, rebuilt in the HUD path. Assert first that the patched frame is still 262 lines.
       - The frame half names the hop-out frame (the frog in lanes 0 and 1) and the hop-in frame (in no lane).
       - The static half names `frog_lane` read in the clean-up.
-    - **Known-positive on the no-HUD path:** lane 0's pointer setup moved out of `lead` to before the clean-up's `sta WSYNC`, which is where C2 measured it would break. The patch moves the block between the crosser's `jsr` and the vertical-blank tail, anchored on both, and asserts that it found at least 5 lines. The frame is still 262 lines (C2 measured that line's `WSYNC` at clock 60 with this move, on the static build; re-measure it here). The frame half names the hop-in frame (no lane) and the hop-out frame (lanes 0 and 1); the static half names `frog_lane` read before the rules.
+    - **Known-positive on the no-HUD path:** lane 0's pointer setup moved out of `lead` to before the clean-up's `sta WSYNC`, which is where C2 measured it would break. The patch moves the block between the crosser's `jsr` and the vertical-blank tail, anchored on both, and asserts that it found at least 5 lines. The frame is still 262 lines (C2 measured the `HMOVE` line's `WSYNC` at clock 60 with this move, frame line 6 of the static build; in the 13-line variant that line is frame line 16, and it is re-measured here). The frame half names the hop-in frame (no lane) and the hop-out frame (lanes 0 and 1); the static half names `frog_lane` read before the rules.
     - `no-hud.p1` unmodified, built in full: its vertical blank is the **14** lines derived above, and every frame of a 120-frame idle run is 262.
     - "every frame of a 600-frame scripted game of the design's example is 262 lines". It includes:
       - a frame with a hop, a `reaches` and a wrap together;
@@ -555,7 +560,7 @@ C2 merged as #56 (`fa4d6aa`) before this revision, and this branch has `main` me
       - the hits rule firing and missing, and `reaches` firing and missing.
 
       Assert first that each of those frames is found in the script's run.
-- [ ] Add `compiled-frog-crossing-surface` and `compiled-frog-crossing-reference`, full builds, to `COMPILED_SCENES`. Add `frog-crossing-surface.bin` and `frog-crossing-reference.bin` to `CASES`.
+- [ ] Add `compiled-frog-crossing-surface` and `compiled-frog-crossing-reference`, full builds, to `COMPILED_SCENES`. Read `dasm-parity.test.ts`'s "every committed .p1 is accounted for" and any count it pins over `COMPILED_SCENES`; if adding the two changes an expected value there, that is a test change, listed in the PR. Add `frog-crossing-surface.bin` and `frog-crossing-reference.bin` to `CASES`.
   - Run `npm run rom-manifest` and see it name the two.
   - Then run `npm run rom-manifest -- --write`.
   - The diff adds two lines and changes none.
@@ -569,7 +574,7 @@ C2 merged as #56 (`fa4d6aa`) before this revision, and this branch has `main` me
     - Search the tests for each old wording first. Any test that pins one is listed under "Changes to existing tests".
   - **`build.ts`, the `lead` comment** (about line 1091) says `lead` takes "at most 21 cycles beside that line's 16". For a no-HUD scene it is 24 cycles measured and 26 worst case, and the line is read back by `vblankHmoveLine`. Say so, and point at it.
   - **The emitted clean-up comment** (`laneCleanup`, `packages/runtime/src/lanes.ts`) says "undone before the HUD". Make it "undone before the HUD, or before visible line 0 with none", in the emitted line and its doc comment. Check that no test compares the emitted comment text; if one does, it is a listed test change. The hand-written references `lanes.asm` and `spare-above.asm` keep their own comments.
-  - **`firstLane` assumes no boundary precedes lane 0**, which only `E233` guarantees. Add a one-line assertion in `build.ts`: if any `lane-boundary` row group comes before `codes[firstLane]`, throw an internal error naming `E233`. Test it in `build.test.ts` with `no-hud.p1`'s checked IR, lane 0 given traffic by hand: the build throws. Watch it go red with the assertion deleted.
+  - **`firstLane` assumes no boundary precedes lane 0**, which only `E233` guarantees. Add a one-line assertion in `build.ts`: if any `lane-boundary` row group comes before `codes[firstLane]`, throw an internal error naming `E233`. Test it in `build.test.ts` with `no-hud.p1`'s checked IR, lane 0 given traffic by hand: the build throws, matching the assertion's own message (`/E233/` and "boundary before lane 0"), so a throw for another reason (a missing `traffic_x_0`) does not pass it. Watch it go red with the assertion deleted.
 - [ ] Run and see the tests fail where they should. The invariant tests may already pass on both paths; that is the prediction. Their known-positives must fail. Commit the tests, implement whatever is missing, run `npm run check` and `npm run rom-manifest`, and commit.
 
 ### Task 5: Docs, and the PR
@@ -591,6 +596,7 @@ C2 merged as #56 (`fa4d6aa`) before this revision, and this branch has `main` me
 - [ ] Run `npm run check`. Push, check `git rev-parse HEAD origin/lane-crossing-phase-d`, and open the PR. Its "Changes to existing tests" lists at least:
   - `build.test.ts`: the `describe` title and comment of the seven `E708` rows. Their tables and assertions are unchanged.
   - Any test that pinned an old `E233`, `E504` or `E515` hint, or the clean-up's emitted comment (Task 4).
+  - `dasm-parity.test.ts`, if Task 4's two `COMPILED_SCENES` entries changed anything it pins; otherwise say it was checked and unchanged.
   - `cli.test.ts`: "p1 build refuses it with E708, naming the reaches rule" replaced by the full build, plus its `describe` title and comment. This is the one existing refusal that becomes a build.
   - The CLI's `p1 check` RAM map, if a test there prints it.
   - Anything else changed in a test file that existed before the branch.
