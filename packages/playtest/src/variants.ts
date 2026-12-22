@@ -1,0 +1,423 @@
+/**
+ * Variants of a lanes game, for the fourth check: "a variant generator, where each
+ * generated edit must either match or be refused with a `P1Error`. A plain `Error`
+ * counts as a failure" (five-genres design). The edits are the lane-crossing design's
+ * list ("When it counts as working": "fewer and more lanes, a lane with no traffic in
+ * the middle, all traffic one way, taller art, other speeds and copies, and no
+ * counters") and the semantics the playtester holds a lanes ROM to.
+ *
+ * An edit works on the `.p1` as text, the way an author would change it, and asserts
+ * that what it edits is there: an edit that silently changed nothing would judge the
+ * unedited game and call it a variant.
+ */
+
+import { P1Error } from '@player1dsl/parser';
+import { Random } from './input.ts';
+import { compile, formatFailure, type Subject, soak } from './play.ts';
+
+export interface Variant {
+  readonly name: string;
+  readonly text: string;
+}
+
+export interface LanesEdit {
+  readonly name: string;
+  apply(text: string, random: Random): string;
+}
+
+/** What an edit looks for is not in the text. Never a judgement of the game. */
+export class AnchorMissing extends Error {
+  constructor(what: string) {
+    super(`a variant's edit found no ${what.replace(/^an? /, '')}`);
+    this.name = 'AnchorMissing';
+  }
+}
+
+/** `text` with `from`, which must be there exactly `count` times, replaced. */
+function replaced(text: string, from: string, to: string, count = 1): string {
+  const found = text.split(from).length - 1;
+  if (found !== count) throw new AnchorMissing(`${JSON.stringify(from)} ${count} time(s)`);
+  return text.replaceAll(from, to);
+}
+
+/** A lane line of the lanes block, and its lane's index: from 0 at the top. */
+interface LaneLine {
+  readonly index: number;
+  /** Its line number in `text.split('\n')`. */
+  readonly at: number;
+  readonly line: string;
+  readonly traffic: boolean;
+}
+
+const LANE = /^ {4}lane\b/;
+
+function laneLines(text: string): LaneLine[] {
+  const lines = text.split('\n');
+  const found: LaneLine[] = [];
+  lines.forEach((line, at) => {
+    if (!LANE.test(line)) return;
+    found.push({ index: found.length, at, line, traffic: line.includes(' with ') });
+  });
+  if (found.length === 0) throw new AnchorMissing('lane lines');
+  return found;
+}
+
+function withLine(text: string, at: number, line: string | null): string {
+  const lines = text.split('\n');
+  if (line === null) lines.splice(at, 1);
+  else lines[at] = line;
+  return lines.join('\n');
+}
+
+function trafficLane(text: string, index: number): LaneLine {
+  const lane = laneLines(text).find((l) => l.index === index && l.traffic);
+  if (!lane) throw new AnchorMissing(`traffic in lane ${index}`);
+  return lane;
+}
+
+/** The traffic lanes, and the middle ones: neither the first nor the last of them. */
+function trafficIndices(text: string): number[] {
+  const indices = laneLines(text)
+    .filter((l) => l.traffic)
+    .map((l) => l.index);
+  if (indices.length === 0) throw new AnchorMissing('a lane with traffic');
+  return indices;
+}
+
+function middleTraffic(text: string): number[] {
+  const indices = trafficIndices(text);
+  const middle = indices.slice(1, -1);
+  if (middle.length === 0) throw new AnchorMissing('a middle lane with traffic');
+  return middle;
+}
+
+/** Replace one attribute of a lane's traffic, which must be there. */
+function trafficAttribute(text: string, index: number, pattern: RegExp, to: string): string {
+  const lane = trafficLane(text, index);
+  if (!pattern.test(lane.line)) throw new AnchorMissing(`${pattern} in lane ${index}`);
+  return withLine(text, lane.at, lane.line.replace(pattern, to));
+}
+
+/** A sprite's rows, and where they are, by its name. */
+function spriteRows(text: string, sprite: string): { header: number; rows: string[] } {
+  const lines = text.split('\n');
+  const header = lines.findIndex((line) => new RegExp(`^sprite ${sprite} \\d+x\\d+:$`).test(line));
+  if (header < 0) throw new AnchorMissing(`sprite ${sprite}`);
+  const rows: string[] = [];
+  for (let at = header + 1; /^ {2}[.X]+$/.test(lines[at] ?? ''); at += 1)
+    rows.push(lines[at] ?? '');
+  return { header, rows };
+}
+
+/** The sprite made `height` rows tall, by repeating its second row, or cut to it. */
+export function tallerSprite(text: string, sprite: string, height: number): string {
+  const { header, rows } = spriteRows(text, sprite);
+  const lines = text.split('\n');
+  const width = (lines[header] ?? '').match(/(\d+)x\d+:$/)?.[1] ?? '8';
+  const middle = rows[1] ?? rows[0] ?? '';
+  const made = [rows[0] ?? '', ...Array.from({ length: height - rows.length }, () => middle)];
+  const grown = height >= rows.length ? [...made, ...rows.slice(1)] : rows.slice(0, height);
+  lines.splice(header, rows.length + 1, `sprite ${sprite} ${width}x${height}:`, ...grown);
+  return lines.join('\n');
+}
+
+/** One row of a sprite changed, so it is no longer its own mirror image either way. */
+function oneSided(text: string, sprite: string): string {
+  const { header, rows } = spriteRows(text, sprite);
+  const row = rows[1] ?? '';
+  // The second row's first pixel flipped: it was the mirror of its last pixel, and of
+  // the same pixel in the second row from the bottom.
+  const flipped = `  ${row[2] === 'X' ? '.' : 'X'}${row.slice(3)}`;
+  if (row.length < 3) throw new AnchorMissing(`rows in sprite ${sprite}`);
+  return withLine(text, header + 2, flipped);
+}
+
+export const edit = {
+  fewerLanes: (text: string, index: number) => withLine(text, trafficLane(text, index).at, null),
+  /** `k` traffic lanes more, copies of one, just above the starting lane. */
+  moreLanes: (text: string, k: number, from = trafficIndices(text)[0] ?? 1) => {
+    const source = trafficLane(text, from);
+    const lines = text.split('\n');
+    const last = laneLines(text).at(-1);
+    if (!last) throw new AnchorMissing('a last lane');
+    const unnamed = source.line.replace(/^ {4}lane \w+ (?=(height|color))/, '    lane ');
+    lines.splice(last.at, 0, ...Array.from({ length: k }, () => unnamed));
+    return lines.join('\n');
+  },
+  emptyLane: (text: string, index: number) => {
+    const lane = trafficLane(text, index);
+    return withLine(text, lane.at, lane.line.replace(/ with .*$/, ''));
+  },
+  oneWay: (text: string, way: 'left' | 'right') => {
+    const other = way === 'right' ? 'left' : 'right';
+    const count = text.split(`moving ${other} `).length - 1;
+    return replaced(text, `moving ${other} `, `moving ${way} `, count || 1);
+  },
+  speed: (text: string, index: number, speed: number) =>
+    trafficAttribute(text, index, /speed \d+/, `speed ${speed}`),
+  copies: (text: string, index: number, copies: 1 | 2 | 3, spacing: string) => {
+    const lane = trafficLane(text, index);
+    const bare = lane.line.replace(/ copies \d \w+$/, '');
+    return withLine(text, lane.at, copies === 1 ? bare : `${bare} copies ${copies} ${spacing}`);
+  },
+  trafficX: (text: string, index: number, x: number) =>
+    trafficAttribute(text, index, / at \d+ /, ` at ${x} `),
+  crosserX: (text: string, x: number) => {
+    const actor = /^( {4}actor \w+ uses \w+ at )\d+( in )/m;
+    if (!actor.test(text)) throw new AnchorMissing('the crosser');
+    return text.replace(actor, `$1${x}$2`);
+  },
+  noCounters: (text: string) => {
+    const hud = /\n {2}band \w+ height \d+:\n(?: {4}score .*\n)+/;
+    if (!hud.test(text)) throw new AnchorMissing('a band of scores');
+    const adds = /^ {2}score \w+ \+= \d+\n/gm;
+    if ((text.match(adds) ?? []).length === 0) throw new AnchorMissing('a score add');
+    return text.replace(hud, '\n').replace(adds, '');
+  },
+  oneCounter: (text: string) => {
+    const declared = /^ {4}score p1 at .*\n/m;
+    const adds = /^ {2}score p1 \+= \d+\n/gm;
+    if (!declared.test(text)) throw new AnchorMissing('score p1');
+    if ((text.match(adds) ?? []).length === 0) throw new AnchorMissing('an add to score p1');
+    return text.replace(declared, '').replace(adds, '');
+  },
+  height: (text: string, index: number, height: number) => {
+    const lane = laneLines(text).find((l) => l.index === index);
+    if (!lane) throw new AnchorMissing(`lane ${index}`);
+    const bare = lane.line.replace(/ height \d+/, '');
+    return withLine(text, lane.at, bare.replace(/ color /, ` height ${height} color `));
+  },
+  hopsFirst: (text: string) => {
+    const traffic = /^ {2}traffic moves within \w+\n/m;
+    const hops = /^ {2}\w+ hops with \w+ within \w+\n/m;
+    const [t, h] = [text.match(traffic)?.[0], text.match(hops)?.[0]];
+    if (!t || !h || text.indexOf(t) > text.indexOf(h))
+      throw new AnchorMissing('traffic, then hops');
+    return text.replace(h, '').replace(t, `${h}${t}`);
+  },
+  joystick2: (text: string) =>
+    replaced(
+      replaced(text, ' controls joystick1', ' controls joystick2'),
+      ' hops with joystick1 ',
+      ' hops with joystick2 ',
+    ),
+  startMiddle: (text: string, index: number) => {
+    const lane = trafficLane(text, index);
+    const colour = lane.line.match(/ color (\w+)/)?.[1];
+    if (!colour) throw new AnchorMissing(`a colour in lane ${index}`);
+    const emptied = withLine(text, lane.at, `    lane mid color ${colour}`);
+    const moved = replaced(emptied, ' in start color ', ' in mid color ');
+    const returns = moved.split(' returns to start\n').length - 1;
+    return replaced(moved, ' returns to start\n', ' returns to mid\n', returns || 1);
+  },
+  hitsNoReturn: (text: string) => {
+    const rule = /(when \w+ hits traffic:\n(?: {2}.*\n)*?) {2}\w+ returns to \w+\n/;
+    if (!rule.test(text)) throw new AnchorMissing('a return in the hits rule');
+    return text.replace(rule, '$1');
+  },
+  reachesNoReturn: (text: string) => {
+    const rule = /(when \w+ reaches \w+:\n(?: {2}.*\n)*?) {2}\w+ returns to \w+\n/;
+    if (!rule.test(text)) throw new AnchorMissing('a return in a reaches rule');
+    return text.replace(rule, '$1');
+  },
+  addRule: (text: string, rule: string) => {
+    if (!/\nwhen \w+ reaches /.test(text)) throw new AnchorMissing('a reaches rule');
+    return `${text.replace(/\n*$/, '\n')}\n${rule}\n`;
+  },
+};
+
+const pick = <T>(random: Random, from: readonly T[]) => random.pick(from);
+
+/** Each edit with its parameters drawn from a seed. */
+export const lanesEdits: readonly LanesEdit[] = [
+  { name: 'fewer-lanes', apply: (t, r) => edit.fewerLanes(t, pick(r, trafficIndices(t))) },
+  { name: 'more-lanes', apply: (t, r) => edit.moreLanes(t, r.between(1, 7)) },
+  { name: 'empty-middle', apply: (t, r) => edit.emptyLane(t, pick(r, middleTraffic(t))) },
+  { name: 'one-way', apply: (t, r) => edit.oneWay(t, pick(r, ['left', 'right'] as const)) },
+  { name: 'taller-car', apply: (t, r) => tallerSprite(t, 'car', r.between(7, 16)) },
+  { name: 'taller-frog', apply: (t, r) => tallerSprite(t, 'frog', r.between(9, 15)) },
+  { name: 'one-sided-art', apply: (t) => oneSided(oneSided(t, 'car'), 'frog') },
+  {
+    // Another speed than the lane has: an edit that draws the same one changes nothing.
+    name: 'speed',
+    apply: (t, r) => {
+      const index = pick(r, trafficIndices(t));
+      const now = trafficLane(t, index).line.match(/speed (\d+)/)?.[1];
+      return edit.speed(
+        t,
+        index,
+        pick(
+          r,
+          [1, 2, 3, 4].filter((s) => String(s) !== now),
+        ),
+      );
+    },
+  },
+  {
+    // Other copies than the lane has, for the same reason.
+    name: 'copies',
+    apply: (t, r) => {
+      const index = pick(r, trafficIndices(t));
+      const now = trafficLane(t, index).line.match(/copies (\d \w+)$/)?.[1] ?? '1';
+      const counts = [2, 3] as const;
+      const choices: (readonly [1 | 2 | 3, string])[] = [
+        [1, ''],
+        ...counts.flatMap((n) => ['close', 'medium', 'wide'].map((w) => [n, w] as const)),
+      ];
+      const [copies, spacing] = pick(
+        r,
+        choices.filter(([n, w]) => (n === 1 ? '1' : `${n} ${w}`) !== now),
+      );
+      return edit.copies(t, index, copies, spacing);
+    },
+  },
+  {
+    name: 'traffic-x',
+    apply: (t, r) => edit.trafficX(t, pick(r, trafficIndices(t)), pick(r, [0, 149, 150, 159, 77])),
+  },
+  {
+    name: 'crosser-x',
+    apply: (t, r) => edit.crosserX(t, pick(r, [0, 7, 8, 141, 142, 149, 150])),
+  },
+  { name: 'no-counters', apply: (t) => edit.noCounters(t) },
+  { name: 'one-counter', apply: (t) => edit.oneCounter(t) },
+  {
+    name: 'heights',
+    apply: (t, r) => edit.height(t, pick(r, laneLines(t)).index, r.between(9, 30)),
+  },
+  { name: 'hops-first', apply: (t) => edit.hopsFirst(t) },
+  { name: 'joystick2', apply: (t) => edit.joystick2(t) },
+  { name: 'start-middle', apply: (t, r) => edit.startMiddle(t, pick(r, middleTraffic(t))) },
+  { name: 'hits-no-return', apply: (t) => edit.hitsNoReturn(t) },
+  { name: 'reaches-no-return', apply: (t) => edit.reachesNoReturn(t) },
+  {
+    name: 'reaches-start',
+    apply: (t) => edit.addRule(t, 'when frog reaches start:\n  score p1 += 1'),
+  },
+  {
+    name: 'two-reaches-goal',
+    apply: (t) => edit.addRule(t, 'when frog reaches goal:\n  score p1 += 1'),
+  },
+];
+
+/**
+ * The variants CI plays, each expected to agree with a rule that scores, hits or
+ * reaches firing (the plan's open decision 5): one of each kind of change the design
+ * lists, and the semantics a ROM could most easily get wrong. Written for the surface.
+ */
+export const CI_VARIANTS: readonly { readonly name: string; make(text: string): string }[] = [
+  { name: 'fewer-lanes (lane 4)', make: (t) => edit.fewerLanes(t, 4) },
+  { name: 'more-lanes (6)', make: (t) => edit.moreLanes(t, 6) },
+  { name: 'empty-middle (lane 4)', make: (t) => edit.emptyLane(t, 4) },
+  { name: 'one-way (right)', make: (t) => edit.oneWay(t, 'right') },
+  { name: 'taller-car (15)', make: (t) => tallerSprite(t, 'car', 15) },
+  { name: 'one-sided-art', make: (t) => oneSided(oneSided(t, 'car'), 'frog') },
+  { name: 'speed (3 in lane 1)', make: (t) => edit.speed(t, 1, 3) },
+  { name: 'copies (3 close in lane 1)', make: (t) => edit.copies(t, 1, 3, 'close') },
+  { name: 'crosser-x (142)', make: (t) => edit.crosserX(t, 142) },
+  { name: 'no-counters', make: (t) => edit.noCounters(t) },
+  { name: 'hits-no-return', make: (t) => edit.hitsNoReturn(t) },
+  { name: 'joystick2', make: (t) => edit.joystick2(t) },
+];
+
+/** Variants that must be refused, each with the code measured for it. */
+export const REFUSED_VARIANTS: readonly {
+  readonly name: string;
+  readonly code: string;
+  make(text: string): string;
+}[] = [
+  { name: 'speed (4 in lane 1)', code: 'E234', make: (t) => edit.speed(t, 1, 4) },
+  { name: 'copies (3 wide in lane 1)', code: 'E237', make: (t) => edit.copies(t, 1, 3, 'wide') },
+  { name: 'taller-car (16)', code: 'E515', make: (t) => tallerSprite(t, 'car', 16) },
+  { name: 'crosser-x (150)', code: 'E510', make: (t) => edit.crosserX(t, 150) },
+  { name: 'more-lanes (8): 18 lanes', code: 'E515', make: (t) => edit.moreLanes(t, 8) },
+];
+
+/** How many times a pair is drawn again when one of its edits finds nothing to edit. */
+const DRAWS = 20;
+
+/**
+ * The named variants first (CI's, then the refused ones), then `count` pairs of edits
+ * with their parameters drawn from `seed`.
+ *
+ * The named variants are written for the design's example. On another lanes game one
+ * may find nothing to edit, such as lane 4's traffic in a game whose lane 4 has none:
+ * it is left out, and `skipped` is told, and the rest are still made. A pair is drawn
+ * again when one of its edits finds nothing to edit after the other (no counters, then
+ * one counter), or changes nothing, or the two together give the base game back (the
+ * same art flipped twice): a variant that is the base game would be judged as if it
+ * were one.
+ */
+export function lanesVariants(
+  text: string,
+  seed: number,
+  count: number,
+  skipped: (name: string, reason: string) => void = () => {},
+): Variant[] {
+  const named: Variant[] = [];
+  for (const { name, make } of [...CI_VARIANTS, ...REFUSED_VARIANTS]) {
+    try {
+      named.push({ name, text: make(text) });
+    } catch (error) {
+      if (!(error instanceof AnchorMissing)) throw error;
+      skipped(name, error.message);
+    }
+  }
+  const random = new Random(seed);
+  const pairs: Variant[] = [];
+  for (let i = 0; i < count; i += 1) {
+    for (let draw = 0; ; draw += 1) {
+      const [first, second] = [random.pick(lanesEdits), random.pick(lanesEdits)];
+      try {
+        const once = first.apply(text, random);
+        const twice = second.apply(once, random);
+        if (once === text || twice === once || twice === text) {
+          throw new AnchorMissing(`change in ${first.name} + ${second.name}`);
+        }
+        pairs.push({ name: `${first.name} + ${second.name}`, text: twice });
+        break;
+      } catch (error) {
+        if (!(error instanceof AnchorMissing) || draw >= DRAWS) throw error;
+      }
+    }
+  }
+  return [...named, ...pairs];
+}
+
+export type VariantVerdict =
+  | { readonly kind: 'agrees'; readonly frames: number; readonly played: boolean }
+  | { readonly kind: 'refused'; readonly code: string }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+/**
+ * Compile a variant and play it: agreement, a refusal with a `P1Error`, or a failure,
+ * which is any other error, compiling or playing, or a frame on which the ROM and the
+ * interpreter disagree. `frames` 0 plays the staged runs only: a plan always holds
+ * every staged run, and adds open play only while fewer than `frames` are planned.
+ * `played` says a rule that scores, hits or reaches fired, so the agreement was about
+ * a game in which something happened.
+ */
+export function judgeVariant(
+  variant: Variant,
+  seed: number,
+  frames: number,
+  compileGame: (text: string, file: string) => Subject = compile,
+): VariantVerdict {
+  let subject: Subject;
+  try {
+    subject = compileGame(variant.text, `${variant.name}.p1`);
+  } catch (error) {
+    if (error instanceof P1Error) {
+      return { kind: 'refused', code: error.diagnostics[0]?.code ?? 'no code' };
+    }
+    return { kind: 'failed', reason: `compiling: ${String(error)}` };
+  }
+  try {
+    const result = soak(subject, seed, frames);
+    if (result.failure) return { kind: 'failed', reason: formatFailure(result.failure) };
+    const played = [...result.events.keys()].some((event) => event.startsWith('fired: '));
+    return { kind: 'agrees', frames: result.frames, played };
+  } catch (error) {
+    return { kind: 'failed', reason: `playing: ${String(error)}` };
+  }
+}

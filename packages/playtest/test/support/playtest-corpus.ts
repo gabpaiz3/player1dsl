@@ -10,6 +10,13 @@ import { compile, type Subject } from '../../src/index.ts';
  */
 export const TANK = 'examples/tank-arena/tank-arena.p1';
 export const RALLY = 'tests/fixtures/p1/rally-surface.p1';
+/**
+ * Lane crossing: the design's whole example, and the scene the hand-written lane
+ * kernel draws (uneven heights, a lane with no traffic in the middle, and art
+ * that is not the same upside down).
+ */
+export const LANES = 'tests/fixtures/p1/frog-crossing-surface.p1';
+export const LANES_REFERENCE = 'tests/fixtures/p1/frog-crossing-reference.p1';
 
 type Mutate = (source: string) => string;
 

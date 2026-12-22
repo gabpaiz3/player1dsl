@@ -4,11 +4,25 @@
  * drawn where nothing should be is caught as well as one missing.
  */
 
-import type { GameIr, LedgerRow, PlayfieldIr } from '@player1dsl/compiler';
+import type { GameIr, LedgerRow, PlayfieldIr, Spacing } from '@player1dsl/compiler';
 import { Present } from '@player1dsl/emulator';
 import { DIGIT_FONT } from '@player1dsl/runtime/font';
-import { SCREEN_WIDTH, scoreX, shapeOf, topLine, wallPixels } from './geometry.ts';
+import {
+  PLAYER_DRAW_OFFSET,
+  SCREEN_WIDTH,
+  scoreX,
+  shapeOf,
+  topLine,
+  wallPixels,
+} from './geometry.ts';
 import type { Interpreter } from './interpreter.ts';
+import {
+  laneArtTop as artTopIn,
+  backgroundOf,
+  copyStarts as copiesFrom,
+  laneLines,
+  wrongLaneSizes,
+} from './lanes-geometry.ts';
 import {
   COLOUR_BITS,
   COLOURS,
@@ -60,7 +74,11 @@ class Sheet {
     this.colours[line * COLOURS.length + slot] = colour & COLOUR_BITS;
   }
 
-  /** Rows of `width` bits, the leftmost pixel highest. */
+  /**
+   * Rows of `width` bits, the leftmost pixel highest. With `wrap`, a pixel past the
+   * right edge is drawn at the left of the same line, as the TIA draws a player that
+   * straddles it, and never spills onto the next line.
+   */
   draw(
     rows: readonly number[],
     width: number,
@@ -68,11 +86,13 @@ class Sheet {
     top: number,
     object: number,
     colour: number,
+    wrap = false,
   ): void {
     rows.forEach((row, i) => {
       for (let column = 0; column < width; column += 1) {
-        if ((row & (1 << (width - 1 - column))) !== 0)
-          this.put(top + i, x + column, object, colour);
+        if ((row & (1 << (width - 1 - column))) === 0) continue;
+        const at = wrap ? (x + column) % SCREEN_WIDTH : x + column;
+        this.put(top + i, at, object, colour);
       }
     });
   }
@@ -86,13 +106,16 @@ export class Picture {
   private readonly modes = new Int16Array(FRAME_LINES).fill(NOT_DRAWN);
   /** Sizes the ledger does not have from the `.p1`. They are wrong on every frame. */
   private readonly sizes: readonly Disagreement[];
+  /** COLUBK on every line: the scene's background, and in a lanes block each line's own. */
+  private readonly background: Int16Array;
 
   constructor(
     private readonly game: GameIr,
     private readonly rows: readonly LedgerRow[],
     private readonly bindings: Bindings,
   ) {
-    this.sizes = wrongSizes(game, rows);
+    this.sizes = [...wrongSizes(game, rows), ...wrongLaneSizes(game, rows)];
+    this.background = backgroundOf(game, rows);
     for (const playfield of game.scene.playfields) {
       const side = wallPixels(game, playfield.band);
       const own = rows.filter((r) => r.band === playfield.band && r.kind !== 'transition');
@@ -136,6 +159,54 @@ export class Picture {
       const top = topLine(rows, { band: score.band, is: 'score' }, score.y);
       sheet.draw(glyph, 8, scoreX(score), top, this.objectOf(`score ${score.name}`), score.color);
     }
+    this.expectLanes(state);
+  }
+
+  /**
+   * A lanes block (lane-crossing design, "The picture"): the crosser in its own lane
+   * only, and every copy of every lane's cars, each art centred in its lane and drawn
+   * at x + 3, a car wrapping at 160. Nothing on the entry or boundary lines.
+   */
+  private expectLanes(state: Interpreter): void {
+    const block = this.game.scene.lanes;
+    if (block === null) return;
+    const lines = laneLines(this.rows);
+    const sprite = (name: string) => {
+      const found = this.game.sprites.find((s) => s.name === name);
+      if (!found) throw new Error(`no sprite "${name}" in the IR`);
+      return found;
+    };
+    const place = (lane: number, artRows: number) => {
+      const own = lines.find((l) => l.lane === lane);
+      if (!own) throw new Error(`the ledger has no lane ${lane}`);
+      return this.laneArtTop(own.first, own.last - own.first + 1, artRows);
+    };
+    const { crosser } = block;
+    const frog = sprite(crosser.sprite);
+    const x = state.get(crosser.state.x) + PLAYER_DRAW_OFFSET;
+    const top = place(state.get(crosser.state.lane), frog.rows.length);
+    const frogObject = this.objectOf(crosser.name);
+    this.sheet.draw(frog.rows, frog.width, x, top, frogObject, crosser.color, true);
+    const trafficObject = this.objectOf('traffic');
+    for (const { index, traffic } of block.lanes) {
+      if (traffic === null) continue;
+      const car = sprite(traffic.sprite);
+      const carTop = place(index, car.rows.length);
+      const starts = this.copyStarts(state.get(traffic.variable), traffic.copies, traffic.spacing);
+      for (const start of starts) {
+        this.sheet.draw(car.rows, car.width, start, carTop, trafficObject, traffic.color, true);
+      }
+    }
+  }
+
+  /** Where art starts in a lane. A seam, so a test can plant a mutant. */
+  protected laneArtTop(first: number, height: number, artRows: number): number {
+    return artTopIn(first, height, artRows);
+  }
+
+  /** Where each copy of a lane's cars starts. A seam, so a test can plant a mutant. */
+  protected copyStarts(x: number, copies: 1 | 2 | 3, spacing: Spacing | null): number[] {
+    return copiesFrom(x, copies, spacing);
   }
 
   /** Every way the frame drawn differs from the picture last laid out. */
@@ -186,8 +257,12 @@ export class Picture {
         found.push({ kind: 'picture', what: 'playfield mode', line, ...pair });
       }
       if (!visible) continue;
-      const background = this.game.scene.background & COLOUR_BITS;
-      colour('COLUBK', line, background, seen.background[line] ?? NOT_DRAWN);
+      colour(
+        'COLUBK',
+        line,
+        this.background[line] ?? NOT_DRAWN,
+        seen.background[line] ?? NOT_DRAWN,
+      );
     }
     return found;
   }
@@ -195,10 +270,11 @@ export class Picture {
   /** "P0 (tank0)": who the object stands for in this line's band. */
   private label(object: number, name: string, line: number): string {
     const band = this.rows.find((r) => line >= r.firstLine && line <= r.lastLine)?.band;
-    const { actors, scores } = this.game.scene;
+    const { actors, scores, lanes } = this.game.scene;
     const holder = [
       ...actors.filter((a) => a.band === band).map((a) => a.name),
       ...scores.filter((s) => s.band === band).map((s) => `score ${s.name}`),
+      ...(lanes !== null && lanes.name === band ? [lanes.crosser.name, 'traffic'] : []),
     ].find((h) => this.bindings.get(h) === object);
     return holder ? `${name} (${holder})` : name;
   }

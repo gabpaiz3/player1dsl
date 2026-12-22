@@ -261,6 +261,10 @@ rules are lowered into vertical blank, after the clean-up line and before any po
   after the lane pointers only in a game with a `reaches` rule: the lane a hop entered this frame
   plus one, 0 for none. It is the lowering's byte, not a game variable, so the playtester never
   compares it.
+  Two `reaches` rules for one lane both fire on the arrival, in the order written: a `returns` in
+  the first does not stop the second, because what they read is the hop, not where the crosser
+  stands. (Lane crossing phase F, the coordinator's ruling on its open decision 4, 2026-12-21; the
+  playtester holds the ROM to it.)
 
 **The crosser-state invariant.** Every lane pointer the kernel stores, and every read it makes of
 the crosser's lane or x or a car's x, comes after all of that frame's vertical-blank rule code (the
