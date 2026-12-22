@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -327,8 +328,10 @@ describe('p1 check, p1 build --static and p1 build accept a lanes block and its 
   });
 
   // Phase D: every rule of the example is lowered. lanes-rules.test.ts holds
-  // what each one does; this holds that the command writes the ROM.
-  it("p1 build writes a 4096-byte ROM for the design's example", async () => {
+  // what each one does; this holds that the command writes THE ROM: the bytes
+  // the manifest records for the example's full build. A ROM of the right size
+  // with a rule silently dropped is a different ROM, and fails here.
+  it("p1 build writes the design's example's ROM, the manifest's frog-crossing-surface.bin", async () => {
     const out = join(mkdtempSync(join(tmpdir(), 'p1-')), 'frog.bin');
     const io = capture();
     const exit = await run(['build', FROG, '-o', out]);
@@ -336,7 +339,14 @@ describe('p1 check, p1 build --static and p1 build accept a lanes block and its 
     io.restore();
     expect(errors).toBe('');
     expect(exit).toBe(0);
-    expect(readFileSync(out).byteLength).toBe(4096);
+    const rom = readFileSync(out);
+    expect(rom.byteLength).toBe(4096);
+    const line = readFileSync('tests/goldens/roms.sha256', 'utf8')
+      .split('\n')
+      .find((l) => /^[0-9a-f]{64} {2}frog-crossing-surface\.bin$/.test(l.trim()));
+    expect(line).toBeDefined(); // testing.md 3: the manifest's line was found
+    const recorded = line?.trim().slice(0, 64);
+    expect(createHash('sha256').update(rom).digest('hex')).toBe(recorded);
   });
 
   it("p1 check's RAM map lists hopArrived for the example's reaches rule", async () => {
