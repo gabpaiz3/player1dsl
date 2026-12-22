@@ -116,6 +116,16 @@ describe('formatter: the lanes block', () => {
     expect(round(round(text))).toBe(round(text));
   });
 
+  /** The same program as the fixture, with its own header: examples/frog-crossing (phase E). */
+  it('reproduces the frog-crossing example byte for byte', () => {
+    const text = readFileSync(
+      fileURLToPath(new URL('../../../examples/frog-crossing/frog-crossing.p1', import.meta.url)),
+      'utf8',
+    );
+    expect(text).toContain('lanes road:'); // the file is the one meant (testing.md 3)
+    expect(round(text)).toBe(text);
+  });
+
   it('keeps a comment above a lane and above the crosser', () => {
     const src = [
       HEAD,

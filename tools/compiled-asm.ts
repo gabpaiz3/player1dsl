@@ -46,6 +46,16 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
   { name: 'compiled-tank-arena.static', p1: 'examples/tank-arena/tank-arena.p1', static: true },
   { name: 'compiled-rally', p1: 'examples/rally/rally.p1', static: false },
   { name: 'compiled-rally.static', p1: 'examples/rally/rally.p1', static: true },
+  {
+    name: 'compiled-frog-crossing',
+    p1: 'examples/frog-crossing/frog-crossing.p1',
+    static: false,
+  },
+  {
+    name: 'compiled-frog-crossing.static',
+    p1: 'examples/frog-crossing/frog-crossing.p1',
+    static: true,
+  },
   { name: 'compiled-rally-surface', p1: 'tests/fixtures/p1/rally-surface.p1', static: false },
   {
     name: 'compiled-rally-surface.static',

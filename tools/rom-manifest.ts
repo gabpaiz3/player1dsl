@@ -54,6 +54,8 @@ export const CASES: readonly RomCase[] = [
   { name: 'rally.static.bin', example: 'examples/rally', static: true },
   { name: 'tank-arena.bin', example: 'examples/tank-arena', static: false },
   { name: 'tank-arena.static.bin', example: 'examples/tank-arena', static: true },
+  { name: 'frog-crossing.bin', example: 'examples/frog-crossing', static: false },
+  { name: 'frog-crossing.static.bin', example: 'examples/frog-crossing', static: true },
   {
     name: 'frog-crossing-surface.bin',
     example: 'tests/fixtures/p1/frog-crossing-surface.p1',

@@ -1,9 +1,11 @@
 # The whole example from the lane-crossing design
 # (docs/superpowers/specs/2026-12-19-lane-crossing-design.md), which the
-# compiler's tests are written against. Kept in canonical form, so p1 fmt
-# reproduces it byte for byte. p1 check and p1 build --static accept it since
-# lane crossing's phase C, and a full build plays it, rules and all, since
-# phase D.
+# compiler's tests are written against. examples/frog-crossing/frog-crossing.p1
+# is the same program with its own header, and frog-crossing-behaviour.test.ts
+# holds the two to the same assembly: change both together. Kept in canonical
+# form, so p1 fmt reproduces it byte for byte. p1 check and p1 build --static
+# accept it since lane crossing's phase C, and a full build plays it, rules and
+# all, since phase D.
 game "Frog Crossing"
 target ntsc
 cartridge 4k

@@ -46,8 +46,9 @@ jobs:
       # See docs/testing.md.
       - run: npm test -- --reporter=default --reporter=github-actions
 
-  # Determinism and byte identity: tank-arena and rally, full and --static, each
-  # built twice in separate processes. The two ROMs and the two reports (what
+  # Determinism and byte identity: every example and fixture in CASES
+  # (tools/rom-manifest.ts), full or --static as listed, each built twice in
+  # separate processes. The two ROMs and the two reports (what
   # `p1 build` and `p1 check` print) must be identical, and the ROMs must match
   # tests/goldens/roms.sha256. A job of its own, so a red test suite does not hide
   # it or the other way round. A meant change regenerates the manifest with
