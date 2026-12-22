@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
  * What each name is for:
  *   - compiler: `check` and `build` make the game and the ROM under test;
  *     `layout` says which TIA object draws whom (a claim the ROM is held to);
- *     the rest are types of the IR and the ledger.
+ *     the rest are types of the IR and the ledger. The lanes names, `CrosserIr` to
+ *     `WhenReachesIr` and `Spacing`, are IR types too, for lane crossing's forms.
  *   - runtime/font: the digit art, which is data, on a path that loads no
  *     emitter.
  *   - node:os, node:child_process, node:url: how many cores there are, and playing
@@ -28,14 +29,24 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
     'layout',
     'ActorIr',
     'AssignRule',
+    'CrosserIr',
     'Edge',
     'GameIr',
+    'HopRule',
+    'LaneIr',
+    'LanesIr',
     'Ledger',
     'LedgerRow',
     'MoveRule',
     'PlayfieldIr',
+    'ReturnRule',
     'RuleAction',
     'ScoreIr',
+    'Spacing',
+    'TrafficIr',
+    'TrafficRule',
+    'WhenHitsIr',
+    'WhenReachesIr',
   ],
   '@player1dsl/emulator': ['FrameResult', 'Machine', 'Present'],
   '@player1dsl/runtime/font': ['DIGIT_FONT'],
@@ -102,6 +113,14 @@ function violations(text: string): string[] {
   for (const [other] of rest.matchAll(/\b(?:import|require)\s*\(\s*[^)]*\)?/g)) {
     found.push(other);
   }
+  // And `require.resolve` or `import.meta.resolve`, which can find a compiler file
+  // with no import to show it: every one is refused, one finding each. This does
+  // not catch `require['resolve']`, `import.meta['resolve']`, or a destructured
+  // `const { resolve } = require` or `import.meta`. Like the rest of the scan, it
+  // refuses the written forms and is not a sandbox.
+  for (const [other] of rest.matchAll(/\b(?:require|import\.meta)\.resolve\b/g)) {
+    found.push(other);
+  }
   // A child process runs this module and nothing else, and only by the real
   // `fileURLToPath`: imported under its own name, and not one written here.
   for (const local of processes) {
@@ -147,6 +166,8 @@ describe('the playtester is independent of the compiler', () => {
     ["import '@player1dsl/runtime';", '@player1dsl/runtime'],
     ['const { movementBounds } = await import(where);', 'import(where)'],
     ['const { rules } = require(where);', 'require(where)'],
+    ['const at = require.resolve(where);', 'require.resolve'],
+    ['const at = import.meta.resolve(where);', 'import.meta.resolve'],
   ])('refuses %s', (line, named) => {
     const found = violations(`import { build } from '@player1dsl/compiler';\n${line}\n`);
     expect(found).toHaveLength(1);

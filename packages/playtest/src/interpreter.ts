@@ -10,7 +10,11 @@
  *     a semantic, not an accident" (moves, then edge events, then the picture,
  *     then `hits`), "Signed state", and "The conditional: edge events" (once per
  *     contact, at the place the clamp rests);
- *   - `ir.ts`, for what each field means, the debounce flags included.
+ *   - `ir.ts`, for what each field means, the debounce flags included;
+ *   - for a lanes game, docs/superpowers/specs/2026-12-19-lane-crossing-design.md,
+ *     "What the new forms mean", and SPEC 4.4, "A full build plays" (lane crossing
+ *     phase D): traffic, hops, `reaches`, `returns` and `CROSSER hits traffic`.
+ *     Never the compiler's lowering of them.
  *
  * A DISAGREEMENT WITH A ROM IS A FINDING. Settle it from those texts; never
  * edit this file until the two agree.
@@ -22,15 +26,24 @@
 import type {
   ActorIr,
   AssignRule,
+  CrosserIr,
   Edge,
   GameIr,
+  HopRule,
+  LanesIr,
   LedgerRow,
   MoveRule,
+  ReturnRule,
   RuleAction,
+  TrafficIr,
+  WhenReachesIr,
 } from '@player1dsl/compiler';
 import { type Rests, restsOf, topLine } from './geometry.ts';
 
-/** What one joystick is doing. Opposite directions cannot be held at once. */
+/**
+ * What one joystick is doing. No joystick holds two opposite directions, and a
+ * `move` refuses them; a hop resolves them, because SPEC 4.4 says how.
+ */
 export interface Stick {
   readonly up: boolean;
   readonly down: boolean;
@@ -51,6 +64,96 @@ export const IDLE: Stick = { up: false, down: false, left: false, right: false }
 /** A one-digit score: adds wrap at ten (SPEC 7.1, and `digits` is always 1). */
 const SCORE_MODULUS = 10;
 
+/**
+ * Traffic x wraps at 160 (design: "X is 0 to 159", "a car leaving one edge appears
+ * at the other"; SPEC 4.4: "wrapping at 160").
+ */
+const TRAFFIC_MODULUS = 160;
+
+/** A sideways hop's pixels (design: "Left and right move 8 pixels, within x 0 to 149"). */
+const HOP_PIXELS = 8;
+/** SPEC 4.4: "a left hop from x below 8 or a right hop from x above 141 moves nothing". */
+const LEFT_HOP_FROM = 8;
+const RIGHT_HOP_UNTIL = 141;
+
+/** The joysticks a hop can read: any other control is `E702` (SPEC 4.4). */
+const HOP_CONTROLS: readonly string[] = ['joystick1', 'joystick2'];
+
+/** The name a `traffic` rule uses for every car in the block (design: "`traffic`"). */
+const TRAFFIC = 'traffic';
+
+/** Which of a stick's directions a hop takes, in the order SPEC 4.4 resolves them. */
+const HOP_ORDER = ['up', 'down', 'left', 'right'] as const;
+
+/**
+ * The refusals SPEC 4.4 says `E708` keeps, and `E702`, checked once when the
+ * interpreter is made, so that a bad IR never plays a frame. Each says "is not
+ * supported" with the SPEC's reason, as the compiler's refusals do.
+ */
+function refuseLanesForms(game: GameIr): void {
+  const lanesForms = (actions: readonly RuleAction[]) =>
+    actions.filter((a) => a.kind === 'traffic' || a.kind === 'hop' || a.kind === 'return');
+  const whens = [...game.collisions, ...game.touches, ...game.reaches];
+  const every = game.everyFrame.actions;
+  const refuse = (what: string, why: string) => {
+    throw new Error(`${what} is not supported: ${why}`);
+  };
+  if (game.scene.lanes === null) {
+    const found = [
+      ...lanesForms(every).map((a) => `"${a.kind}"`),
+      ...whens.flatMap((rule) => lanesForms(rule.actions).map((a) => `"${a.kind}"`)),
+      ...game.reaches.map(() => '"reaches"'),
+      ...game.collisions
+        .filter(({ a, b }) => a === TRAFFIC || b === TRAFFIC)
+        .map(() => '"hits traffic"'),
+    ];
+    if (found.length > 0) {
+      refuse(
+        `the lanes form ${found[0]}`,
+        'SPEC 4.4: "Any lanes form in a game with no lanes block is `E708` too"',
+      );
+    }
+    return;
+  }
+  for (const rule of whens) {
+    for (const action of rule.actions) {
+      if (action.kind === 'traffic' || action.kind === 'hop') {
+        refuse(
+          `"${action.kind}" in a "when" rule`,
+          'SPEC 4.4: "`E708` still refuses...`hops` or `traffic moves` inside any `when` rule"',
+        );
+      }
+    }
+  }
+  if (every.some((a) => a.kind === 'return')) {
+    refuse(
+      '"returns" in "every frame"',
+      'SPEC 4.4: "`E708` still refuses...`returns` in `every frame`"',
+    );
+  }
+  const hops = every.filter((a) => a.kind === 'hop');
+  if (hops.length > 1) {
+    refuse(
+      'a second "hops"',
+      'SPEC 4.4: "`E708` still refuses...a second `hops` rule for the crosser"',
+    );
+  }
+  if (every.filter((a) => a.kind === 'traffic').length > 1) {
+    refuse(
+      'a second "traffic moves"',
+      'SPEC 4.4: "`E708` still refuses...a second `traffic moves` rule, which would move each car twice a frame"',
+    );
+  }
+  for (const hop of hops) {
+    if (!HOP_CONTROLS.includes(hop.control)) {
+      refuse(
+        `a hop with "${hop.control}"`,
+        'SPEC 4.4: "The hop reads the joystick its own rule names...; any other control is `E702`"',
+      );
+    }
+  }
+}
+
 function unsupported(action: never): never {
   throw new Error(`the playtester has no meaning for the action ${JSON.stringify(action)}`);
 }
@@ -66,12 +169,25 @@ export class Interpreter {
   private readonly rests = new Map<string, Rests>();
   /** What has happened so far, so a soak can prove it was not idle. */
   readonly events = new Map<string, number>();
+  /** The scene's lanes block, or null. */
+  protected readonly lanes: LanesIr | null;
+  /**
+   * The lane a vertical hop entered this frame, or null. Fixed when the hop
+   * happens and cleared at the start of every frame: nothing a rule does changes
+   * it, so `reaches` reads the hop and not where the crosser stands (SPEC 4.4).
+   */
+  arrival: number | null = null;
 
   constructor(
     readonly game: GameIr,
     /** The ledger's rows: which scanlines each part of each band covers. */
     readonly rows: readonly LedgerRow[],
   ) {
+    refuseLanesForms(game);
+    this.lanes = game.scene.lanes;
+    // The crosser's held flag starts at its declared 1, as every variable starts at
+    // its declared value (SPEC 4.4: "starting at 1: the game starts as if the stick
+    // were held").
     for (const variable of game.variables) this.values.set(variable.name, variable.initial);
   }
 
@@ -94,8 +210,13 @@ export class Interpreter {
     return rests;
   }
 
-  /** Vertical blank: the moves, then the edge events. The picture shows the result. */
+  /**
+   * Vertical blank: the `every frame` actions in the order written, then the edge
+   * events, then the `reaches` rules (SPEC 4.3's fixed order of kinds). The
+   * picture shows the result.
+   */
   beforePicture(sticks: Sticks): void {
+    this.arrival = null;
     for (const action of this.game.everyFrame.actions) {
       switch (action.kind) {
         case 'move':
@@ -107,9 +228,14 @@ export class Interpreter {
         case 'add':
           throw new Error('the playtester has no meaning for an add in "every frame"');
         case 'traffic':
+          this.traffic();
+          break;
         case 'hop':
+          this.hop(action, this.stickFor(action, sticks));
+          break;
         case 'return':
-          throw new Error(`the playtester has no meaning yet for the lanes form "${action.kind}"`);
+          // Refused when the interpreter is made.
+          throw new Error('"returns" in "every frame" is not supported');
         default:
           unsupported(action);
       }
@@ -121,6 +247,14 @@ export class Interpreter {
       );
       const name = `${rule.actor} touches ${rule.edges.join(' or ')}`;
       this.oncePerContact(name, touching, rule.debounce, rule.actions);
+    }
+    // Every rule whose lane is this frame's arrival, in the order written, with no
+    // debounce: the arrival is the hop's, so a `returns` in one does not stop the next
+    // (SPEC 4.4; open decision 4 of lane crossing phase F's plan, accepted).
+    for (const rule of this.game.reaches) {
+      if (!this.arrivalFires(rule)) continue;
+      this.note(`fired: ${rule.actor} reaches ${this.laneName(rule.lane)}`);
+      this.perform(rule.actions);
     }
   }
 
@@ -136,6 +270,13 @@ export class Interpreter {
   afterPicture(overlap: (a: string, b: string) => boolean): void {
     for (const rule of this.game.collisions) {
       const name = `${rule.a} hits ${rule.b}`;
+      if (this.lanes !== null && rule.a === this.lanes.crosser.name && rule.b === TRAFFIC) {
+        // The crosser and every car share the lanes block, which is one band, so the
+        // pair is always asked about. One contact while it touches any car (design,
+        // "`frog hits traffic`"): the flag is not about which car.
+        this.oncePerContact(name, overlap(rule.a, TRAFFIC), rule.debounce, rule.actions);
+        continue;
+      }
       const together = this.actor(rule.a).band === this.actor(rule.b).band;
       this.oncePerContact(name, together && overlap(rule.a, rule.b), rule.debounce, rule.actions);
     }
@@ -158,6 +299,21 @@ export class Interpreter {
       return;
     }
     this.note(`fired: ${name}`);
+    this.afterHit(flag, this.perform(actions));
+  }
+
+  /**
+   * The contact flag after a firing: set, so the contact counts once, unless the
+   * firing returned the crosser. Design, "`returns` ends the contact": "A `hits`
+   * rule that returns the crosser leaves its contact flag clear"; SPEC 4.4, the same.
+   */
+  protected afterHit(flag: string, returned: boolean): void {
+    this.set(flag, returned ? 0 : 1);
+  }
+
+  /** A `when` rule's actions, in order. Says whether one of them returned the crosser. */
+  private perform(actions: readonly RuleAction[]): boolean {
+    let returned = false;
     for (const action of actions) {
       switch (action.kind) {
         case 'add':
@@ -168,15 +324,132 @@ export class Interpreter {
           break;
         case 'move':
           throw new Error('the playtester has no meaning for a move inside a "when" rule');
+        case 'return':
+          this.returnCrosser(action);
+          returned = true;
+          break;
         case 'traffic':
         case 'hop':
-        case 'return':
-          throw new Error(`the playtester has no meaning yet for the lanes form "${action.kind}"`);
+          // Refused when the interpreter is made.
+          throw new Error(`"${action.kind}" in a "when" rule is not supported`);
         default:
           unsupported(action);
       }
     }
-    this.set(flag, 1);
+    return returned;
+  }
+
+  /** The lanes block. Only a lanes form asks, and the constructor refused one without. */
+  private block(): LanesIr {
+    if (this.lanes === null) throw new Error('this game has no lanes block');
+    return this.lanes;
+  }
+
+  private crosser(): CrosserIr {
+    return this.block().crosser;
+  }
+
+  /** "goal", or "lane 3" for a lane with no name. */
+  private laneName(index: number): string {
+    return this.block().lanes[index]?.name ?? `lane ${index}`;
+  }
+
+  /** `traffic moves`: every traffic lane, in lane order. */
+  private traffic(): void {
+    for (const lane of this.block().lanes) {
+      const { traffic } = lane;
+      if (traffic === null) continue;
+      const x = this.get(traffic.variable);
+      const next = this.trafficStep(x, traffic);
+      const step = traffic.direction === 'right' ? x + traffic.speed : x - traffic.speed;
+      if (step !== next) this.note(`wrapped: ${traffic.variable}`);
+      this.set(traffic.variable, next);
+    }
+  }
+
+  /** One lane's x after a frame: its speed, either way, wrapping at 160. */
+  protected trafficStep(x: number, traffic: TrafficIr): number {
+    const step = traffic.direction === 'right' ? traffic.speed : -traffic.speed;
+    return (x + step + TRAFFIC_MODULUS) % TRAFFIC_MODULUS;
+  }
+
+  /** The joystick the hop's own rule names, not the crosser's `controls` (SPEC 4.4). */
+  private stickFor(rule: HopRule, sticks: Sticks): Stick {
+    if (rule.control !== 'joystick1' && rule.control !== 'joystick2') {
+      throw new Error(`a hop with "${rule.control}" is not supported`);
+    }
+    return sticks[rule.control];
+  }
+
+  /**
+   * One press is one hop (design): centred releases the stick; a press while it is
+   * held does nothing; a press while released holds it and is tried, and is used
+   * whether or not anything moves. Says whether a hop is to be tried.
+   */
+  protected gate(stick: Stick): boolean {
+    const { held } = this.crosser().state;
+    const pressed = stick.up || stick.down || stick.left || stick.right;
+    if (!pressed) {
+      this.set(held, 0);
+      return false;
+    }
+    if (this.get(held) !== 0) return false;
+    this.set(held, 1);
+    return true;
+  }
+
+  /**
+   * `CROSSER hops with joystickN`. Vertical first: up over down, and either one
+   * suppresses the sideways hop even when it moves nothing; then left over right
+   * (SPEC 4.4). A hop that would leave the lanes or the sides moves nothing.
+   */
+  protected hop(rule: HopRule, stick: Stick): void {
+    if (rule.actor !== this.crosser().name) {
+      throw new Error(`"${rule.actor}" is not the crosser of the lanes block`);
+    }
+    if (!this.gate(stick)) return;
+    const { state } = this.crosser();
+    const direction = HOP_ORDER.find((d) => stick[d]);
+    const lane = this.get(state.lane);
+    const x = this.get(state.x);
+    const last = this.block().lanes.length - 1;
+    let moved = false;
+    if (direction === 'up' && lane > 0) {
+      this.set(state.lane, lane - 1);
+      this.arrival = lane - 1;
+      moved = true;
+    } else if (direction === 'down' && lane < last) {
+      this.set(state.lane, lane + 1);
+      this.arrival = lane + 1;
+      moved = true;
+    } else if (direction === 'left' && x >= LEFT_HOP_FROM) {
+      this.set(state.x, x - HOP_PIXELS);
+      moved = true;
+    } else if (direction === 'right' && x <= RIGHT_HOP_UNTIL) {
+      this.set(state.x, x + HOP_PIXELS);
+      moved = true;
+    }
+    this.note(`${moved ? 'hopped' : 'blocked'}: ${direction}`);
+  }
+
+  /** Whether a `reaches` rule fires: its lane is the one this frame's hop entered. */
+  protected arrivalFires(rule: WhenReachesIr): boolean {
+    return this.arrival !== null && this.arrival === rule.lane;
+  }
+
+  /**
+   * Back to the x and lane the crosser was declared with, and nothing else: not
+   * the held flag, and not the arrival (design: "It does not release the stick";
+   * SPEC 4.4: "writes the crosser's x and lane, and nothing else").
+   */
+  protected returnCrosser(rule: ReturnRule): void {
+    const crosser = this.crosser();
+    if (rule.actor !== crosser.name) {
+      throw new Error(`"${rule.actor}" is not the crosser of the lanes block`);
+    }
+    this.set(crosser.state.x, crosser.x);
+    this.set(crosser.state.lane, crosser.lane);
+    this.note(`returned: ${crosser.name}`);
   }
 
   private add(variable: string, amount: number): void {
@@ -250,7 +523,7 @@ export class Interpreter {
     return actor;
   }
 
-  private note(event: string): void {
+  protected note(event: string): void {
     this.events.set(event, (this.events.get(event) ?? 0) + 1);
   }
 }
