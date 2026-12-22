@@ -88,6 +88,11 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
     p1: 'tests/fixtures/p1/lanes/one-score.p1',
     static: true,
   },
+  {
+    name: 'compiled-no-hud.static',
+    p1: 'tests/fixtures/p1/lanes/no-hud.p1',
+    static: true,
+  },
 ];
 
 /**
@@ -96,7 +101,6 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
  * own test, not this list's.
  */
 export const REFUSED_SCENES: readonly RefusedScene[] = [
-  { p1: 'tests/fixtures/p1/lanes/no-hud.p1', code: 'E518' },
   { p1: 'tests/fixtures/p1/lanes/one-lane.p1', code: 'E517' },
 ];
 

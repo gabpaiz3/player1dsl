@@ -264,6 +264,24 @@ describe('p1 check and p1 build --static accept a lanes block, and p1 build refu
     );
   });
 
+  // Phase C2: a lanes scene with no band of scores. Phase C refused it (E518).
+  it('p1 check accepts a lanes scene with no HUD, its crosser placed in vertical blank', async () => {
+    const io = capture();
+    const exit = await run(['check', 'tests/fixtures/p1/lanes/no-hud.p1']);
+    const out = io.out();
+    const errors = io.errors();
+    io.restore();
+    expect(errors).toBe('');
+    expect(exit).toBe(0);
+    const entry = out.split('\n').filter((line) => /^road\s+lane-entry\s/.test(line));
+    expect(entry).toHaveLength(1);
+    expect(entry[0]?.split(/\s+/)[2]).toBe('1');
+    expect(out).toContain('192 of 192 visible scanlines');
+    expect(out).toContain(
+      '  road     frog -> p0 (placed in vertical blank), traffic -> p1 (placed at each traffic boundary)',
+    );
+  });
+
   it('p1 check gives E515 with the line count for 20 lanes', async () => {
     const text = readFileSync(FROG, 'utf8');
     const all = text.split('\n');

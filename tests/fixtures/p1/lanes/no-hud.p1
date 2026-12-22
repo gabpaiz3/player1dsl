@@ -1,10 +1,10 @@
-# Refused with E518 in phase C: a lanes scene with no band. Lane crossing's
-# phase C draws lanes only below a band of scores; phase C2
-# (docs/superpowers/plans/2026-12-20-lane-crossing-phase-c2.md) draws them
-# without one, and reuses this file. It is frog-crossing-reference.p1 with
-# `band hud` removed, and with both `score ... += 1` actions removed, because
-# with the scores gone those actions are E208 in the checker, which would
-# hide E518.
+# A lanes scene with no band of scores. Lane crossing's phase C refused it
+# (E518); phase C2 (docs/superpowers/plans/2026-12-20-lane-crossing-phase-c2.md)
+# draws it, held to examples/frog-crossing/reference/lanes-no-hud.asm: one
+# entry line, then the lanes, the frog placed in vertical blank. It is
+# frog-crossing-reference.p1 with `band hud` removed, and with both
+# `score ... += 1` actions removed, because with the scores gone those actions
+# are E208 in the checker.
 game "Frog Crossing"
 target ntsc
 cartridge 4k

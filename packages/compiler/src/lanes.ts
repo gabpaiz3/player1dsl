@@ -104,6 +104,8 @@ export function laneContentFor(scene: SceneIr, group: RowGroup): LaneContent {
       part: 'entry',
       crosserColor: lanes.crosser.color,
       crosserX: lanes.crosser.state.x,
+      // The checker allows only one band beside lanes, a HUD of scores, above them.
+      hud: scene.bands.length > 0,
     };
   }
   const lane = lanes.lanes[group.lane ?? -1];

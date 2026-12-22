@@ -144,8 +144,9 @@ export type RowGroupKind =
   | 'entry'
   | 'loop'
   | 'transition'
-  // Lane crossing's lane kernel: the three lines after the HUD, a traffic
-  // lane's two boundary lines, and one lane's own height.
+  // Lane crossing's lane kernel: the lines before the first lane (three after
+  // a HUD, one with none), a traffic lane's two boundary lines, and one lane's
+  // own height.
   | 'lane-entry'
   | 'lane-boundary'
   | 'lane';
@@ -167,6 +168,15 @@ export const LANE_BOUNDARY_LINES = 2;
  * first one, and the comb line is the routine's second, not an extra line.
  */
 export const LANES_AFTER_HUD_LINES = 3;
+
+/**
+ * The line before the first lane when there is no HUD: visible line 0, in the
+ * scene's background. `LaneLines` opens with a WSYNC, so the line the VBLANK
+ * write begins is spent entering the loop and cannot be a lane line. The
+ * crosser is placed in vertical blank instead of here. MEASURED in
+ * examples/frog-crossing/reference/lanes-no-hud.asm (lane crossing, phase C2).
+ */
+export const LANES_NO_HUD_ENTRY_LINES = 1;
 
 /**
  * How an entry draws more than one copy of a sprite.

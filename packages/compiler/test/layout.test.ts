@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type Diagnostic, P1Error, parse } from '@player1dsl/parser';
+import { LANES_NO_HUD_ENTRY_LINES } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { checkLayout, kernelObjects } from '../src/build.ts';
 import { check } from '../src/check.ts';
@@ -219,7 +220,7 @@ describe('a band holding both scores and actors', () => {
  * Phase A refused every one with E515 here; phase C narrows E515 to shared
  * lanes shorter than their art (the ledger's), and adds the refusals below. A
  * test for one code uses a scene that passes every earlier stage: layout()
- * raises E518 and E502, buildLedger E503, E504 and E515, and checkLayout E516
+ * raises E502 (phase C raised E518 for a scene with no band; C2 draws it and retired the code), buildLedger E503, E504 and E515, and checkLayout E516
  * and E517 together.
  */
 describe('layout: a lanes block', () => {
@@ -243,16 +244,41 @@ describe('layout: a lanes block', () => {
     }
   };
 
-  it('E518 for a scene with no band, at the lanes block', () => {
-    const text = read(NO_HUD);
-    const found = refused(() => layout(game(text).scene));
-    expect(found.map((d) => d.code)).toEqual(['E518']);
-    expect(found[0]?.message).toBe('lanes block "road" needs a band of scores above it');
-    expect(found[0]?.hint).toContain('C2');
-    expect(found[0]?.hint).toContain('height');
-    const line = text.split('\n').indexOf('  lanes road:') + 1;
-    expect(line).toBeGreaterThan(0);
-    expect(found[0]?.span).toMatchObject({ line });
+  // Phase C refused this scene with E518; phase C2 draws it. Without a HUD,
+  // visible line 0 is one entry line (LaneLines' first WSYNC ends it), and the
+  // crosser is placed in vertical blank, as a first band's objects are.
+  it('lays out a scene with no band: one entry line, the crosser in vertical blank', () => {
+    expect(LANES_NO_HUD_ENTRY_LINES).toBe(1);
+    const { game: g, ir, ledger } = accepted(read(NO_HUD));
+    expect(ir.rowGroups[0]).toMatchObject({ kind: 'lane-entry', lines: LANES_NO_HUD_ENTRY_LINES });
+    expect(ir.vblank.map((b) => [b.holder, b.object, b.band])).toEqual([['frog', 'p0', 'road']]);
+    expect(ir.bindings.map((b) => [b.holder, b.object, b.band])).toEqual([
+      ['frog', 'p0', 'road'],
+      ['traffic', 'p1', 'road'],
+    ]);
+    expect(kernelObjects(ir, g.scene)).toBe(2);
+    // The predicted frame, in frame lines: 1 entry line, lanes of 18, lane 7
+    // of 9, the start of 24 (lanes-no-hud.asm's header).
+    expect(ledger.rows.map((r) => [r.kind, r.lane ?? null, r.lines, r.firstLine])).toEqual([
+      ['lane-entry', null, 1, 40],
+      ['lane', 0, 18, 41],
+      ['lane-boundary', 1, 2, 59],
+      ['lane', 1, 18, 61],
+      ['lane-boundary', 2, 2, 79],
+      ['lane', 2, 18, 81],
+      ['lane-boundary', 3, 2, 99],
+      ['lane', 3, 18, 101],
+      ['lane', 4, 18, 119],
+      ['lane-boundary', 5, 2, 137],
+      ['lane', 5, 18, 139],
+      ['lane-boundary', 6, 2, 157],
+      ['lane', 6, 18, 159],
+      ['lane-boundary', 7, 2, 177],
+      ['lane', 7, 9, 179],
+      ['lane-boundary', 8, 2, 188],
+      ['lane', 8, 18, 190],
+      ['lane', 9, 24, 208],
+    ]);
   });
 
   it('E502 for a HUD with no height beside lanes, naming the lanes block', () => {
@@ -329,6 +355,21 @@ describe('layout: a lanes block', () => {
     expect(found[0]?.message).toContain('frog');
     expect(() =>
       accepted(edit(read(REFERENCE), 'with car at 140', 'with car at 159')),
+    ).not.toThrow();
+  });
+
+  // With no HUD the crosser is placed in vertical blank by the same
+  // PosObjectX, so x 150 would cost a third line there: a 263-line frame.
+  it('E510 for a crosser at x 150 with no HUD', () => {
+    const found = refused(() =>
+      layout(
+        game(edit(read(NO_HUD), 'actor frog uses frog at 76', 'actor frog uses frog at 150')).scene,
+      ),
+    );
+    expect(found.map((d) => d.code)).toEqual(['E510']);
+    expect(found[0]?.message).toContain('frog is at x 150');
+    expect(() =>
+      accepted(edit(read(NO_HUD), 'actor frog uses frog at 76', 'actor frog uses frog at 149')),
     ).not.toThrow();
   });
 

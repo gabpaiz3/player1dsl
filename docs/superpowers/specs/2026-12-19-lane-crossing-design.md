@@ -264,9 +264,10 @@ This section is what the reference kernel, the compiler and the playtester must 
   traffic lane directly.
 - **After the HUD come three lines**, in this order: two in the scene's background, then one black.
 - **The HUD is drawn on the scene's background.** Objects sit at x + 3, as everywhere.
-- **Until phase C2, a lanes scene needs a band of scores above the lanes** (`E518`). The three
-  lines after the HUD, and vertical blank's clean-up of the lanes' leftovers, were measured only
-  after a score HUD; C2 draws lanes without one.
+- **With no HUD** (phase C2, 2026-12-21), one line comes before the first lane: visible line 0,
+  in the scene's background. The crosser is placed in vertical blank, and vertical blank still
+  undoes the lanes' leftovers. Measured in `examples/frog-crossing/reference/lanes-no-hud.asm`,
+  and seen in Stella; until C2 such a scene was refused (`E518`).
 - In a lane's height the lane colour fills every row, edge to edge.
 
 ## How it maps to the hardware
