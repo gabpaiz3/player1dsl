@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { type FrameResult, registerName } from '../src/index.ts';
-import { LANE_CASES, type LaneFrame } from './support/lane-cases.ts';
+import { LANE_CASES } from './support/lane-cases.ts';
 import { carAfter, readLanes, type Stick } from './support/lane-model.ts';
 import { LanePlay, type LanePlayOptions, patchOnce, withRules } from './support/lane-play.ts';
 import { referenceFrame } from './support/lane-reference.ts';
@@ -41,7 +41,6 @@ const NO_HUD_VARIANT = without(NO_HUD, '\nwhen frog reaches goal:\n  frog return
 const UP: Stick = { up: true };
 const DOWN: Stick = { down: true };
 const CENTRE: Stick = {};
-const times = <T>(n: number, ...items: T[]): T[] => Array.from({ length: n }, () => items).flat();
 
 const LANES = readLanes(REFERENCE);
 const TRAFFIC = LANES.flatMap((lane) =>

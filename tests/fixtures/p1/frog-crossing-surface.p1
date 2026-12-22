@@ -2,8 +2,8 @@
 # (docs/superpowers/specs/2026-12-19-lane-crossing-design.md), which the
 # compiler's tests are written against. Kept in canonical form, so p1 fmt
 # reproduces it byte for byte. p1 check and p1 build --static accept it since
-# lane crossing's phase C; a full build refuses its rules with E708 until
-# phase D lowers them.
+# lane crossing's phase C, and a full build plays it, rules and all, since
+# phase D.
 game "Frog Crossing"
 target ntsc
 cartridge 4k

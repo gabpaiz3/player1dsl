@@ -1771,6 +1771,33 @@ margin:** `nop`s after the down arm's first `inx` (only a down hop that moves ru
 `sta WSYNC` completing on cycle 30 + 2k. Predicted, and measured: k = 23 keeps all 288 sweep
 frames at 262; k = 24 makes exactly the 24 frames where a down hop moves 263 lines.
 
+**Vertical blank, in lines and cycles** (`budget.lines`, `budget.spent`), predicted and measured
+alike:
+
+| Scene, built in full | Clean-up | Positioning | Traffic | Hop | `reaches` | Lines of 36 | Cycles over the static build |
+|---|---|---|---|---|---|---|---|
+| `frog-crossing-reference.p1` | 1 | 5 | 7 | 3 | 1 | **17** | **340** (141 + 159 + 40), of 2356 available |
+| `frog-crossing-surface.p1` | 1 | 5 | 8 | 3 | 1 | **18** | **359** (160 + 159 + 40) |
+| `no-hud.p1` | 1 | 2 | 7 | 3 | 1 | **14** | |
+| `no-hud.p1` without `reaches` | 1 | 2 | 7 | 3 | 0 | **13** | |
+| one score, a 1-row sprite, 30 traffic lanes, hops | 1 | 2 | 30 | 3 | 0 | **36**, 262 lines run | |
+
+At 31 traffic lanes the same scene is `E705`: "the frame's rules need 34 scanlines on top of
+positioning's 3". Overscan is 1 line of 30 in every lanes scene with a hits rule.
+
+**The no-HUD `HMOVE` line with rules.** With 10 rule lines before positioning, the crosser's
+`HMOVE` line moves from frame line 6 to 16 and its cycles do not change: its `WSYNC` at clock
+**117** with the frog in lane 0 and **114** elsewhere, as C2 measured on line 6. The known-positive
+moves the whole of `lead` (`COLUP0` and lane 0's pointer setup) before the clean-up's `WSYNC`, as
+the plan writes it. That leaves `sta HMOVE` 3, `rts` 6, the tail's `lda` 2 and `ldx` 2 and `sta
+WSYNC` 3 on the line: 16 cycles, predicted clock **45** (the plan's reviewer's derivation; C2's 60
+moved the pointer setup alone, leaving `COLUP0`'s 5 cycles). Measured: **45**, and 262 lines.
+
+**ROM size.** Predicted about 272 bytes of rule code for the reference and 288 for the surface.
+Measured from `MainLoop.overscan`'s address in the full and static builds: **277** and **290**; the
+next `align 16` (`PosObjectX`) moves by **272** and **288**, which are the numbers the prediction
+had. Both fit, with the art page one page later (`$F500`).
+
 **The vertical hop's margin with `hopArrived`** (the plan's optional step): the same `nop`s, now
 completing on cycle 35 + 2k. Predicted and measured: k = 20 is 262 lines, k = 21 is 263 on a down
 hop that moves.
