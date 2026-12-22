@@ -20,7 +20,8 @@
     - `packages/emulator/test/`: `lanes-*.test.ts` (eight files), `positioning-gap.test.ts`, and `support/lane-model.ts`, `lane-reference.ts`, `lane-cases.ts`, `lane-play.ts`, `lane-trace.ts`, `lane-rows.ts`;
     - phase E's coming `packages/emulator/test/frog-crossing-behaviour.test.ts` and `support/lanes-shown.ts`;
     - `packages/compiler/test/`: `rules.test.ts`, `build.test.ts`, `check.test.ts`, `budget.test.ts`, `latches.test.ts`, `layout.test.ts`, `ledger.test.ts`, `support/lane-scenes.ts`;
-    - `packages/runtime/test/lanes.test.ts` and `entries.test.ts`.
+    - `packages/runtime/test/lanes.test.ts` and `entries.test.ts`;
+    - and any other test, tool or note that names lanes, frog or traffic, except the `.p1` fixtures: `packages/cli/test/cli.test.ts`, `tools/lanes-stella.ts`, `packages/runtime/test/select.test.ts` and the notes in `build/stella/` among them.
   - The builder must not open `examples/frog-crossing/reference/*.asm`; the phase B, C, C2 and D plans (`docs/superpowers/plans/2026-12-2*-lane-crossing-phase-{b,c,c2,d}.md`), which carry kernel and lowering code; `docs/kernel-measurements.md`'s section "The lanes rules"; or the phase D section of `docs/session-logs/2026-12-21.md`. Any fact this plan needs from them is quoted here.
   - The builders of Tasks 1 to 4 are given their own task and this plan's shared sections, not Task 5, whose table holds emitted assembly.
   - Emitted assembly is read only in Task 5, after the semantics are committed.
@@ -147,7 +148,7 @@ All of this is from the design's "The picture", which "the reference kernel, the
 | the lane bounds | `frog in lane <n> going <up\|down>` | crosser at x 76 in lane 0 and lane 1 going up, the last lane and the one above it going down | the same script | 4 × 12 = 48 |
 | the exhaustive gate | `gate <bits> from lane <n> held <h>`, `<bits>` the pressed directions in the order up, down, left, right joined by `+`, or `none` | all 16 combinations of the four bits, crosser at x 76: from **lane 0, lane 5 and the last lane** with `held` 0, and from lane 5 with `held` 1. **Every car is staged clear of the crosser** in the crosser's lane and both neighbours for all 4 frames, by search with `lanesTouching`, and the planner asserts the interpreter alone sees no hit in any gate run | that pattern for 2 frames, centred for 2 | 64 × 4 = 256 |
 | power-on holds | `power-on hold <dir>` | reset | `powerOn`, then the first 10 frames holding `up`, `down`, `left`, `right`, `up+right` or `up+left`; then centred 2, the same press 2, centred 2 | 6 × 16 = 96 |
-| hit by hopping in | `hop <up\|down> into lane <i> copy <k>` | crosser one lane below each traffic lane (all copies, k from 0) and one lane above (copy 0), at an x where `lanesTouching` says the hop lands on that copy this frame | `hop('up')` or `hop('down')`, then centred | 21 × 6 = 126 |
+| hit by hopping in | `hop <up\|down> into lane <i> copy <k>` | crosser one lane below each traffic lane (all copies, k from 0) and one lane above (copy 0), at an x where the hop lands on that copy this frame: the builder takes copy k's first pixel from `copyStarts`, after this frame's traffic step, picks the crosser's x over it, and checks it with `lanesTouching` | `hop('up')` or `hop('down')`, then centred | 21 × 6 = 126 |
 | hit by a car arriving | `lane <i> car arriving` | crosser in each traffic lane, a car copy 1 to 3 steps short of it | centred | 8 × 8 = 64 |
 | re-squash (semantics 7) | `re-squash` | crosser at its declared x in the lane directly above its starting lane, that lane's car 1 to 3 steps short of it | centred until the hit frame, then `hop('up')` on the next, then centred | 1 × 12 = 12 |
 | holding through a squash | `holding through a squash` | the same, with `held` 1 | up held 30 frames, then centred, then `hop('up')`, then centred | 1 × 40 = 40 |
@@ -266,6 +267,7 @@ E does not edit the design or its phase table, and touches nothing in `packages/
 - Modify: `packages/playtest/test/playtest-independence.test.ts` (the allowlist, and the `resolve` refusal of Step 3b)
 - Modify: `packages/playtest/test/support/playtest-corpus.ts` (two path constants)
 - Create: `packages/playtest/test/playtest-lanes-interpreter.test.ts`
+- Create: `packages/playtest/test/playtest-lanes-input.test.ts` (Step 0's pins; Tasks 3 and 4 add to it)
 
 **Interfaces:**
 - Consumes: the IR types `HopRule`, `TrafficRule`, `ReturnRule`, `TrafficIr`, `LaneIr`, `LanesIr`, `CrosserIr`, `WhenReachesIr`, `WhenHitsIr` and `Spacing`, from `@player1dsl/compiler`, as types.
@@ -281,6 +283,11 @@ E does not edit the design or its phase table, and touches nothing in `packages/
     - `afterHit(flag: string, returned: boolean): void`
   - `afterPicture(overlap)` keeps its signature. For the crosser's rule it asks `overlap(crosser, 'traffic')`.
 
+- [ ] **Step 0: Pin today's plans and events before touching any file of `packages/playtest/src`, on the base commit `20e68ae`.** Create `packages/playtest/test/playtest-lanes-input.test.ts` with two tests, for tank-arena and rally each:
+  - the sha256 (`node:crypto`) of `JSON.stringify(plan(subject, 1, 2000).map((run) => ({ ...run, start: run.start && [...run.start] })))`, since a `Map` stringifies as `{}`;
+  - the sha256 of `JSON.stringify([...soak(subject, 1, 2000).events].sort())`, and that its `failure` is null.
+
+  Each asserts the hex digest printed by running it once on the unmodified code, before Step 1 of this task. Commit it green: it is the baseline that "nothing changed for tank and rally" is held to, in Task 3 Step 5 and Task 4 Step 5.
 - [ ] **Step 1: Write the failing tests.** Use the style of `playtest-interpreter.test.ts`: an `Interpreter` built from `compileFile(LANES)`'s IR and ledger, with state set by hand and no ROM. The constants are `LANES = 'tests/fixtures/p1/frog-crossing-surface.p1'` and `LANES_REFERENCE = 'tests/fixtures/p1/frog-crossing-reference.p1'`. Every expected value is a literal, with the design or SPEC line it comes from in a comment.
 
 Traffic:
@@ -339,7 +346,7 @@ Events: the exact names listed under **Produces**.
 - [ ] **Step 3b: Refuse `require.resolve` and `import.meta.resolve` (the coordinator's ruling).** Today `violations()` returns `[]` for `const at = require.resolve(where);`, for `const at = import.meta.resolve(where);` and for `readFileSync(require.resolve(where))` (measured by the plan's review). Either can find a compiler file with no import to show it.
   - Add two rows to the first `it.each` of refused lines: `["const at = require.resolve(where);", 'require.resolve']` and `["const at = import.meta.resolve(where);", 'import.meta.resolve']`.
   - Run `npx vitest run packages/playtest/test/playtest-independence.test.ts`. Expected: exactly those two rows FAIL (each finds 0 violations, not 1).
-  - In `violations()`, after the `import(where)`/`require(where)` loop, refuse every `require.resolve` and `import.meta.resolve` in `rest`: `/\b(?:require|import\.meta)\.resolve\b/g`, one finding each. `simulate-cores.ts`'s Promise `resolve(` does not match, since the pattern needs the dot before `resolve`.
+  - In `violations()`, after the `import(where)`/`require(where)` loop, refuse every `require.resolve` and `import.meta.resolve` in `rest`: `/\b(?:require|import\.meta)\.resolve\b/g`, one finding each. `simulate-cores.ts`'s Promise `resolve(` does not match, since the pattern needs the dot before `resolve`. A comment above it says what it does not catch: `require['resolve']`, `import.meta['resolve']`, and a destructured `const { resolve } = require` or `import.meta`. Like the rest of the scan, it refuses the written forms and is not a sandbox.
   - Run the file again. Expected: PASS, the source scan included.
   - These are changes to an existing test, listed in the PR under **Changes to existing tests**.
 - [ ] **Step 4: Implement the semantics in `interpreter.ts`.**
@@ -402,7 +409,7 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
 
 **Files:**
 - Modify: `packages/playtest/src/picture.ts`, `packages/playtest/src/play.ts`, `packages/playtest/src/input.ts` (the `Run` type and `hop` only), `packages/playtest/src/index.ts`
-- Test: `packages/playtest/test/playtest-lanes-soak.test.ts` (the first `describe`); `packages/playtest/test/playtest-lanes-input.test.ts` (Step 0's pin)
+- Test: `packages/playtest/test/playtest-lanes-soak.test.ts` (the first `describe`); `packages/playtest/test/playtest-lanes-input.test.ts` (Task 1 Step 0's pins, and `hop`'s unit test)
 
 **Interfaces:**
 - Consumes: Tasks 1 and 2.
@@ -415,11 +422,6 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
   - `crosserHit(presence: Uint8Array, rows: readonly LedgerRow[]): boolean`, exported: P0 and P1 sharing a pixel on `lanesBlockLines` only;
   - `Picture`'s protected `laneArtTop` and `copyStarts`, which delegate to Task 2's functions.
 
-- [ ] **Step 0: Pin today's plans and events before touching `input.ts` or `play.ts`.** Create `packages/playtest/test/playtest-lanes-input.test.ts` with two tests, for tank-arena and rally each:
-  - the sha256 (`node:crypto`) of `JSON.stringify(plan(subject, 1, 2000).map((run) => ({ ...run, start: run.start && [...run.start] })))`, since a `Map` stringifies as `{}`;
-  - the sha256 of `JSON.stringify([...soak(subject, 1, 2000).events].sort())`, and that its `failure` is null.
-
-  Each asserts the hex digest printed by running it once on the unmodified code. Commit it green: it is the baseline that "nothing changed for tank and rally" is held to, in Task 3 Step 5 and Task 4 Step 5.
 - [ ] **Step 1: Write the failing tests.** Play the surface and the reference with hand-written runs, comparing every frame:
   - from reset, 400 frames centred. Lane 1's car wraps at least twice (*derivation*: a lap is 160 frames at speed 1);
   - from reset, `powerOn` up held for 40 frames, then `hop('up')` × 9 with 30 centred frames between hops;
@@ -437,9 +439,10 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
   - `fired: frog hits traffic` twice in the re-squash run, and once in the straddling run;
   - no `fired: frog hits traffic` in the reference's lanes 5, 4 and 3 run.
 
-  Two unit tests in the same file:
-  - `crosserHit` on a hand-made presence mask (262 × 160) with P0 and P1 sharing one pixel on line 45, in the surface's HUD, and nowhere else is false. The same pixel on line 60, lane 0, gives true. No legal scene lets digits touch (`E514`), so only a unit test can show the HUD's lines are left out.
-  - `formatFailure` of a failure whose run has `powerOn` up on joystick 1 contains `power-on: [1:up 2:-]`.
+  Three unit tests:
+  - in `playtest-lanes-input.test.ts`: `hop('up', 2, 3)` is two frames with only up pressed, then three centred, five in all; `hop(['up', 'right'])` is one frame of up+right, then one centred. A ROM run cannot catch a malformed `hop`, since both sides are given the same input;
+  - in `playtest-lanes-soak.test.ts`, `crosserHit` on a hand-made presence mask (262 × 160) with P0 and P1 sharing one pixel on line 45, in the surface's HUD, and nowhere else is false. The same pixel on line 60, lane 0, gives true. No legal scene lets digits touch (`E514`), so only a unit test can show the HUD's lines are left out.
+  - in the same file, `formatFailure` of a failure whose run has `powerOn` up on joystick 1 contains `power-on: [1:up 2:-]`.
 - [ ] **Step 2: Run them.** Run `npx vitest run packages/playtest/test/playtest-lanes-soak.test.ts`. Expected: FAIL. `Picture` expects no crosser and no traffic, or `restsOf`/`label` throws on `frog`.
 - [ ] **Step 3: Implement it.**
   - `Picture.expect` draws the HUD as today. It draws the crosser in its lane only, and every copy of every car, putting each pixel at `mod 160` so nothing spills to the next line.
@@ -449,14 +452,14 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
   - For a crosser's hit, `Pair` restricts the overlap to `lanesBlockLines`.
   - `Pair` builds the interpreter and the picture through `options`.
 - [ ] **Step 4: Settle every disagreement from the SPEC.** Run the same file. Expected: PASS. A disagreement is written into the session log with the side that lost before either side changes. Any fix to the compiler is outside this plan and is reported to the coordinator, not made here.
-- [ ] **Step 5: Run the whole package.** Run `npx vitest run packages/playtest`. Expected: PASS, with Step 0's four digests unchanged.
+- [ ] **Step 5: Run the whole package.** Run `npx vitest run packages/playtest`. Expected: PASS, with Task 1 Step 0's four digests unchanged.
 - [ ] **Step 6: Commit.** `feat(playtest): the lanes picture, power-on input, and a ROM played beside the interpreter`.
 
 ### Task 4: Input plans for lanes, and the corpus soak
 
 **Files:**
 - Modify: `packages/playtest/src/input.ts`, `packages/playtest/src/cli.ts`
-- Test: `packages/playtest/test/playtest-lanes-input.test.ts` (created in Task 3), `packages/playtest/test/playtest-lanes-soak.test.ts` (the second `describe`)
+- Test: `packages/playtest/test/playtest-lanes-input.test.ts` (created in Task 1), `packages/playtest/test/playtest-lanes-soak.test.ts` (the second `describe`)
 
 **Interfaces:**
 - Consumes: Tasks 1 to 3.
@@ -468,7 +471,7 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
   - `plan()` calls `planLanes()` first thing when `subject.game.scene.lanes` is set.
   - `CORPUS` gains `'tests/fixtures/p1/frog-crossing-surface.p1'`.
 
-- [ ] **Step 1: Check today's pins.** Task 3 Step 0 pinned the plans and events. Run that file again before editing. Expected: PASS.
+- [ ] **Step 1: Check today's pins.** Task 1 Step 0 pinned the plans and events. Run that file again before editing. Expected: PASS.
 - [ ] **Step 2: Write the failing tests.**
   - `taps` from one seed is identical twice, and its sticks total the frames asked for. In 10,000 frames:
     - there is at least one segment of each of the four kinds;
@@ -494,7 +497,7 @@ The `ledger` fields used are `band`, `kind` (`'lane-entry' | 'lane-boundary' | '
     It does not assert `held:` or `ended:`, which the corpus's returning hit rule cannot produce. Task 6's `hits-no-return` variant asserts those.
 - [ ] **Step 3: Run them.** Run `npx vitest run packages/playtest/test/playtest-lanes-input.test.ts packages/playtest/test/playtest-lanes-soak.test.ts`. Expected: FAIL, except the pinned digests.
 - [ ] **Step 4: Implement `taps`, `flatten` and `planLanes`** from "Input plans", and add the surface to `CORPUS`.
-- [ ] **Step 5: Run them, then the package.** Run the same two files, then `npx vitest run packages/playtest`. Expected: PASS, with Task 3 Step 0's four digests unchanged.
+- [ ] **Step 5: Run them, then the package.** Run the same two files, then `npx vitest run packages/playtest`. Expected: PASS, with Task 1 Step 0's four digests unchanged.
 - [ ] **Step 6: Measure for G.**
   - the staged frame count of `planLanes(surface, 1, 2000)`;
   - milliseconds a frame for the pair on the surface soak, and for the interpreter alone stepped with `lanesTouching`;
