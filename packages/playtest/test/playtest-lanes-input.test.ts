@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  compile,
   flatten,
   hop,
   IDLE,
@@ -17,6 +19,7 @@ import {
 } from '../src/index.ts';
 import {
   compileFile,
+  edited,
   LANES,
   RALLY,
   SOAK_FRAMES,
@@ -154,6 +157,9 @@ describe('the plan for a lanes game', () => {
     return fired;
   }
 
+  const named = (state: Interpreter, prefix: string) =>
+    [...state.events.keys()].filter((name) => name.startsWith(prefix));
+
   it('is what plan() gives for a lanes game', () => {
     expect(plan(surface, SOAK_SEED, SOAK_FRAMES)).toEqual(runs);
   });
@@ -237,6 +243,27 @@ describe('the plan for a lanes game', () => {
     if (run) expect(hits(run)).toHaveLength(2);
   });
 
+  // Design: "It does not release the stick, so holding up through a squash does not hop."
+  // The run is worth something only if the squash comes while up is held.
+  it('stages the hold through a squash so that it is squashed while held, and hops nowhere', () => {
+    const [run] = matching(/^holding through a squash$/);
+    expect(run).toBeDefined();
+    if (!run) return;
+    expect(run.start?.get('frog_held')).toBe(1);
+    const fired = hits(run);
+    expect(fired[0]).toBeLessThan(3);
+    const held = { ...run, input: run.input.slice(0, 30) };
+    expect(held.input.every(({ joystick1 }) => joystick1.up)).toBe(true);
+    const state = new Interpreter(surface.game, surface.ledger.rows);
+    for (const [name, value] of held.start ?? []) state.set(name, value);
+    for (const sticks of held.input) {
+      state.beforePicture(sticks);
+      state.afterPicture(() => lanesTouching(state, surface.game, surface.ledger.rows));
+    }
+    expect(named(state, 'hopped:')).toEqual([]);
+    expect(state.get('frog_lane')).toBe(9);
+  });
+
   it('stages each hop in so that it hits on the frame of the hop', () => {
     for (const run of matching(/^hop (up|down) into lane/))
       expect(hits(run), run.name).toEqual([0]);
@@ -244,5 +271,132 @@ describe('the plan for a lanes game', () => {
 
   it('is the same from the same seed', () => {
     expect(planLanes(surface, SOAK_SEED, SOAK_FRAMES)).toEqual(runs);
+  });
+});
+
+describe('the plan for an edited lanes game', () => {
+  // Phase F's variants are played through `planLanes`, so it must plan any lanes game
+  // the compiler builds, leaving out a stage only when what it needs is absent. With 0
+  // frames asked for, only the staged runs are planned.
+  const surfaceText = readFileSync(LANES, 'utf8');
+  const variant = (...edits: (readonly [string, string, number?])[]) =>
+    compile(
+      edits.reduce((text, [from, to, count]) => edited(text, from, to, count), surfaceText),
+      LANES,
+    );
+  const stages = (subject: Subject) => {
+    const runs = planLanes(subject, SOAK_SEED, 0);
+    const count = (pattern: RegExp) => runs.filter(({ name }) => pattern.test(name)).length;
+    return {
+      runs,
+      wrap: count(/^lane \d+ wrap from/),
+      gate: count(/^gate /),
+      hopIn: count(/^hop (up|down) into lane/),
+      arriving: count(/^lane \d+ car arriving$/),
+      resquash: count(/^re-squash$/) + count(/^holding through a squash$/),
+      reach: count(/^(reach|in) /),
+      fromACar: count(/^from a car into lane/),
+    };
+  };
+  const RESQUASH = 'when frog hits traffic:\n  score p1 += 1\n  frog returns to start\n';
+
+  it.each([
+    ['all-at-159', 'tests/fixtures/p1/lanes/all-at-159.p1'],
+    ['max-art', 'tests/fixtures/p1/lanes/max-art.p1'],
+    ['no-hud', 'tests/fixtures/p1/lanes/no-hud.p1'],
+    ['one-score', 'tests/fixtures/p1/lanes/one-score.p1'],
+    ['uneven', 'tests/fixtures/p1/lanes/uneven.p1'],
+  ])('plans every stage for %s', (_, file) => {
+    const found = stages(compileFile(file));
+    for (const [stage, count] of Object.entries(found)) {
+      if (stage === 'runs' || stage === 'fromACar') continue;
+      expect(count, stage).toBeGreaterThan(0);
+    }
+    expect(found.fromACar).toBe(0);
+  });
+
+  // hits-only and two-lanes have only a `hits` rule: no `traffic moves` and no `hops`,
+  // so nothing to stage, and their picture is left to open play. (one-lane is refused,
+  // `E517`, so never played.)
+  it.each([
+    ['hits-only', 'tests/fixtures/p1/lanes/hits-only.p1'],
+    ['two-lanes', 'tests/fixtures/p1/lanes/two-lanes.p1'],
+  ])('stages nothing for %s, which has neither traffic nor hops', (_, file) => {
+    const subject = compileFile(file);
+    expect(subject.game.everyFrame.actions).toEqual([]);
+    expect(stages(subject).runs).toEqual([]);
+  });
+
+  it('presses only joystick2 when the hop names it', () => {
+    const subject = variant(
+      ['controls joystick1', 'controls joystick2'],
+      ['hops with joystick1', 'hops with joystick2'],
+    );
+    const runs = planLanes(subject, SOAK_SEED, SOAK_FRAMES);
+    const pressed = (stick: Stick) => stick.up || stick.down || stick.left || stick.right;
+    const staged = runs.filter(({ name }) => !name.startsWith('open play'));
+    expect(staged.length).toBeGreaterThan(100);
+    expect(staged.some((run) => run.input.some(({ joystick2 }) => pressed(joystick2)))).toBe(true);
+    for (const run of staged) {
+      expect(
+        run.input.some(({ joystick1 }) => pressed(joystick1)),
+        run.name,
+      ).toBe(false);
+      if (run.powerOn) expect(pressed(run.powerOn.joystick1), run.name).toBe(false);
+    }
+  });
+
+  it('plans a game with no scores', () => {
+    const subject = variant(
+      [
+        '  band hud height 12:\n    score p0 at (60, 2) digits 1 start 0 color hud\n    score p1 at (92, 2) digits 1 start 0 color hud\n\n',
+        '',
+      ],
+      ['  score p1 += 1\n', ''],
+      ['  score p0 += 1\n', ''],
+    );
+    expect(subject.game.scene.scores).toEqual([]);
+    expect(stages(subject).resquash).toBe(2);
+  });
+
+  it('plans a start in a middle lane, emptied, with the lane above it for the re-squash', () => {
+    const subject = variant(
+      [
+        'lane color asphalt with car at 80 color yellow moving right speed 3',
+        'lane mid color asphalt',
+      ],
+      ['in start', 'in mid'],
+      ['frog returns to start', 'frog returns to mid', 2],
+    );
+    expect(subject.game.scene.lanes?.crosser.lane).toBe(5);
+    const found = stages(subject);
+    expect([found.resquash, found.arriving]).toEqual([2, 7]);
+    const [resquash] = found.runs.filter(({ name }) => name === 're-squash');
+    expect(resquash?.start?.get('frog_lane')).toBe(4);
+  });
+
+  it('plans no re-squash when the lane above the start is emptied', () => {
+    const subject = variant([
+      'lane color asphalt with car at 140 color yellow moving left speed 2 copies 2 wide',
+      'lane color asphalt',
+    ]);
+    const found = stages(subject);
+    expect([found.resquash, found.arriving]).toEqual([0, 7]);
+  });
+
+  // Design, "`frog hits traffic`": "While the crosser is still touching any car, it is one
+  // contact, even if it hops from one car straight into another."
+  it('plans a hop from one car into another when a hit does not return the frog', () => {
+    const subject = variant([RESQUASH, 'when frog hits traffic:\n  score p1 += 1\n']);
+    const found = stages(subject);
+    expect([found.fromACar, found.resquash]).toEqual([7, 0]);
+  });
+
+  it('plans no hits when there is no hit rule', () => {
+    const subject = variant([`${RESQUASH}\n`, '']);
+    expect(subject.game.collisions).toEqual([]);
+    const found = stages(subject);
+    expect([found.hopIn, found.arriving, found.resquash, found.fromACar]).toEqual([0, 0, 0, 0]);
+    expect(found.gate).toBe(64);
   });
 });

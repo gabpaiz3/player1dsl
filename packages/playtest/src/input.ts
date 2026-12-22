@@ -604,6 +604,8 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
   const hopRule = game.everyFrame.actions.find((a): a is HopRule => a.kind === 'hop');
   const control = hopRule?.control === 'joystick2' ? 'joystick2' : 'joystick1';
   const hitRule = game.collisions.find((c) => c.a === crosser.name && c.b === 'traffic');
+  /** Whether anything moves the cars. Without it no car wraps or arrives. */
+  const moving = game.everyFrame.actions.some((a) => a.kind === 'traffic');
   const returns = hitRule?.actions.some((a) => a.kind === 'return') ?? false;
   const on = (stick: Stick): Sticks =>
     control === 'joystick1'
@@ -639,7 +641,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
     Array.from({ length: TRAFFIC_XS }, (_, d) => (from + d) % TRAFFIC_XS);
 
   // Each traffic lane at the distinct values around its wrap.
-  for (const { index, traffic } of trafficLanes) {
+  for (const { index, traffic } of moving ? trafficLanes : []) {
     const s = traffic.speed;
     const near =
       traffic.direction === 'right'
@@ -747,7 +749,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
 
     // Hit by hopping in: onto each copy from below, and onto the first from above.
     k = 0;
-    for (const { index, traffic } of trafficLanes) {
+    for (const { index, traffic } of hitRule ? trafficLanes : []) {
       const ways = [
         ...Array.from({ length: traffic.copies }, (_, copy) => ['up', index + 1, copy] as const),
         ['down', index - 1, 0] as const,
@@ -781,7 +783,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
   }
 
   // Hit by a car arriving, 1 to 3 steps short of the crosser standing in its lane.
-  trafficLanes.forEach(({ index, traffic }, k) => {
+  (moving && hitRule ? trafficLanes : []).forEach(({ index, traffic }, k) => {
     const input = centred(ARRIVING_FRAMES);
     const steps = random.between(1, STEPS_SHORT.length);
     const order = [steps, ...STEPS_SHORT.filter((s) => s !== steps)];
@@ -807,7 +809,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
 
   // The re-squash (the plan's semantics 7), and the same with the stick held through it.
   const above = lanes[crosser.lane - 1]?.traffic;
-  if (hopRule && returns && above) {
+  if (hopRule && moving && returns && above) {
     const steps = random.between(1, STEPS_SHORT.length);
     const order = [steps, ...STEPS_SHORT.filter((s) => s !== steps)];
     const at = (car: number, held: number) =>
