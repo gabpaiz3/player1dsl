@@ -17,7 +17,7 @@
 - `docs/testing.md`, all of it;
 - `examples/rally/README.md` and `packages/emulator/test/rally-behaviour.test.ts`: the precedent, introduced in commit `3757460`.
 
-**Branch `lane-crossing-phase-e` from a freshly fetched `origin/main`** at `20e68ae` or later. Run `npm install` in the fresh worktree first.
+**Branch `lane-crossing-phase-e` from a freshly fetched `origin/main`** at `20e68ae` or later. Run `npm ci` in the fresh worktree first, as CI does. `npm install` rewrites `package-lock.json`; if it is run, restore the lockfile, and stage files by name.
 
 ## Global Constraints
 
@@ -34,7 +34,7 @@
 - **Original game.** Use no commercial game's name, art or level layout.
   - SPEC §9 gives the genre's lineage as "Freeway-like".
   - This example's art is drawn in this repository, and its layout is its own: eight lanes in alternating directions at mixed speeds and copies, one frog, no river, no timer and no median.
-  - The README says so. A reviewer checks it.
+  - The README names no commercial game: it cites SPEC §9's template, as rally's does. A reviewer checks it.
 - **Never skip, focus or delete a test.** Do not hand-edit the count line in `docs/testing.md`.
 - **Predictions first.** Each test is committed with its expected values before anything that makes it pass. Most pass on arrival, because the game already exists. Each one's known-positive must fail, and that red is what is watched.
 
@@ -63,7 +63,7 @@
 
 ## Measured before writing (scratch build of the example, 2026-12-21)
 
-All of these were run in the emulator. The frame convention is rally's `play()`: two `runFrame()`s settle after power-on, and **frame i is the i-th traced frame after them, counted from 0**. In frame i, a car's x is `x₀ ± speed × (i + 2)` mod 160, because the rules ran in both settle frames. It is drawn at pixel `(x + 3) mod 160`.
+All of these were run in the emulator. The frame convention is rally's `play()`: two `runFrame()`s settle after power-on, and **frame i is the i-th traced frame after them, counted from 0**. In frame i, a car's x is `x₀ ± speed × (i + 2)` mod 160. The rules ran i + 2 times by then: the first settle frame runs only the reset (phase D, measured), and the second settle frame and frames 0 to i each run them once. It is drawn at pixel `(x + 3) mod 160`.
 
 | What | Measured |
 |---|---|
@@ -133,7 +133,7 @@ Labels such as `.hp1Pressed`, `.rc0Done` and `.ra0_0Ok` are this build's. Read t
 - [ ] **Watch the inventories go red.** Run `npx vitest run packages/assembler/test/dasm-parity.test.ts`.
   - "every committed .p1 is either compiled or refused" names `examples/frog-crossing/frog-crossing.p1 is neither compiled nor refused`.
   - "every example is in the ROM manifest CASES" names both its missing cases.
-  - Record both messages.
+  - The other three tests in that `describe` reuse the same lists, so expect all five to go red. Record each message.
 - [ ] Add the two `COMPILED_SCENES` entries after rally's, and the two `CASES` entries after tank-arena's. Run the parity test again: green.
 - [ ] Run `npm run rom-manifest`: it names the two new ROMs. Run `npm run rom-manifest -- --write`.
   - The diff adds `frog-crossing.bin` with `45b267e1…` and `frog-crossing.static.bin` with `9f7de4ea…`, and changes no line.
@@ -189,9 +189,10 @@ Labels such as `.hp1Pressed`, `.rc0Done` and `.ra0_0Ok` are this build's. Read t
 **Steps.** Write every test below, with its known-positive, and run them. The tests pass on arrival, and each known-positive must fail as the table under "Measured" says. Each known-positive's first assertion is that its patch matched once.
 
 - [ ] **"the example and the surface fixture compile to the same assembly"**. Copy rally's test, with `expect(source).toContain('; lane 8')` as its guard.
-  - **Known-positive:** the example's text with lane 5's `speed 3` changed to `speed 2` compiles to assembly that differs, and the first differing line is within lane 5's traffic fragment.
+  - **Known-positive:** the example's text with lane 5's `speed 3` changed to `speed 2` compiles to assembly that differs. Measured: the first differing line is line 176, `; lane 5's traffic, right at speed 3`, which becomes `speed 2`.
 - [ ] **T1, "draws the frog whole, in exactly one lane, at the pixel the machine holds, on every frame"**. It runs through `play(ALT)`.
-  - **Known-positive:** a copy of frame 0's writes with one `GRP0` write of `$FF` added in lane 4's horizontal blank makes `shownLanes` throw, naming two lanes.
+  - **Known-positive:** take a copy of frame 0's writes. Insert a `GRP0` write of `$FF` directly after the kernel's own `GRP0` write on frame line 130 (lane 4), with the same line, clock and pixel. A write placed before the kernel's own would be overwritten, and nothing would fail.
+  - `shownLanes` must throw, naming two lanes. Measured: `drawn()` then reports frog rows in lanes 4 and 9, lane 4's on line 130.
 - [ ] **T2, "every car steps by its own speed, its own way, wrapping at 160, in its colour and copies"**, on every frame of `ALT`.
   - Each car's pixel is `((x₀ ± speed × (i + 2)) mod 160 + 3) mod 160`.
   - Every lane wraps at least once in the 500 frames. Count a frame-to-frame jump of more than 100 pixels as a wrap.
@@ -209,7 +210,7 @@ Labels such as `.hp1Pressed`, `.rc0Done` and `.ra0_0Ok` are this build's. Read t
   - **Known-positive:** set the flag after the return. The test names frame 61.
   - **Decoder check:** `contactIgnoringCopies` disagrees with the score, first on frame 57 (Review Focus 2). This proves the copies path is exercised, not the ROM.
 - [ ] **T5, "both counters wrap from 9 to 0 on screen"**. The right digit reads 9 on frame 77 and 0 on 78. The left reads 9 on 493 and 0 on 494.
-  - **Known-positive:** `cmp #11` in the goal rule. The test names frame 494's left digit.
+  - **Known-positive:** `cmp #11` in the goal rule. `shownLanes` throws on the unreadable glyph, so `play(ALT, patch)` never returns. Write it as an expected throw whose message names frame 494.
 - [ ] **T6, "a stick held up from frame 0 hops once, and holding it through the squash does not hop again"**.
   - Up is held for 60 frames. The frog is in lane 8 on frames 0 to 27 and at the start on frames 28 to 59.
   - The right digit is 0 through frame 27 and 1 from frame 28.
@@ -217,7 +218,7 @@ Labels such as `.hp1Pressed`, `.rc0Done` and `.ra0_0Ok` are this build's. Read t
 - [ ] **T7, "sideways in the start lane: one hop a press, 8 pixels, stopping at 7 and 151"**. Use the start-lane script from "Measured", expecting 71 × 20, then 71, 63, … 7, 7, then 15, … 151, 151. The frog is in the start lane on every frame.
   - **Known-positive:** the debounce skipped. The test names frame 1 at 63.
 - [ ] **T8, "an idle player scores nothing, and the frog stays at the start"**, over 600 frames.
-  - **Known-positive:** the hits rule's `bpl .hit0NoContact` becomes `bmi .hit0NoContact`, anchored on `bit CXPPMM`. Measured: the right digit reads 1 on frame 0. The settle frames' overscan has already scored, which was predicted for frame 1.
+  - **Known-positive:** the hits rule's `bpl .hit0NoContact` becomes `bmi .hit0NoContact`, anchored on `bit CXPPMM`. Measured: the right digit reads 1 on frame 0. The second settle frame's overscan has already scored; frame 1 was predicted.
 - [ ] Run `npx vitest run packages/emulator/test/frog-crossing-behaviour.test.ts`, then `npm test`. Commit: "Play examples/frog-crossing with the joystick and read it off the screen".
 
 ### Task 3: The design note
@@ -225,7 +226,7 @@ Labels such as `.hp1Pressed`, `.rc0Done` and `.ra0_0Ok` are this build's. Read t
 **Files:** create `examples/frog-crossing/README.md`, in `examples/rally/README.md`'s shape. SPEC §9 asks for its physical constraints, its rendering plan, the build command, the controls, and a deliberate diagnostic. Every number in it comes from the "Measured" section above, or from `p1 check`.
 
 - [ ] **Its sections:**
-  - one line on the game, and its lineage: SPEC §9's "Freeway-like" crossing game, with its own art and layout.
+  - one line on the game, and its genre as rally's README gives its own: "the genre SPEC §9 calls `frog-crossing`". Name no commercial game. Say that the art and layout are this repository's own.
   - **Build and play:** `p1 check`, `p1 build` and `sh scripts/stella.sh examples/frog-crossing`. Joystick 1 is the arrow keys.
   - **The rules:**
     - one press is one hop, and the stick must be centred between hops;
@@ -249,7 +250,7 @@ Labels such as `.hp1Pressed`, `.rc0Done` and `.ra0_0Ok` are this build's. Read t
 - [ ] **`README.md`** (root): "Two games build today" becomes three, linking the new README. Add one clause to Status: a `lanes` block, hops and traffic.
 - [ ] **`docs/SPEC.md`**:
   - §10's tree: `frog-crossing/` with `frog-crossing.p1` and `reference/`, marked **(exists)**.
-  - §9's row says the example demonstrates "object priority", which it does not. Proposed: "a `lanes` block, one player object reused for all traffic, hops". This is an open decision, below.
+  - §9's row says the example demonstrates "object priority", which it does not. Replace it with "a `lanes` block, one player object reused for all traffic, hops", **unless the coordinator objects** (open decision 4).
 - [ ] **`docs/testing.md`**:
   - a row for `frog-crossing-behaviour.test.ts`;
   - the rows of `format.test.ts`, `cli.test.ts` and `dasm-parity.test.ts`, whose "17 today" becomes 19;
@@ -308,7 +309,7 @@ The user's answers are recorded by the coordinator. This plan claims none of the
 1. **The example is the design's program verbatim** (Decision 1), not a variant. The recommendation is verbatim.
 2. **Whether the implementation PR merges before or after the user has played it.** Rally's phase E merged with its Stella review done. The coordinator decides.
 3. **A change the review asks for**, such as a speed, the number of lanes or a colour, changes the example and, through the same-assembly contract, the surface fixture. That moves phase D's pinned values, two manifest pairs and F's corpus. The recommendation is a follow-up branch after E, not an edit inside E.
-4. **SPEC §9's row**, "object priority" replaced by what the example shows. This is a wording change to the specification.
+4. **SPEC §9's row**, "object priority" replaced by what the example shows. This is a wording change to the specification, applied by default unless the coordinator objects.
 5. **Duplicate hashes in the manifest** (Decision 3). The recommendation is to keep both pairs.
 
 ## Overlap with phase F
