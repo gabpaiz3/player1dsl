@@ -286,4 +286,29 @@ describe('what the cars cover, and whether the frog touches one', () => {
   ])('the frog %s', (_, values, touching) => {
     expect(lanesTouching(state(values), surface.game, surface.ledger.rows)).toBe(touching);
   });
+
+  // Each art is centred in its own lane, so the frog and the car need not start on one
+  // line. Derivation: lane 1 is lines 73-88, so the frog's 8 rows start at 73 + 4 = 77
+  // and the car's 6 at 73 + 5 = 78 (laneArtTop above). One full row each, both at x 0:
+  // they meet only if those rows are drawn on the same line.
+  it.each([
+    ['its second row, on line 78, touches the car`s first, on line 78', [0, 255], true],
+    ['its first row, on line 77, does not touch the car`s first, on line 78', [255], false],
+  ])('the frog drawn by %s', (_, frogRows, touching) => {
+    const rows = (lit: readonly number[], length: number) =>
+      Array.from({ length }, (_, i) => lit[i] ?? 0);
+    const game: GameIr = {
+      ...surface.game,
+      sprites: surface.game.sprites.map((sprite) => ({
+        ...sprite,
+        rows: rows(sprite.name === 'frog' ? frogRows : [255], sprite.rows.length),
+      })),
+    };
+    expect(game.sprites.map(({ name, rows: art }) => [name, art.length])).toEqual([
+      ['frog', 8],
+      ['car', 6],
+    ]);
+    const values = { frog_lane: 1, frog_x: 0, traffic_x_1: 0 };
+    expect(lanesTouching(state(values), game, surface.ledger.rows)).toBe(touching);
+  });
 });
