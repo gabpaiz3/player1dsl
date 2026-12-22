@@ -168,6 +168,23 @@ describe('the lane sizes the ledger must have', () => {
     );
     expect(named(surface.game, rows)).toEqual(['height of lane 9', 'lines of the lane entry']);
   });
+
+  // Design: "`lanes NAME:` holds `lane` lines, drawn from the top down"; SPEC 4.4: "`lane`
+  // lines drawn from the top down". Lanes 2 and 3 have the same height and both have
+  // traffic, so swapped with their boundaries every size and boundary still holds.
+  it('names lanes drawn out of order, though every size is right', () => {
+    const rows = [...surface.ledger.rows];
+    const at = (kind: LedgerRow['kind'], lane: number) =>
+      rows.findIndex((row) => row.kind === kind && row.lane === lane);
+    const two = at('lane-boundary', 2);
+    const three = at('lane-boundary', 3);
+    expect([two, at('lane', 2), three, at('lane', 3)]).toEqual([two, two + 1, two + 2, two + 3]);
+    const [b2, l2, b3, l3] = rows.slice(two, two + 4);
+    if (!b2 || !l2 || !b3 || !l3) throw new Error('lanes 2 and 3 are not in the ledger');
+    rows.splice(two, 4, b3, l3, b2, l2);
+    const swapped = resized(rows, () => undefined);
+    expect(named(surface.game, swapped)).toEqual(['order of the lanes']);
+  });
 });
 
 describe('where art and copies are drawn', () => {

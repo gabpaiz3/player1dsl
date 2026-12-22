@@ -158,6 +158,14 @@ export function wrongLaneSizes(game: GameIr, rows: readonly LedgerRow[]): Disagr
     const wanted = lane.traffic === null ? 'none' : `${BOUNDARY_LINES} lines, just above it`;
     size(`boundary above lane ${i}`, wanted, actual);
   }
+  // Drawn from the top down (design: "`lanes NAME:` holds `lane` lines, drawn from the
+  // top down"; SPEC 4.4): down the screen, the lane rows are lanes 0, 1, 2 and so on.
+  // A boundary is held to sit just above its own lane, above.
+  const order = rows
+    .filter((r) => r.kind === 'lane')
+    .sort((p, q) => p.firstLine - q.firstLine)
+    .map((r) => String(r.lane));
+  size('order of the lanes', lanes.map((lane) => lane.index).join(', '), order.join(', '));
   // A lane or boundary row for a lane the `.p1` does not have.
   for (const row of rows) {
     if (row.kind !== 'lane' && row.kind !== 'lane-boundary') continue;
