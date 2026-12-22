@@ -14,8 +14,16 @@ import {
   type Stick,
   type Sticks,
   type Subject,
+  soak,
 } from '../src/index.ts';
-import { compileFile, LANES, LANES_REFERENCE, SOAK_TIMEOUT } from './support/playtest-corpus.ts';
+import {
+  compileFile,
+  LANES,
+  LANES_REFERENCE,
+  SOAK_FRAMES,
+  SOAK_SEED,
+  SOAK_TIMEOUT,
+} from './support/playtest-corpus.ts';
 
 /**
  * A lanes ROM played beside the interpreter, every frame compared: RAM, the picture,
@@ -238,6 +246,40 @@ describe('a lanes ROM played beside the interpreter, by hand-written runs', () =
       expect(events.get('fired: frog reaches goal')).toBe(2);
       const after = seen as Interpreter | null;
       expect([after?.get('p0_score'), after?.get('p1_score')]).toEqual([1, 1]);
+    },
+    SOAK_TIMEOUT,
+  );
+});
+
+describe('the lanes corpus soak', () => {
+  // CI's soak: 2,000 frames of each lanes fixture from seed 1, staged runs then open
+  // play, every frame compared. Each event below is something the plan exists to
+  // reach; a soak that never reached it would agree about nothing. `held:` and `ended:`
+  // are not asked for: the corpus's hit rule returns the frog, so no contact lasts.
+  it.each([
+    ['the surface', surface],
+    ['the reference', reference],
+  ])(
+    'agrees on %s for 2,000 frames from seed 1, and reaches every event',
+    (_, subject) => {
+      const result = soak(subject, SOAK_SEED, SOAK_FRAMES);
+      expect(result.failure && formatFailure(result.failure)).toBeNull();
+      expect(result.frames).toBe(SOAK_FRAMES);
+      const { events } = result;
+      const traffic = (subject.game.scene.lanes?.lanes ?? []).flatMap(({ traffic }) =>
+        traffic ? [traffic.variable] : [],
+      );
+      expect(traffic.length).toBeGreaterThan(0);
+      const wanted = [
+        ...traffic.map((variable) => `wrapped: ${variable}`),
+        ...['up', 'down', 'left', 'right'].flatMap((d) => [`hopped: ${d}`, `blocked: ${d}`]),
+        'fired: frog reaches goal',
+        'fired: frog hits traffic',
+        'returned: frog',
+        'wrapped: p0_score',
+        'wrapped: p1_score',
+      ];
+      expect(wanted.filter((event) => !events.has(event))).toEqual([]);
     },
     SOAK_TIMEOUT,
   );
