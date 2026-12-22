@@ -87,6 +87,7 @@
    - In a `hits` rule whose actions include a return, `lowerCollision` omits the `lda #1 / sta <debounce>` after the actions. That path runs only when the flag was 0, so it stays 0.
    - In a `reaches` rule, the next overscan clears the flag anyway, because the start lane has no traffic (`E233`). So no write is needed there.
 5. **`E708` still refuses these** (narrowed, with a new hint):
+   - any lanes form (`traffic moves`, `hops`, `returns`, or a `reaches` rule) in a game whose `scene.lanes` is null. The checker never lets one through. A hand-built IR can, and `build.test.ts`'s seven tank-arena rows do exactly that. A lowering that emitted `[]` there would be the silent drop those rows exist to catch, so all seven rows keep their assertions;
    - `hops` and `traffic moves` inside any `when` rule;
    - `returns` in `every frame`. No game in the design needs it, and a rule that undoes every hop is more likely a mistake;
    - a second `hops` rule for the crosser. One press is one hop, and two rules would read the stick twice.
@@ -94,7 +95,9 @@
    Two `traffic moves` rules are allowed. They move each car twice a frame, which is what they say.
 6. **The hop reads the control its own rule names.** The crosser's `controls` attribute is not read by the lowering, as with an actor's `moves with`. Phase A's plan left this open. A control that is not a joystick is `E702`, reused from `lowerMove`.
 7. **Opposite bits together, which no joystick can produce:** up beats down, and left beats right.
-8. **`CycleBudget` gains `lines`** (vertical blank's charged lines: clean-up, positioning, rules and glyph lines). **`BuildResult` gains `overscanLines`.** Tests read the charged lines from these, not from the emitted text. No existing test compares a budget with `toEqual`.
+8. **`CycleBudget` gains `lines`** (Task 1): vertical blank's charged lines, which are clean-up, positioning, rules and glyph lines. **`BuildResult` gains `overscanLines`** (Task 3). Tests read the charged lines from these, not from the emitted text. No existing test compares a budget with `toEqual`.
+   - **What charges what.** Every rule fragment is charged by `ruleLines`, one line per `sta WSYNC`, and gated by `E706`, which allows at most 76 cycles a fragment. Vertical blank's lines are then gated by `checkBudget`'s `E705`, which allows at most 36. Overscan's lines are gated by `build()`'s own `E705`, which allows fewer than 30.
+   - The visible region's line ledger (`ledger.ts`, 192 lines) gains no row and changes no row. The rules run only in blank.
 9. **The split with E and F.**
    - **D:** the lowering, its cycle pins, and emulator tests on fixtures and in-test variants. They may read and write RAM, as `rally-rules.test.ts` does.
    - **E:** `examples/frog-crossing/frog-crossing.p1` and its README, and behaviour tests from joystick scripts that read the trace only, as `rally-behaviour.test.ts` does. Also the example in `CASES`, and the Stella review with the user.
@@ -124,6 +127,78 @@ The predicted WSYNC clock is (P + 2) × 3. It uses phase C's measured rule: a st
 | `when frog reaches goal` with `score p0 += 1` and `returns`: `lda hopArrived / cmp #1 / bne`, the actions, then `sta WSYNC` | 1 | **40** | 33 | 105 |
 | `when frog hits traffic` with `score p1 += 1`, `returns`, `CXCLR` and no flag set (overscan) | 1 | **56** (`hits-only.p1`'s is 51 today, and stays 51) | 42 | measured only: overscan's first line starts after the `VBLANK` write |
 
+**The hop, exactly as costed** (joystick 1, last lane 9, with `hopArrived`). The pins above are sums of this text. It is pasted because the signature and tests do not determine it. A different sequence that is also correct would turn the pin red. So a change here re-derives the pin, P and the clock in the same commit, and never edits a pin alone. Lines marked `[a]` exist only with `hopArrived`. Joystick 2 uses `ora #$F0` and the masks `$01`, `$02`, `$04` and `$08`.
+
+```asm
+; frog hops with joystick1 within road      -- the gate: 49
+    lda #0                  ; [a]
+    sta hopArrived          ; [a] no lane entered yet this frame
+    lda SWCHA
+    ora #$0F                ; only joystick1's bits count; a released bit is 1
+    cmp #$FF
+    bne .hp0Pressed
+    ldx #0
+    stx frog_held           ; centred: the next press hops
+    beq .hp0Gate            ; always
+.hp0Pressed
+    ldx frog_held
+    beq .hp0Fresh
+    lda #$FF                ; held since the last press: no hop this frame
+    bne .hp0Gate            ; always
+.hp0Fresh
+    ldx #1
+    stx frog_held           ; the press is used, hop or not
+.hp0Gate
+    tay                     ; Y carries the stick to the next two fragments
+    sta WSYNC
+;                                           -- vertical: 60
+    tya
+    and #$10                ; up
+    bne .hp0Down
+    ldy #$FF                ; up or down wins: no sideways hop
+    ldx frog_lane
+    beq .hp0VDone           ; the top lane: nothing, and the press is used
+    stx hopArrived          ; [a] the old lane is the new lane + 1
+    dex
+    stx frog_lane
+    jmp .hp0VDone
+.hp0Down
+    tya
+    and #$20                ; down
+    bne .hp0VDone
+    ldy #$FF
+    ldx frog_lane
+    cpx #9                  ; the last lane
+    bcs .hp0VDone
+    inx
+    stx frog_lane
+    inx                     ; [a]
+    stx hopArrived          ; [a] the new lane + 1
+.hp0VDone
+    sta WSYNC
+;                                           -- sideways: 50
+    tya
+    and #$40                ; left
+    bne .hp0Right
+    lda frog_x
+    cmp #8
+    bcc .hp0HDone           ; x - 8 would leave the screen
+    sbc #8                  ; carry is set
+    sta frog_x
+    jmp .hp0HDone
+.hp0Right
+    tya
+    and #$80                ; right
+    bne .hp0HDone
+    lda frog_x
+    cmp #142
+    bcs .hp0HDone           ; x + 8 would pass 149
+    adc #8                  ; carry is clear
+    sta frog_x
+.hp0HDone
+    sta WSYNC
+```
+
 **Vertical blank, in lines** (`budget.lines`):
 
 | Scene | Clean-up | Positioning | Traffic | Hops | `reaches` | Total of 36 |
@@ -147,7 +222,7 @@ The design derived 18 or 19, without the clean-up line that phase C added and wi
 
 | Rule | The model (from the `.p1` text and the design, in `lane-model.ts`) | The picture |
 |---|---|---|
-| `traffic moves` | `trafficAfter`: (x ± speed × n) mod 160, from each `lane` line's own literals | `lanes.asm` run on the model's x, through `compareLaneFrames` (Tasks 2 and 4) |
+| `traffic moves` | `carAfter`: (x ± speed × n) mod 160, from each `lane` line's own literals (`readLanes`) | `lanes.asm` run on the model's x, through `compareLaneFrames` (Tasks 2 and 4) |
 | `hops` | `hop()`, written from the design's five bullets, and hand-written tables beside it | the same, on the model's lane and x |
 | `reaches`, `returns` | the design's sentences, as expected scores and positions written into each test | the frog's lanes counted from `GRP0` in the trace (Task 4) |
 | the contact flag | the review's case, as a frame script | the frog's lane read from the trace |
@@ -168,7 +243,7 @@ Each one is the emitted source patched, then reassembled. Each test first assert
 | A stick held at power-on that hops (held starts at 0) | the power-on test | 2 |
 | A diagonal that moves both ways (no `ldy #$FF`) | Review Focus 1 | 2 |
 | `reaches` firing twice (`hopArrived` not reset) | "standing in the goal scores once" | 3 |
-| `reaches` read from the lane (`lda frog_lane`) | the sideways hop in the goal, and `reaches start` after a return | 3 |
+| `reaches` read from the lane (`lda frog_lane`), patched into each rule in turn | the sideways hop in the goal; `reaches start` after a return | 3 |
 | The flag set after a return | Review Focus 4: the squash on the next frame | 3 |
 | `returns` that releases the stick | "holding up through a squash" | 3 |
 | Lane 0's crosser pointer taken before the rules (the C2 hazard) | both halves of the invariant | 4 |
@@ -216,8 +291,10 @@ Each one is the emitted source patched, then reassembled. Each test first assert
 - Produces, in `rules.ts`: `lowerTraffic(lanes: LanesIr, label: string): string[]`. It emits one fragment per lane with traffic, top down, each ending `sta WSYNC`, each commented with the lane's index, direction and speed.
 - Produces, in `support/lane-model.ts`. It imports nothing from `@player1dsl/compiler`, `@player1dsl/parser` or `@player1dsl/runtime`, and a test holds that:
   - `readLanes(text: string): ModelLane[]`, with `ModelLane { index; traffic: { x; direction: 'left' | 'right'; speed } | null }`. It is read from the `.p1` text with its own regex, one per `lane` line in the `lanes` block.
-  - `trafficAfter(lane: ModelLane, frames: number): number`, which is (x ± speed × frames) mod 160, never negative.
-- Produces, in `support/lane-play.ts`: `class LanePlay`. Its constructor takes `(text: string, options?: { settle?: number })`, where `settle` defaults to 2 idle frames. It has:
+  - `carAfter(x: number, traffic: { direction: 'left' | 'right'; speed: number }, frames: number): number`, which is (x ± speed × frames) mod 160, never negative. It takes its start x, because every test stages its own.
+- Produces, in `build.ts`: `CycleBudget.lines: number` (Decision 8).
+- `lowerRules` raises `E708` for any lanes form when `game.scene.lanes` is null (Decision 5), before it lowers anything.
+- Produces, in `support/lane-play.ts`: `class LanePlay`. Its constructor takes `(text: string, options?: { settle?: number })`, where `settle` defaults to 2 idle frames. **The rules run during those frames**, so every test stages the RAM it counts from after settling. It has:
   - `read(name)` and `write(values)`, by the ROM's own symbols (as in `rally-rules.test.ts`'s `Run`);
   - `frame(stick?: Stick): FrameResult`, traced, with `Stick = { up?, down?, left?, right? }` on joystick 1. It records the frame's length;
   - `withRules(text, rules)`, which replaces everything from `\nevery frame:` to the end, after asserting that the section is there.
@@ -227,21 +304,29 @@ Each one is the emitted source patched, then reassembled. Each test first assert
   - **`rules.test.ts`:**
     - "a right-moving car's fragment costs 21 worst-case cycles, and a left-moving car's 19". Use `fragmentCosts` with the RAM's zero page, and pin both numbers exactly.
     - "one fragment per traffic lane, top down": 7 fragments for the reference's lanes.
-    - "every branch in lowered rule code lands in its own fragment". For each `b..` in `lowerRules`' output, the label it names comes after it and before the next `sta WSYNC`. Run it over tank-arena, rally and, from Task 4, the lanes fixtures. **Known-positive:** a hand-written list in which `bcc` names a label past a `sta WSYNC`, which it names.
+    - "no branch or jump in lowered rule code leaves its fragment".
+      - This covers each of `bcc bcs beq bne bmi bpl bvc bvs jmp`, listed by name: `bit` is not a branch.
+      - The label each names must come after it, and before the next `sta WSYNC`.
+      - It reads the output of every lowering function `rules.test.ts` already builds (moves, velocity, touches, collision), and each new one as its task adds it.
+      - **Known-positive:** a hand-written list in which `bcc` names a label past a `sta WSYNC`. The test names it. So does a `jmp` there.
   - **`build.test.ts`:**
-    - Replace the row "a traffic move in every frame" in `build refuses the lanes rule forms with E708, until phase D` with "a traffic move in a hits rule is still E708". That row exists already, so the change removes the every-frame row.
-    - Add "the reference .p1 with only `traffic moves within road` builds, and its vertical blank is 13 lines": 1 + 5 + 7.
+    - All seven rows of `build refuses the lanes rule forms with E708, until phase D` stay, assertions unchanged. They use tank-arena's IR, which has no lanes block, so each is now refused by Decision 5's first bullet.
+    - Watch each go red with the null-lanes refusal deleted.
+    - Rename the `describe` to `build refuses a lanes form with E708 where nothing lowers it`, and rewrite its comment to say why.
+    - Add "the reference .p1 with only `traffic moves within road` builds, and its vertical blank is 13 lines": 1 + 5 + 7, read from `budget.lines`.
   - **`lanes-rules.test.ts`, "traffic":**
     - "readLanes finds 10 lanes and 7 with traffic in the reference .p1". This is the extraction guard.
-    - "each car is where the model says, every frame for 400 frames". Use the reference with only `traffic moves`. For all 7 lanes, `traffic_x_<i>` equals `trafficAfter(lane, n)`.
-      - 400 frames crosses 160 at every speed: right at speed 1 wraps on frame 160, left at speed 1 from 20 on frame 21.
+    - "each car is where the model says, every frame for 400 frames". Use the reference with only `traffic moves`.
+      - After settling, write each `traffic_x_<i>` back to its authored x.
+      - Then, after frame n, `traffic_x_<i>` equals `carAfter(authored x, traffic, n)` for all 7 lanes.
+      - 400 frames crosses 160 at every speed: lane 1 (right, speed 1, from 0) wraps on frame 160, and lane 2 (left, speed 1, from 20) on frame 21.
       - Assert that each lane wrapped at least once, so the test cannot pass on cars that never reach an edge.
     - "a car is drawn where its x says, on the frame it wraps". Use phase C's `laneRows` and `Objects` presence. The first pixel is (x + 3) mod 160 on the wrap frame and on the frames before and after.
     - **Review Focus 5:** "every x from 0 to 159, at speeds 1, 2 and 3, both ways, moves to (x ± s) mod 160 in one frame". It uses six variants of the reference, each giving lane 1 one speed and direction. Stage `traffic_x_1` = x, run one frame, and read. That is 960 frames.
     - "every frame of the 400 is 262 lines, 3/37/192/30".
 - [ ] Known-positives. Each is the emitted source patched, reassembled and run. Assert first that the patch matched exactly once.
   - `cmp #160` changed to `cmp #161` in lane 1's fragment. The 400-frame test names lane 1 on the frame x would wrap (159 to 160). Record what that frame looks like: its length, and where the car is drawn.
-  - `adc #160` changed to `adc #161` in lane 2's fragment. The sweep names lane 2, x 0, speed 1 left: 1, not 159.
+  - `adc #160` changed to `adc #161` in the sweep's left, speed-1 variant. From x 0, 0 − 1 is 255 with the carry clear, and 255 + 161 is 160. So the sweep names lane 1, x 0: 160, not 159.
   - `nop`s added to lane 1's fragment, before its `sbc #160` (on the wrap path only). On the wrap path the store completes on cycle 19 + 2k.
     - **Predicted at k = 28:** cycle 75, clock 222, and the frame stays 262.
     - **At k = 29:** cycle 77, past 76. That frame alone is 263 lines, and the 262 check names it.
@@ -272,9 +357,7 @@ Each one is the emitted source patched, then reassembled. Each test first assert
     - "the hop's fragments are adjacent, and only they write Y between the gate's `tay` and the sideways fragment's `sta WSYNC`".
     - "joystick2's gate keeps the low nibble". The `ora` constant is `$F0`, and the masks are `$01`, `$02`, `$04` and `$08`.
     - "a hop with paddle1 is E702".
-  - **`build.test.ts`:**
-    - Remove the row "a hop in every frame". It is now lowered, and tank-arena's IR has no crosser for it.
-    - Add "a second hops rule is E708, naming it" and "a hop in a hits rule is still E708".
+  - **`build.test.ts`:** add "a second hops rule is E708, naming it", and "a hop in a hits rule of the reference .p1 is E708". The second is the lanes-scene twin of the kept tank-arena row.
   - **`lanes-rules.test.ts`, "hops".** The variant is the reference with only `frog hops with joystick1 within road`. No traffic moves, there is no `reaches`, and no hits rule. Every expected value comes from `hop()`, and the tables below are written by hand as well. The test asserts both agree.
     - "held up for 20 frames from the start lane hops once: 9 → 8".
     - "up, centred, up, centred … nine times reaches lane 0, and a tenth up does nothing".
@@ -289,15 +372,22 @@ Each one is the emitted source patched, then reassembled. Each test first assert
       - Up+left from centre moves the lane and not x. Down+right likewise.
     - "a stick held from power-on does not hop". `LanePlay` with `settle: 0`, the stick up from the first `runFrame`, for 30 frames: `frog_lane` stays 9.
     - "after the hop, frog_held is 1 exactly when a direction is pressed". Check every frame of the runs above.
-    - "the frog is drawn where the model says on every frame". Compare the full build's frame with `lanes.asm` run on the model's lane and x, through phase C's `runLaneCase` and `compareLaneFrames`. Extend the support to take a stick and a frame count, without changing its existing signature.
-    - **The 262 sweep:** every one of the 16 values of joystick 1's nibble, with held 0 and 1, at lanes 0, 5 and 9 and x 4, 76 and 148, is 262 lines. That is 288 frames.
+    - "the frog is drawn where the model says on every frame".
+      - Compare each frame n of the full build with the **first** traced frame of a separate `runLaneCase` of `lanes.asm`. That run is staged at the model's lane and x after frame n, with the cars at their authored x.
+      - Use `compareLaneFrames`.
+      - Never compare against the reference's second frame: the reference does not move, so its frames do not advance with the build's.
+    - **The sweep:** every one of the 16 values of joystick 1's nibble, with held 0 and 1, at lanes 0, 5 and 9 and x 4, 76 and 148. That is 288 single frames.
+      - Each is 262 lines.
+      - Lane, x and held after it equal `hop()`'s.
+      - That covers a refused diagonal: up+left at lane 0, and down+right at lane 9.
 - [ ] Known-positives, patched into the emitted source. Assert first that each patch matched once.
   - `ldx frog_held` in the gate replaced by `ldx #0`: the debounce skipped. "Held up for 20 frames" names more than one hop. This patch also turns the Review Focus 2 test red, and that is stated in a comment.
   - The reset's `frog_held` store changed from 1 to 0: "held from power-on" names a hop on frame 1.
   - The `ldy #$FF` in the up arm removed: "up+left" names x changing.
   - `nop`s after the first `inx` in the down arm, which runs only on a down hop that moves. The store completes on cycle 35 + 2k.
     - **Predicted at k = 20:** cycle 75, and still 262 lines.
-    - **At k = 21:** cycle 77, so 263 lines on the down-hop frame alone. The sweep names that frame and no other.
+    - **At k = 21:** cycle 77, so 263 lines on every sweep frame where a down hop moves, and only those.
+    - There are 24 of them: the 4 nibbles with down pressed and up released, held 0, at lanes 0 and 5, at 3 values of x. The other 264 stay 262.
 - [ ] Record each fragment's measured WSYNC clock, its maximum over the sweep, beside its P and predicted clock in `kernel-measurements.md`.
 - [ ] Run and see them fail. Commit the tests. Implement `lowerHop`, the `hop` case of `every frame`, and the second-rule refusal. Run `npm test` and `npm run rom-manifest`. Commit.
 
@@ -316,6 +406,7 @@ Each one is the emitted source patched, then reassembled. Each test first assert
   - `hits` passes `endsContact: rule.actions.some((a) => a.kind === 'return')`;
   - `every frame` keeps `E708` for `return`;
   - `allocateGameRam` appends `hopArrived` after `LANE_POINTERS` when `game.reaches.length > 0`;
+  - `BuildResult.overscanLines: number` (Decision 8), the overscan rule lines as charged;
   - `LANES_UNLOWERED` becomes: "`hops` and `traffic moves` run in `every frame`, and `returns` in a `when` rule".
 
 **Steps:**
@@ -326,8 +417,8 @@ Each one is the emitted source patched, then reassembled. Each test first assert
     - "its hits rule, with the return, is 56, and hits-only's is still 51".
     - "lowerCollision without endsContact is unchanged". Use the rally surface's text, before and after.
   - **`build.test.ts`:**
-    - Remove the rows "a return in a hits rule" and "a reaches rule". Both are now lowered on a lanes scene, and tank-arena's IR has no crosser.
-    - Keep "a return in every frame", now under the narrowed hint.
+    - The seven tank-arena rows stay as they are (Task 1).
+    - Add "a return in every frame of the reference .p1 is E708, with the narrowed hint".
     - Add "the reference .p1 builds in full, with 17 vertical-blank lines and 1 overscan line".
     - Add "hopArrived is allocated after lanePtr1Hi when there is a reaches rule, and not otherwise. p1 check's RAM map lists it too".
   - **`lanes-rules.test.ts`, "reaches and returns":**
@@ -336,7 +427,9 @@ Each one is the emitted source patched, then reassembled. Each test first assert
       - "standing in the goal for 30 frames scores once";
       - "a sideways hop in the goal, and a refused up, score nothing";
       - "a down hop out of the goal and back in scores again".
-    - **Review Focus 3**, in the reference with `when frog reaches start: score p1 += 1` added: "p1 stays 0 through 5 goal crossings", because `returns` is not reaching. **Known-positive:** a variant where the crosser hops down into start from lane 8 scores p1.
+    - **Review Focus 3:** "p1 stays 0 through 5 goal crossings", because `returns` is not reaching.
+      - The variant is the reference with its `traffic moves` and its hits rule removed: the hits rule scores p1 too. `when frog reaches start: score p1 += 1` is added after `reaches goal`.
+      - **That the rule can fire at all:** in the same variant, a down hop from lane 8 into the start scores p1.
     - "a reaches rule with no hops rule never fires, over 60 frames" (`hopArrived` stays 0).
     - "holding up through a squash does not hop".
       - The frog is in lane 8, held from its last hop, and a car is staged to run into it.
@@ -350,7 +443,8 @@ Each one is the emitted source patched, then reassembled. Each test first assert
     - "one contact while hopping from car to car". The variant's hits rule only scores, and nothing moves. Lanes 2 and 3 have cars at the frog's x. The frog hops 3 → 2 while touching, which is one score. **Known-positive:** with an empty lane between, it is two.
 - [ ] Known-positives, patched into the emitted source:
   - The gate's write of 0 to `hopArrived` removed: "standing in the goal" names more than one score.
-  - `lda hopArrived / cmp #1` replaced by `lda frog_lane / cmp #0`. A lane compare fires on the sideways hop, and in the `reaches start` test.
+  - The goal rule's `lda hopArrived / cmp #1` replaced by `lda frog_lane / cmp #0`: the sideways hop in the goal names a second score.
+  - Separately, the start rule's `lda hopArrived / cmp #10` replaced by `lda frog_lane / cmp #9`: "p1 stays 0 through 5 goal crossings" names p1 rising after a return.
   - `lda #1 / sta frog_traffic_hit` restored after the return in the hits rule: Review Focus 4 names the missed squash on frame N + 1.
   - `lda #0 / sta frog_held` added to `returns`: "holding up through a squash" names a hop.
 - [ ] Run and see them fail. Commit the tests. Implement. Run `npm test` and `npm run rom-manifest`: no existing line changes, and `hits-only.bin` is unchanged. Commit.
@@ -367,11 +461,12 @@ Each one is the emitted source patched, then reassembled. Each test first assert
     - "E705 at 31 traffic lanes, with its message, and 30 build at 36 lines". Build the scene in the test: one score and a 1-row sprite.
   - **`cli.test.ts`:** replace "p1 build refuses it with E708, naming the reaches rule" with "p1 build writes a 4096-byte ROM for the design's example": exit 0, no errors, 4096 bytes. Update the `describe` title and its comment, which say a full build refuses.
   - **`lanes-game.test.ts`:**
-    - "a full build of the reference matches lanes.asm in all 44 cases, on the first traced frame, given the model's RAM".
-      - Each case's cars are advanced one frame by `trafficAfter`.
+    - "a full build of the reference matches lanes.asm in all 44 cases, given the model's RAM".
+      - The build's first traced frame is compared with the first traced frame of `lanes.asm`, through `compareLaneFrames`.
+      - `lanes.asm` is staged with each car at `carAfter(case x, traffic, 1)`.
       - The stick is centred, so nothing hops.
-      - Uses `compareLaneFrames`.
-      - On the second frame, only cases where the reference's first frame left the P0/P1 latch clear are compared. Assert that at least 30 such cases are found.
+      - The build's second frame is compared the same way, against a **separate** reference run staged at `carAfter(case x, traffic, 2)`. The reference never moves, so its own second frame is not the build's.
+      - The second frame is compared only where the build's first frame left the P0/P1 latch clear, because a hit returns the frog. Assert that at least 30 cases qualify.
     - **The invariant, static half:** "in every lanes full build's source, no read of frog_lane, frog_x or traffic_x_<i>, and no store to lanePtr0 or lanePtr1, comes before the last line of the blank rules, except inside the rules".
     - **The invariant, frame half:** "a hop into the goal and out of it draws the frog in exactly one lane on every frame". Use the reference with a `reaches goal` that only scores. Script: lane 1, up (into the goal), centre, down (out of it), centre, up. Count the lanes in which `GRP0` is non-zero, through `laneRows` and the ledger's rows. The count is exactly 1 on every frame, and that lane is the model's.
     - **Known-positive for both halves**, patched into the emitted source:
@@ -400,7 +495,7 @@ Each one is the emitted source patched, then reassembled. Each test first assert
 - [ ] **SPEC:**
   - §4.3's order paragraph: add `reaches` after `touches`, and the design's frame order.
   - §4.4's lanes paragraphs: a full build plays, `hopArrived`, and the crosser-state invariant.
-  - §13: `E708`'s lanes sentence narrowed to the four remaining refusals (Decision 5), and `E702` for a hop.
+  - §13: `E708`'s lanes sentence narrowed to the refusals in Decision 5, and `E702` for a hop.
 - [ ] **`kernel-measurements.md`**, "The lanes rules": the fragment table with each measurement beside its prediction, the clock offset, and the vertical-blank lines.
 - [ ] **`testing.md`:**
   - new rows for `lanes-rules.test.ts` and `lanes-game.test.ts`;
@@ -409,12 +504,14 @@ Each one is the emitted source patched, then reassembled. Each test first assert
   Leave the count line alone.
 - [ ] **Session log:** the decisions above, and every prediction a measurement contradicted, with both recorded.
 - [ ] Run `npm run check`. Push, check `git rev-parse HEAD origin/lane-crossing-phase-d`, and open the PR. Its "Changes to existing tests" lists at least:
-  - `build.test.ts`: the four `E708` rows removed (a hop and a traffic move in every frame, a return in a hits rule, a reaches rule), and the three kept under a renamed `describe`. Name what replaces each.
-  - `cli.test.ts`: the `E708` case replaced by the full build, plus its `describe` title and comment.
+  - `build.test.ts`: the `describe` title and comment of the seven `E708` rows. Their tables and assertions are unchanged.
+  - `cli.test.ts`: "p1 build refuses it with E708, naming the reaches rule" replaced by the full build, plus its `describe` title and comment. This is the one existing refusal that becomes a build.
   - The CLI's `p1 check` RAM map, if a test there prints it.
   - Anything else changed in a test file that existed before the branch.
 
-  An independent test audit runs beside the review. For each removed `E708` row, the auditor checks that the replacement still fails if that form is dropped silently: make `lowerRules` return `[]` for the form, and the behaviour test must go red.
+  An independent test audit runs beside the review.
+  - For the seven rows, the auditor deletes the null-lanes refusal and watches all seven go red.
+  - For the CLI case, the auditor makes `lowerRules` return `[]` for each lanes form in turn. `lanes-rules.test.ts` must go red each time. That shows that what replaced the refusal still catches a silent drop.
 
 ## Out of scope
 
