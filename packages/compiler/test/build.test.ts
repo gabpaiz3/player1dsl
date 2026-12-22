@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { P1Error, parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
-import { build, check, crossesPage, type RuleAction, type WhenHitsIr } from '../src/index.ts';
+import {
+  allocateGameRam,
+  build,
+  check,
+  crossesPage,
+  type RuleAction,
+  type WhenHitsIr,
+} from '../src/index.ts';
 import { REFERENCE, read, rules } from './support/lane-scenes.ts';
 
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
@@ -693,13 +700,15 @@ describe('build refuses a lanes form with E708 where nothing lowers it', () => {
 });
 
 /** The first diagnostic a lanes `.p1` is refused with, or undefined when it builds. */
-function lanesRefusal(text: string): { code: string; message: string } | undefined {
+function lanesRefusal(
+  text: string,
+): { code: string; message: string; hint: string | undefined } | undefined {
   try {
     build(check(parse(text, REFERENCE)));
   } catch (error) {
     if (error instanceof P1Error) {
       const [first] = error.diagnostics;
-      return first && { code: first.code, message: first.message };
+      return first && { code: first.code, message: first.message, hint: first.hint };
     }
     throw error;
   }
@@ -744,6 +753,46 @@ describe('build lowers the lanes forms in a lanes scene, and refuses what nothin
     const found = lanesRefusal(rules(read(REFERENCE), `every frame:\n${HOPS}${HOPS}`));
     expect(found?.code).toBe('E708');
     expect(found?.message).toBe('a second "hops" rule for "frog"');
+  });
+
+  it('refuses a return in every frame of the reference .p1 with E708, and the narrowed hint', () => {
+    // The lanes-scene twin of the tank-arena row: the context refusal alone.
+    const found = lanesRefusal(rules(read(REFERENCE), 'every frame:\n  frog returns to start\n'));
+    expect(found?.code).toBe('E708');
+    expect(found?.message).toContain('"every frame"');
+    expect(found?.hint).toBe(
+      '`hops` and `traffic moves` run in `every frame`, and `returns` in a `when` rule',
+    );
+  });
+
+  it('builds the reference .p1 in full, with 17 vertical-blank lines and 1 overscan line', () => {
+    // Predicted: clean-up 1, positioning 5, traffic 7, the hop 3, reaches 1;
+    // and the hits rule's one line in overscan.
+    const result = build(check(parse(read(REFERENCE), REFERENCE)));
+    expect(result.budget.lines).toBe(17);
+    expect(result.overscanLines).toBe(1);
+    expect(result.rom.byteLength).toBe(4096);
+  });
+
+  it('allocates hopArrived after lanePtr1Hi when there is a reaches rule, and not otherwise', () => {
+    const full = check(parse(read(REFERENCE), REFERENCE));
+    expect(full.reaches).toHaveLength(1);
+    const names = [...allocateGameRam(full, 2, 2).slots.keys()];
+    expect(names.slice(-2)).toEqual(['lanePtr1Hi', 'hopArrived']);
+    expect(build(full).source).toMatch(/^hopArrived\s+= \$[0-9A-F]+$/m);
+    // Never game state: the playtester compares every one of those.
+    expect(full.variables.map((v) => v.name)).not.toContain('hopArrived');
+
+    const none = check(
+      parse(
+        rules(read(REFERENCE), 'every frame:\n  frog hops with joystick1 within road\n'),
+        REFERENCE,
+      ),
+    );
+    const without = [...allocateGameRam(none, 2, 2).slots.keys()];
+    expect(without.at(-1)).toBe('lanePtr1Hi');
+    expect(without).not.toContain('hopArrived');
+    expect(build(none).source).not.toContain('hopArrived');
   });
 
   it('refuses a second traffic moves rule with E708, naming it', () => {

@@ -658,3 +658,293 @@ describe('hops, known-positives patched into the emitted source', () => {
     }
   });
 });
+
+/**
+ * Task 3: `reaches`, `returns` and the contact flag. Expected scores and
+ * positions are the design's sentences, written into each test:
+ * - "`reaches LANE` runs once, on the frame a hop takes the crosser into that
+ *   lane, before the picture is drawn ... Being put somewhere by `returns` is
+ *   not reaching it."
+ * - "`returns to LANE` puts the crosser back at the lane and x it was declared
+ *   with ... It does not release the stick."
+ * - "A `hits` rule that returns the crosser leaves its contact flag clear."
+ */
+const HOPS = '  frog hops with joystick1 within road\n';
+const GOAL_RETURNS = 'when frog reaches goal:\n  score p0 += 1\n  frog returns to start\n';
+const GOAL_SCORES = 'when frog reaches goal:\n  score p0 += 1\n';
+const START_SCORES = 'when frog reaches start:\n  score p1 += 1\n';
+
+/** The reference with its traffic and hits rules removed. */
+const REACHES_RETURNS = variant(`every frame:\n${HOPS}\n${GOAL_RETURNS}`);
+/** Review Focus 3: a goal that only scores, so the frog stays in it. */
+const REACHES_ONLY_SCORES = variant(`every frame:\n${HOPS}\n${GOAL_SCORES}`);
+/** Review Focus 3: a start rule beside a goal rule that returns. */
+const REACHES_START = variant(`every frame:\n${HOPS}\n${GOAL_RETURNS}\n${START_SCORES}`);
+
+/** Frames of `sticks`, returning p0, p1, lane and x after each. */
+function playScript(play: LanePlay, sticks: readonly Stick[]) {
+  return sticks.map((stick) => {
+    play.frame(stick);
+    return {
+      p0: play.read('p0_score'),
+      p1: play.read('p1_score'),
+      lane: play.read('frog_lane'),
+      x: play.read('frog_x'),
+    };
+  });
+}
+
+/** The goal rule's text in the emitted source, from its comment through `through`. */
+function ruleSpan(source: string, comment: string, through: string): string {
+  const at = source.indexOf(comment);
+  if (at < 0) throw new Error(`no "${comment}" in the source`);
+  const end = source.indexOf(through, at);
+  if (end < 0) throw new Error(`no "${through}" after "${comment}"`);
+  return source.slice(at, end + through.length);
+}
+
+/** A patch that inserts `lines` after `through` inside the rule opened by `comment`. */
+const insertInRule =
+  (comment: string, through: string, lines: string) =>
+  (source: string): string => {
+    const span = ruleSpan(source, comment, through);
+    return patchOnce(source, span, `${span}\n${lines}`);
+  };
+
+/** A patch that replaces the rule's first two instructions after its comment. */
+const rereadRule = (comment: string, from: string, to: string) => (source: string) =>
+  patchOnce(source, `${comment}\n${from}`, `${comment}\n${to}`);
+
+describe('reaches and returns', () => {
+  it('a hop into the goal scores p0 once, and the frog is drawn at the start on that frame', () => {
+    const play = new LanePlay(REACHES_RETURNS);
+    play.write({ frog_lane: 1, frog_x: 76 });
+    const [after] = playScript(play, [UP]);
+    expect(after).toEqual({ p0: 1, p1: 0, lane: 9, x: 76 });
+    // Never in the goal: the frame is lanes.asm's with the frog at the start
+    // and p0 showing 1.
+    const frame = play.last as LaneFrame;
+    expect(compareLaneFrames(referenceFrame(9, 76, AUTHORED_CARS, [1, 0]), frame)).toEqual([]);
+    // And the frame differs from one with the frog in the goal (testing.md 1).
+    expect(compareLaneFrames(referenceFrame(0, 76, AUTHORED_CARS, [1, 0]), frame)).not.toEqual([]);
+    expect(play.long()).toEqual([]);
+  });
+
+  it('a goal that only scores: standing in it for 30 frames scores once', () => {
+    const play = new LanePlay(REACHES_ONLY_SCORES);
+    play.write({ frog_lane: 1, frog_x: 76 });
+    const run = playScript(play, [UP, ...times(30, CENTRE)]);
+    expect(run[0]).toEqual({ p0: 1, p1: 0, lane: 0, x: 76 });
+    expect(run.map((r) => r.p0)).toEqual(times(31, 1));
+  });
+
+  it('a goal that only scores: a sideways hop in it, and a refused up, score nothing', () => {
+    const play = new LanePlay(REACHES_ONLY_SCORES);
+    play.write({ frog_lane: 1, frog_x: 76 });
+    const run = playScript(play, [UP, CENTRE, LEFT, CENTRE, RIGHT, CENTRE, UP, CENTRE]);
+    expect(run.map((r) => [r.lane, r.x])).toEqual([
+      [0, 76],
+      [0, 76],
+      [0, 68],
+      [0, 68],
+      [0, 76],
+      [0, 76],
+      [0, 76],
+      [0, 76],
+    ]);
+    expect(run.map((r) => r.p0)).toEqual(times(8, 1));
+  });
+
+  it('a goal that only scores: a down hop out of it and back in scores again', () => {
+    const play = new LanePlay(REACHES_ONLY_SCORES);
+    play.write({ frog_lane: 1, frog_x: 76 });
+    const run = playScript(play, [UP, CENTRE, DOWN, CENTRE, UP]);
+    expect(run.map((r) => [r.lane, r.p0])).toEqual([
+      [0, 1],
+      [0, 1],
+      [1, 1],
+      [1, 1],
+      [0, 2],
+    ]);
+  });
+
+  /** Nine ups from the start, each followed by a centred frame: one crossing. */
+  const CROSSING = times(9, UP, CENTRE);
+
+  it('p1 stays 0 through 5 goal crossings: being returned to the start is not reaching it', () => {
+    const play = new LanePlay(REACHES_START);
+    const run = playScript(play, times(5, ...CROSSING));
+    expect(run.filter((r) => r.lane === 0)).toEqual([]); // drawn at the start, never the goal
+    const crossings = run.flatMap((r, i) => (r.p0 !== (run[i - 1]?.p0 ?? 0) ? [i + 1] : []));
+    expect(crossings).toEqual([17, 35, 53, 71, 89]);
+    expect(run.at(-1)?.p0).toBe(5);
+    expect(run.map((r) => r.p1)).toEqual(times(run.length, 0));
+  });
+
+  it('the start rule can fire: a down hop from lane 8 into the start scores p1', () => {
+    const play = new LanePlay(REACHES_START);
+    play.write({ frog_lane: 8, frog_x: 76 });
+    expect(playScript(play, [DOWN])).toEqual([{ p0: 0, p1: 1, lane: 9, x: 76 }]);
+  });
+
+  it('a reaches rule with no hops rule never fires, over 60 frames, with the frog in the goal', () => {
+    const play = new LanePlay(variant(GOAL_SCORES));
+    play.write({ frog_lane: 0 }); // in the goal: a rule that read the lane would fire
+    const run = playScript(play, times(60, UP));
+    expect(run.map((r) => r.p0)).toEqual(times(60, 0));
+    expect(play.read('hopArrived')).toBe(0);
+    expect(play.long()).toEqual([]);
+  });
+});
+
+/**
+ * Lane 8's car runs into the frog. Lane 8 is `moving left speed 2 copies 2
+ * wide` in the reference, and the frog is 8 wide at x + 3, as the car is.
+ */
+const SQUASH = { frog_lane: 8, frog_x: 76, traffic_x_8: 76 };
+
+describe('the contact flag', () => {
+  it('holding up through a squash does not hop: returns does not release the stick', () => {
+    const play = new LanePlay(reference);
+    play.write({ ...SQUASH, frog_held: 1, traffic_x_8: 90 });
+    const run = playScript(play, times(30, UP));
+    const hit = run.findIndex((r) => r.p1 === 1);
+    expect(hit).toBeGreaterThanOrEqual(0); // the car reached the frog
+    expect(run.slice(0, hit).every((r) => r.lane === 8)).toBe(true);
+    expect(run.slice(hit).map((r) => r.lane)).toEqual(times(30 - hit, 9));
+    expect(30 - hit).toBeGreaterThanOrEqual(20); // held up 20 frames more
+    expect(play.long()).toEqual([]);
+  });
+
+  /**
+   * Review Focus 4. Frame 1: the frog is squashed in lane 8 with the stick
+   * centred; overscan runs inside the same `runFrame`, so RAM already shows it
+   * at the start with p1 risen. Frame 2: up hops it back into lane 8, where the
+   * car still is, and p1 rises again.
+   */
+  it('a squash on the frame straight after a return is counted', () => {
+    const play = new LanePlay(reference);
+    play.write({ ...SQUASH, frog_held: 0 });
+    const [first, second] = playScript(play, [CENTRE, UP]);
+    expect(first).toEqual({ p0: 0, p1: 1, lane: 9, x: 76 });
+    expect(second?.p1).toBe(2);
+    // Frame 2's picture has the frog in lane 8, read from the trace.
+    const lane8 = play.result.ledger.rows.find((r) => r.kind === 'lane' && r.lane === 8);
+    const frogRows = drawn((play.last as LaneFrame).frame).p0.filter(
+      (r) => r.line >= (lane8?.firstLine ?? 0) && r.line <= (lane8?.lastLine ?? -1),
+    );
+    expect(frogRows.length).toBeGreaterThan(0);
+  });
+
+  it('is one contact while hopping from car to car, and two with an empty lane between', () => {
+    const scoring = variant(`every frame:\n${HOPS}\nwhen frog hits traffic:\n  score p1 += 1\n`);
+    const play = new LanePlay(scoring);
+    play.write({ frog_lane: 3, frog_x: 76, traffic_x_3: 76, traffic_x_2: 76, frog_held: 0 });
+    const run = playScript(play, [CENTRE, UP, CENTRE]);
+    expect(run.map((r) => [r.lane, r.p1])).toEqual([
+      [3, 1],
+      [2, 1],
+      [2, 1],
+    ]);
+    // Known-positive: lane 4 has no traffic, so hopping 5 -> 4 -> 3 ends the
+    // contact between the two cars, and it is two.
+    const gap = new LanePlay(scoring);
+    gap.write({ frog_lane: 5, frog_x: 76, traffic_x_5: 76, traffic_x_3: 76, frog_held: 0 });
+    const apart = playScript(gap, [CENTRE, UP, CENTRE, UP, CENTRE]);
+    expect(apart.map((r) => [r.lane, r.p1])).toEqual([
+      [5, 1],
+      [4, 1],
+      [4, 1],
+      [3, 2],
+      [3, 2],
+    ]);
+  });
+});
+
+describe('reaches, returns and the flag: known-positives patched into the emitted source', () => {
+  it("names more than one score for standing in the goal when the gate's write of 0 is removed", () => {
+    const gate = '; frog hops with joystick1 within road\n    lda #0\n    sta hopArrived';
+    const patch = (s: string) => {
+      const line = s.slice(s.indexOf(gate), s.indexOf('\n', s.indexOf(gate) + gate.length));
+      return patchOnce(s, line, '; frog hops with joystick1 within road');
+    };
+    const play = new LanePlay(REACHES_ONLY_SCORES, { patch });
+    play.write({ frog_lane: 1, frog_x: 76 });
+    const run = playScript(play, [UP, ...times(5, CENTRE)]);
+    expect(run.map((r) => r.p0)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('names a second score for a sideways hop in the goal when the goal rule reads the lane', () => {
+    const patch = rereadRule(
+      '; when frog reaches goal',
+      '    lda hopArrived\n    cmp #1',
+      '    lda frog_lane\n    cmp #0',
+    );
+    const play = new LanePlay(REACHES_ONLY_SCORES, { patch });
+    play.write({ frog_lane: 1, frog_x: 76 });
+    const run = playScript(play, [UP, CENTRE, LEFT]);
+    expect(run.at(-1)?.p0).toBeGreaterThan(1);
+  });
+
+  it('names p1 rising from frame 1 when the start rule reads the lane', () => {
+    const patch = rereadRule(
+      '; when frog reaches start',
+      '    lda hopArrived\n    cmp #10',
+      '    lda frog_lane\n    cmp #9',
+    );
+    const play = new LanePlay(REACHES_START, { patch });
+    const run = playScript(play, CROSSING);
+    expect(run[0]?.p1).toBe(1);
+  });
+
+  it('names p1 rising on exactly each crossing frame when returns is counted as reaching', () => {
+    const patch = insertInRule(
+      '; when frog reaches goal',
+      '    sta frog_lane',
+      '    lda #10\n    sta hopArrived',
+    );
+    const play = new LanePlay(REACHES_START, { patch });
+    const run = playScript(play, times(5, ...CROSSING));
+    const rises = run.flatMap((r, i) => (r.p1 !== (run[i - 1]?.p1 ?? 0) ? [i + 1] : []));
+    expect(rises).toEqual([17, 35, 53, 71, 89]);
+    expect(run.at(-1)?.p1).toBe(5);
+  });
+
+  it('names a score on the first frame the rules run when a reaches rule with no hops reads the lane', () => {
+    const patch = rereadRule(
+      '; when frog reaches goal',
+      '    lda hopArrived\n    cmp #1',
+      '    lda frog_lane\n    cmp #0',
+    );
+    const play = new LanePlay(variant(GOAL_SCORES), { patch });
+    play.write({ frog_lane: 0 });
+    expect(playScript(play, [CENTRE])[0]?.p0).toBe(1);
+  });
+
+  it('names the missed squash on the next frame when the hits rule sets its flag after the return', () => {
+    const patch = insertInRule(
+      '; when frog hits traffic',
+      '    sta frog_lane',
+      '    lda #1\n    sta frog_traffic_hit',
+    );
+    const play = new LanePlay(reference, { patch });
+    play.write({ ...SQUASH, frog_held: 0 });
+    const [first, second] = playScript(play, [CENTRE, UP]);
+    expect(first?.p1).toBe(1);
+    expect(second).toMatchObject({ lane: 8, p1: 1 });
+  });
+
+  it('names a hop for a held stick when returns releases it', () => {
+    const patch = insertInRule(
+      '; when frog hits traffic',
+      '    sta frog_lane',
+      '    lda #0\n    sta frog_held',
+    );
+    const play = new LanePlay(reference, { patch });
+    play.write({ ...SQUASH, frog_held: 1, traffic_x_8: 90 });
+    const run = playScript(play, times(30, UP));
+    const hit = run.findIndex((r) => r.p1 === 1);
+    expect(hit).toBeGreaterThanOrEqual(0);
+    expect(run[hit + 1]?.lane).toBe(8);
+  });
+});

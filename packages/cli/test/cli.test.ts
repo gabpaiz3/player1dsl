@@ -237,10 +237,11 @@ describe('p1 check and p1 build refuse the same games', () => {
 /**
  * Lane crossing: the design's example parses and checks. Phase A refused it at
  * the layout with E515 in all three commands. Phase C lays it out and emits the
- * lane kernel, so `p1 check` and `p1 build --static` accept it; a full build
- * refuses its rules with E708 until phase D lowers them.
+ * lane kernel, so `p1 check` and `p1 build --static` accept it. Phase D lowers
+ * its rules, so a full build writes its ROM: until then it was refused with
+ * E708, naming the reaches rule.
  */
-describe('p1 check and p1 build --static accept a lanes block, and p1 build refuses its rules', () => {
+describe('p1 check, p1 build --static and p1 build accept a lanes block and its rules', () => {
   const FROG = 'tests/fixtures/p1/frog-crossing-surface.p1';
 
   it("p1 check accepts the design's example and prints every lane's height", async () => {
@@ -325,18 +326,27 @@ describe('p1 check and p1 build --static accept a lanes block, and p1 build refu
     expect(readFileSync(out).byteLength).toBe(4096);
   });
 
-  // lowerRules refuses reaches rules before any action is lowered, so the
-  // message names "when frog reaches", not the hop.
-  it('p1 build refuses it with E708, naming the reaches rule', async () => {
+  // Phase D: every rule of the example is lowered. lanes-rules.test.ts holds
+  // what each one does; this holds that the command writes the ROM.
+  it("p1 build writes a 4096-byte ROM for the design's example", async () => {
     const out = join(mkdtempSync(join(tmpdir(), 'p1-')), 'frog.bin');
     const io = capture();
     const exit = await run(['build', FROG, '-o', out]);
     const errors = io.errors();
     io.restore();
-    expect(exit).toBe(1);
-    expect(errors).toContain('E708');
-    expect(errors).toContain('when frog reaches');
-    expect(errors).toContain('1 error');
+    expect(errors).toBe('');
+    expect(exit).toBe(0);
+    expect(readFileSync(out).byteLength).toBe(4096);
+  });
+
+  it("p1 check's RAM map lists hopArrived for the example's reaches rule", async () => {
+    const io = capture();
+    const exit = await run(['check', FROG]);
+    const out = io.out();
+    io.restore();
+    expect(exit).toBe(0);
+    expect(out).toContain('RAM map');
+    expect(out).toContain('hopArrived');
   });
 });
 
