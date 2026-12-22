@@ -28,7 +28,7 @@ export interface LanesEdit {
 /** What an edit looks for is not in the text. Never a judgement of the game. */
 export class AnchorMissing extends Error {
   constructor(what: string) {
-    super(`a variant's edit found no ${what}`);
+    super(`a variant's edit found no ${what.replace(/^an? /, '')}`);
     this.name = 'AnchorMissing';
   }
 }
@@ -338,22 +338,43 @@ const DRAWS = 20;
 
 /**
  * The named variants first (CI's, then the refused ones), then `count` pairs of edits
- * with their parameters drawn from `seed`. A pair whose second edit finds nothing to
- * edit after the first (no counters, then one counter) is drawn again.
+ * with their parameters drawn from `seed`.
+ *
+ * The named variants are written for the design's example. On another lanes game one
+ * may find nothing to edit, such as lane 4's traffic in a game whose lane 4 has none:
+ * it is left out, and `skipped` is told, and the rest are still made. A pair is drawn
+ * again when one of its edits finds nothing to edit after the other (no counters, then
+ * one counter), or changes nothing, or the two together give the base game back (the
+ * same art flipped twice): a variant that is the base game would be judged as if it
+ * were one.
  */
-export function lanesVariants(text: string, seed: number, count: number): Variant[] {
-  const named = [...CI_VARIANTS, ...REFUSED_VARIANTS].map(({ name, make }) => ({
-    name,
-    text: make(text),
-  }));
+export function lanesVariants(
+  text: string,
+  seed: number,
+  count: number,
+  skipped: (name: string, reason: string) => void = () => {},
+): Variant[] {
+  const named: Variant[] = [];
+  for (const { name, make } of [...CI_VARIANTS, ...REFUSED_VARIANTS]) {
+    try {
+      named.push({ name, text: make(text) });
+    } catch (error) {
+      if (!(error instanceof AnchorMissing)) throw error;
+      skipped(name, error.message);
+    }
+  }
   const random = new Random(seed);
   const pairs: Variant[] = [];
   for (let i = 0; i < count; i += 1) {
     for (let draw = 0; ; draw += 1) {
       const [first, second] = [random.pick(lanesEdits), random.pick(lanesEdits)];
       try {
-        const edited = second.apply(first.apply(text, random), random);
-        pairs.push({ name: `${first.name} + ${second.name}`, text: edited });
+        const once = first.apply(text, random);
+        const twice = second.apply(once, random);
+        if (once === text || twice === once || twice === text) {
+          throw new AnchorMissing(`change in ${first.name} + ${second.name}`);
+        }
+        pairs.push({ name: `${first.name} + ${second.name}`, text: twice });
         break;
       } catch (error) {
         if (!(error instanceof AnchorMissing) || draw >= DRAWS) throw error;

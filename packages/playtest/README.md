@@ -224,7 +224,9 @@ The fourth check: every edit of a lanes game either agrees, frame for frame, or 
 fewer and more lanes, a lane emptied in the middle, all traffic one way, taller and one-sided art,
 other speeds, copies and x's, no counters and one, heights, and the rules changed. It plays named
 variants first, then seeded pairs of edits, each over its seed's staged runs (`--frames 0`, the
-default). It exits 0 only if none failed and at least three agreed with a rule that scores, hits or
+default). The named variants are written for the design's example; on another lanes game, one with
+nothing to edit (lane 4's traffic, say, where lane 4 has none) is left out and named. A pair of edits
+that changes nothing, or gives the base game back, is drawn again. It exits 0 only if none failed and at least three agreed with a rule that scores, hits or
 reaches firing. CI plays twelve named variants and the five refusals
 (`playtest-lanes-variants.test.ts`).
 

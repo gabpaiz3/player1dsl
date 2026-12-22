@@ -82,6 +82,38 @@ describe('lanesVariants', () => {
     expect(one).toHaveLength(CI_VARIANTS.length + REFUSED_VARIANTS.length + 30);
   });
 
+  /*
+   * The named variants are written for the surface. On another lanes game an edit may
+   * find nothing to edit (the reference has no traffic in lane 4, no-hud no scores):
+   * that variant is left out, and said so, and the rest are still made. Until the
+   * review of PR 61 this threw `AnchorMissing` out of `npm run variants`.
+   */
+  it.each([
+    ['the reference', 'tests/fixtures/p1/frog-crossing-reference.p1', ['fewer-lanes (lane 4)']],
+    ['no-hud', 'tests/fixtures/p1/lanes/no-hud.p1', ['fewer-lanes (lane 4)', 'no-counters']],
+  ])('leaves out, and names, a named variant %s has nothing for', (_, file, absent) => {
+    const skipped: string[] = [];
+    const all = lanesVariants(readFileSync(file, 'utf8'), 1, 5, (name) => skipped.push(name));
+    expect(skipped).toEqual(expect.arrayContaining(absent));
+    const names = all.map((v) => v.name);
+    for (const name of absent) expect(names).not.toContain(name);
+    expect(names).toContain('joystick2');
+    expect(all.length + skipped.length).toBe(CI_VARIANTS.length + REFUSED_VARIANTS.length + 5);
+  });
+
+  /*
+   * An edit can undo another or change nothing: `one-sided-art` twice flips the same
+   * pixels back, and `traffic-x` can draw the x a lane already has. Such a variant is
+   * the base game again, judged as if it were a variant (review of PR 61: 10 of 2,000
+   * pairs over seeds 1 to 50 before this).
+   */
+  it('never makes a pair that is the base game again', () => {
+    for (let seed = 1; seed <= 50; seed += 1) {
+      const pairs = lanesVariants(SURFACE, seed, 40).slice(-40);
+      expect(pairs.filter((v) => v.text === SURFACE).map((v) => `${seed}: ${v.name}`)).toEqual([]);
+    }
+  });
+
   it('starts with the named variants, then pairs of edits', () => {
     const all = lanesVariants(SURFACE, 1, 3);
     expect(all.slice(0, CI_VARIANTS.length).map((v) => v.name)).toEqual(
@@ -188,6 +220,15 @@ describe('npm run variants', () => {
     const idle = run(['--count', '0', LANES], () => ({ ...agrees, played: false }));
     expect(idle.code).toBe(1);
   });
+
+  it.each(['tests/fixtures/p1/frog-crossing-reference.p1', 'tests/fixtures/p1/lanes/no-hud.p1'])(
+    'plays %s, naming the variants it leaves out',
+    (file) => {
+      const { code, text } = run(['--count', '1', file], () => agrees);
+      expect(code).toBe(0);
+      expect(text).toContain('fewer-lanes (lane 4): left out, a variant');
+    },
+  );
 
   it.each([[['--count', 'x']], [['--seed']], [['--fast']], [[LANES, LANES]]])(
     'exits 2 for %j',

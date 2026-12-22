@@ -45,7 +45,9 @@ export function variants(
     return 2;
   }
   const file = files[0] ?? SURFACE;
-  const all = lanesVariants(readFileSync(file, 'utf8'), options.seed, options.count);
+  const all = lanesVariants(readFileSync(file, 'utf8'), options.seed, options.count, (name, why) =>
+    print(`${name}: left out, ${why}`),
+  );
   const counts = { agrees: 0, played: 0, refused: 0, failed: 0 };
   for (const variant of all) {
     const verdict = judge(variant, options.seed, options.frames);
