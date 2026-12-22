@@ -1,6 +1,6 @@
 # Lane crossing phase C2: a lanes scene with no HUD
 
-> **Status: not yet scheduled.** It must land before phase G. Split out of [phase C](2026-12-20-lane-crossing-phase-c.md) by the coordinator on 2026-12-20, under the user's delegation.
+> **Status: scheduled 2026-12-21.** It must land before phase G. Split out of [phase C](2026-12-20-lane-crossing-phase-c.md) by the coordinator on 2026-12-20, under the user's delegation.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
