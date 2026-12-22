@@ -349,6 +349,39 @@ describe('p1 check, p1 build --static and p1 build accept a lanes block and its 
     expect(createHash('sha256').update(rom).digest('hex')).toBe(recorded);
   });
 
+  // Phase E: examples/frog-crossing's README gives these two commands. The
+  // example is the fixture's program, so its full build is the same bytes; the
+  // manifest's frog-crossing.bin line is what CI holds the example to.
+  it("the README's commands: p1 check examples/frog-crossing, and p1 build examples/frog-crossing writes the manifest's frog-crossing.bin", async () => {
+    const io = capture();
+    const checked = await run(['check', 'examples/frog-crossing']);
+    const out = io.out();
+    io.restore();
+    expect(checked).toBe(0);
+    expect(out).toContain('192 of 192 visible scanlines');
+    expect(out).toContain('lane 9 (start)');
+
+    const rom = join(mkdtempSync(join(tmpdir(), 'p1-')), 'frog-crossing.bin');
+    const built = capture();
+    const exit = await run(['build', 'examples/frog-crossing', '-o', rom]);
+    const errors = built.errors();
+    built.restore();
+    expect(errors).toBe('');
+    expect(exit).toBe(0);
+    const bytes = readFileSync(rom);
+    expect(bytes.byteLength).toBe(4096);
+    const manifest = readFileSync('tests/goldens/roms.sha256', 'utf8').split('\n');
+    const recorded = (name: string) => {
+      const line = manifest.find((l) => l.trim().endsWith(`  ${name}`));
+      expect(line, name).toBeDefined(); // testing.md 3: the manifest's line was found
+      return line?.trim().slice(0, 64);
+    };
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    expect(hash).toBe(recorded('frog-crossing.bin'));
+    // Known-positive: the comparison can fail. The reference .p1 is another game.
+    expect(hash).not.toBe(recorded('frog-crossing-reference.bin'));
+  });
+
   it("p1 check's RAM map lists hopArrived for the example's reaches rule", async () => {
     const io = capture();
     const exit = await run(['check', FROG]);
