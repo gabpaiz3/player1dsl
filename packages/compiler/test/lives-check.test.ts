@@ -364,6 +364,12 @@ describe('E248 and E250: one of each', () => {
     expectRefused(text, ['E248', ICONS, 'one counter']);
   });
 
+  it('says only that there are two, when neither has a run out rule', () => {
+    const second = 'lives toads at (20, 2) start 2 color green';
+    const text = edit(edit(FROG, P0, second), `${RUN_OUT}\n`, '');
+    expectRefused(edit(text, '  score p0 += 1\n', ''), ['E248', ICONS, 'one counter']);
+  });
+
   it('refuses a second run out rule', () => {
     const other = 'when frogs run out:\n  game over color blue until joystick2 fires\n';
     const text = `${FROG}\n${other}`;
