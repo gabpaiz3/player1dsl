@@ -44,7 +44,14 @@ export interface GoldenRecord {
   readonly readPixel?: number;
 }
 
-export interface GoldenFrame {
+/** The fire buttons held during a frame. */
+export interface FireButtons {
+  readonly fire0?: boolean;
+  readonly fire1?: boolean;
+}
+
+/** A button that was up is left out, so a frame without one is what it always was. */
+export interface GoldenFrame extends FireButtons {
   readonly index: number;
   readonly swcha: number;
   readonly swchb: number;
@@ -176,6 +183,17 @@ export function formatRecord(record: GoldenRecord): string {
   return `${lines} ${registerName(record.register)} ${hex2(record.value)}${where}`;
 }
 
+/** Only the buttons that were pressed, so an unpressed one leaves no key behind. */
+function pressedOnly({ fire0, fire1 }: FireButtons): FireButtons {
+  return { ...(fire0 ? { fire0 } : {}), ...(fire1 ? { fire1 } : {}) };
+}
+
+/** ` fire=0`, ` fire=1` or ` fire=01`; nothing at all when neither was pressed. */
+function formatFire({ fire0, fire1 }: FireButtons): string {
+  const pressed = `${fire0 ? '0' : ''}${fire1 ? '1' : ''}`;
+  return pressed === '' ? '' : ` fire=${pressed}`;
+}
+
 export function serialiseGolden(frames: readonly GoldenFrame[], header: GoldenHeader): string {
   const out: string[] = [
     '# player1dsl golden trace v1',
@@ -195,8 +213,8 @@ export function serialiseGolden(frames: readonly GoldenFrame[], header: GoldenHe
   ];
   for (const frame of frames) {
     out.push(
-      `frame ${frame.index} swcha=${hex2(frame.swcha)} swchb=${hex2(frame.swchb)} ` +
-        `lines=${frame.scanlines} regions=${frame.regions.join('/')}`,
+      `frame ${frame.index} swcha=${hex2(frame.swcha)} swchb=${hex2(frame.swchb)}` +
+        `${formatFire(frame)} lines=${frame.scanlines} regions=${frame.regions.join('/')}`,
     );
     for (const record of frame.records) out.push(`  ${formatRecord(record)}`);
   }
@@ -209,11 +227,13 @@ export function toGoldenFrame(
   swcha: number,
   swchb: number,
   frame: FrameResult,
+  buttons: FireButtons = {},
 ): GoldenFrame {
   return {
     index,
     swcha,
     swchb,
+    ...pressedOnly(buttons),
     scanlines: frame.scanlines,
     regions: [frame.vsyncLines, frame.vblankLines, frame.visibleLines, frame.overscanLines],
     records: toRecords(frame.writes ?? []),
@@ -225,7 +245,7 @@ const REGISTER_BY_NAME: ReadonlyMap<string, number> = new Map(
 );
 
 const FRAME_RE =
-  /^frame (\d+) swcha=\$([0-9a-f]{2}) swchb=\$([0-9a-f]{2}) lines=(\d+) regions=(\d+)\/(\d+)\/(\d+)\/(\d+)$/;
+  /^frame (\d+) swcha=\$([0-9a-f]{2}) swchb=\$([0-9a-f]{2})(?: fire=(0|1|01))? lines=(\d+) regions=(\d+)\/(\d+)\/(\d+)\/(\d+)$/;
 const RECORD_RE = /^(\d+)(?:\.\.(\d+))? ([A-Z0-9$]+) \$([0-9a-f]{2})(?: px(\d+))?$/;
 
 /**
@@ -248,13 +268,15 @@ export function parseGolden(text: string): GoldenFrame[] {
       const m = FRAME_RE.exec(raw.trim());
       if (!m) throw new Error(`golden line ${i + 1}: unrecognised frame header: ${raw}`);
       if (current) frames.push({ ...current.header, records: current.records });
+      const fire = m[4] ?? '';
       current = {
         header: {
           index: Number(m[1]),
           swcha: Number.parseInt(m[2] as string, 16),
           swchb: Number.parseInt(m[3] as string, 16),
-          scanlines: Number(m[4]),
-          regions: [Number(m[5]), Number(m[6]), Number(m[7]), Number(m[8])],
+          ...pressedOnly({ fire0: fire.includes('0'), fire1: fire.includes('1') }),
+          scanlines: Number(m[5]),
+          regions: [Number(m[6]), Number(m[7]), Number(m[8]), Number(m[9])],
         },
         records: [],
       };
@@ -286,6 +308,10 @@ export interface ScriptPhase {
   readonly frames: number;
   readonly p0?: readonly Direction[];
   readonly p1?: readonly Direction[];
+  /** The left joystick's fire button, held for the whole phase. */
+  readonly fire0?: boolean;
+  /** The right joystick's. */
+  readonly fire1?: boolean;
   /** Why this phase exists. Committed scripts must say what they exercise. */
   readonly note: string;
 }
@@ -326,12 +352,56 @@ function maskFor(
   return mask;
 }
 
-/** Expand a script to one SWCHA byte per frame. */
-export function expandScript(script: InputScript): number[] {
-  const bytes: number[] = [];
+const PHASE_KEYS: readonly string[] = ['frames', 'p0', 'p1', 'fire0', 'fire1', 'note'];
+
+/** Scripts are cast from JSON, so a mistyped button would otherwise never be pressed. */
+function checkPhase(phase: ScriptPhase): void {
+  for (const key of Object.keys(phase)) {
+    if (PHASE_KEYS.includes(key)) continue;
+    throw new Error(
+      `input script phase has an unknown key "${key}"; it takes ${PHASE_KEYS.join(', ')}`,
+    );
+  }
+  for (const button of ['fire0', 'fire1'] as const) {
+    const value: unknown = phase[button];
+    if (value === undefined || typeof value === 'boolean') continue;
+    throw new Error(`input script ${button} must be true or false, not ${JSON.stringify(value)}`);
+  }
+}
+
+/** One frame's controllers, as `Machine.runFrame` takes them. */
+export interface FrameInput {
+  readonly swcha: number;
+  readonly fire0: boolean;
+  readonly fire1: boolean;
+}
+
+/** Expand a script to the controllers of every frame. */
+export function expandInputs(script: InputScript): FrameInput[] {
+  const inputs: FrameInput[] = [];
   for (const phase of script.phases) {
+    checkPhase(phase);
     const pressed = maskFor(phase.p0, P0_BITS) | maskFor(phase.p1, P1_BITS);
-    for (let i = 0; i < phase.frames; i += 1) bytes.push(SWCHA_IDLE & ~pressed & 0xff);
+    const input = {
+      swcha: SWCHA_IDLE & ~pressed & 0xff,
+      fire0: phase.fire0 ?? false,
+      fire1: phase.fire1 ?? false,
+    };
+    for (let i = 0; i < phase.frames; i += 1) inputs.push(input);
+  }
+  return inputs;
+}
+
+/**
+ * Only the SWCHA bytes, for a script that presses no fire button. One that does is
+ * refused: the press would never reach the ROM, and a test of it would pass anyway.
+ */
+export function expandScript(script: InputScript): number[] {
+  const bytes = expandInputs(script).map((input) => input.swcha);
+  if (script.phases.some((phase) => phase.fire0 || phase.fire1)) {
+    throw new Error(
+      'this script presses a fire button, which expandScript drops: use expandInputs',
+    );
   }
   return bytes;
 }

@@ -112,10 +112,10 @@ describe('collision latches', () => {
     expect(tia.read(CX.CXPPMM)).toBe(0);
   });
 
-  // Input registers stay unmodelled, and the comment saying so must now name
-  // them rather than covering every read.
+  // A fire button is active low: bit 7 is SET while it is up. This expected 0
+  // until 2026-12-31, which is a button held down. See fire-button.test.ts.
   it('still reads INPT4 as not-pressed', () => {
-    expect(new Tia().read(0x0c)).toBe(0);
+    expect(new Tia().read(0x0c)).toBe(0x80);
   });
 
   // Vertical delay is not modelled, and a model that ignored it silently would
