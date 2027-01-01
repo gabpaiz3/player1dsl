@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { gamesEnded } from './input.ts';
 import { compile, formatFailure, type Subject, soak } from './play.ts';
 
 export const FRAMES_A_SEED = 2000;
@@ -52,6 +53,7 @@ export function playtest(
   for (const file of files.length > 0 ? files : CORPUS) {
     const subject = compileGame(readFileSync(file, 'utf8'), file);
     let played = 0;
+    const ended = { over: 0, restarted: 0 };
     let failure = null;
     let { seed } = options;
     for (; failure === null && played < options.frames; seed += 1) {
@@ -59,12 +61,19 @@ export function playtest(
       if (result.frames === 0) throw new Error(`seed ${seed} compared no frames`);
       played += result.frames;
       failure = result.failure;
+      const { over, restarted } = gamesEnded(result.events);
+      ended.over += over;
+      ended.restarted += restarted;
     }
     if (failure) {
       print(formatFailure(failure));
       code = 1;
     } else {
-      print(`${subject.title}: ${played} frames agree, seeds ${options.seed} to ${seed - 1}`);
+      const games = subject.game.runOut
+        ? `, ${ended.over} games over and ${ended.restarted} started again`
+        : '';
+      const seeds = `seeds ${options.seed} to ${seed - 1}`;
+      print(`${subject.title}: ${played} frames agree, ${seeds}${games}`);
     }
   }
   return code;

@@ -9,13 +9,23 @@
  * Every choice comes from a seed. Nothing here reads a clock or `Math.random`.
  */
 
-import type { ActorIr, GameIr, HopRule, Ledger, LedgerRow, MoveRule } from '@player1dsl/compiler';
+import type {
+  ActorIr,
+  GameIr,
+  HopRule,
+  Ledger,
+  LedgerRow,
+  MoveRule,
+  ScoreIr,
+} from '@player1dsl/compiler';
 import { PLAYER_DRAW_OFFSET, SCREEN_WIDTH, shapeOf, topLine } from './geometry.ts';
 import {
   coordinate,
   type Direction,
   IDLE,
   Interpreter,
+  livesVariable,
+  type Moment,
   type Stick,
   type Sticks,
 } from './interpreter.ts';
@@ -122,6 +132,25 @@ export interface Run {
    * before lanes was played.
    */
   readonly powerOn?: Sticks;
+  /**
+   * How many times a game must have ended, and been started again, by the end of the run.
+   * Only the runs staged for that have it. A run that agrees and fell short of it compared
+   * something else, so `play` throws instead of counting it.
+   */
+  readonly must?: GamesEnded;
+}
+
+/** Games over, and restarts. */
+export interface GamesEnded {
+  readonly over: number;
+  readonly restarted: number;
+}
+
+/** How many of each the interpreter noted. */
+export function gamesEnded(events: ReadonlyMap<string, number>): GamesEnded {
+  const count = (prefix: string) =>
+    [...events].reduce((n, [name, times]) => n + (name.startsWith(prefix) ? times : 0), 0);
+  return { over: count('game over: '), restarted: count('restarted: ') };
 }
 
 /**
@@ -157,6 +186,28 @@ const EDGE_FRAMES = 20;
 const CONTACT_FRAMES = 48;
 const OPEN_FRAMES = 360;
 
+/** The value a counter is staged at: the score as given, or some of the lives. */
+function stageCounter(
+  start: Map<string, number>,
+  counter: ScoreIr,
+  score: number,
+  lives: number,
+): void {
+  if (counter.lives) start.set(livesVariable(counter.name), lives);
+  else start.set(`${counter.name}_score`, score);
+}
+
+/**
+ * The lives of the k-th staged run: all of them, then one fewer each time, down to two.
+ * Never one, unless a game starts with one: losing it stops every rule, and the rest of
+ * the run would test nothing it was staged for. Runs on the last life are `endings`, the
+ * whole games, and open play.
+ */
+function stagedLives(game: GameIr, k: number): number {
+  const most = game.scene.scores.find((score) => score.lives !== null)?.start ?? 1;
+  return most - (k % Math.max(1, most - 1));
+}
+
 /** What a plan is made from. `Subject` has it; a test may give it by hand. */
 export interface Plannable {
   readonly game: GameIr;
@@ -189,8 +240,9 @@ export function plan(subject: Plannable, seed: number, frames: number): Run[] {
   const { everyFrame, collisions, touches, scene } = game.game;
   const moves = everyFrame.actions.flatMap((a) => (a.kind === 'move' ? [a] : []));
 
+  let stages = 0;
   /** Everything that moves somewhere clear of its bounds, and the first score as given. */
-  const anywhere = (score: number): Map<string, number> => {
+  const anywhere = (score: number, lives?: number): Map<string, number> => {
     const start = new Map<string, number>();
     const inside = (a: number, b: number) => random.between(Math.min(a, b) + 3, Math.max(a, b) - 3);
     for (const move of moves) {
@@ -203,8 +255,10 @@ export function plan(subject: Plannable, seed: number, frames: number): Run[] {
       }
     }
     // Each one less than the last, so a digit drawn for the wrong score shows.
-    scene.scores.forEach(({ name }, i) => {
-      start.set(`${name}_score`, (score + 10 - (i % 10)) % 10);
+    const left = lives ?? stagedLives(game.game, stages);
+    stages += 1;
+    scene.scores.forEach((counter, i) => {
+      stageCounter(start, counter, (score + 10 - (i % 10)) % 10, left);
     });
     return start;
   };
@@ -310,14 +364,272 @@ export function plan(subject: Plannable, seed: number, frames: number): Run[] {
     }
   }
 
+  const played = (length: number) => together(holds(random, length), holds(random, length));
+  runs.push(...endings(subject, played, { seed, budget: frames }));
+
   let planned = runs.reduce((n, run) => n + run.input.length, 0);
   for (let first = true; planned < frames; first = false) {
     const length = Math.min(OPEN_FRAMES, frames - planned);
-    const start = first ? null : anywhere(random.between(0, 9));
+    const start = first ? null : anywhere(random.between(0, 9), anyLives(game.game, random));
     const name = first ? 'open play from reset' : 'open play from a random state';
-    add(name, start, together(holds(random, length), holds(random, length)));
+    add(name, start, withPresses(game.game, random, played(length)));
     planned += length;
   }
+  return runs;
+}
+
+// --- lives -------------------------------------------------------------------
+//
+// A game with lives ends, waits for its button and starts again (SPEC 4.3). None of it
+// draws a number in a game without lives, so those games' plans are what they were.
+
+/** Lives for open play: from one to all of them, drawn. Undefined in a game without. */
+function anyLives(game: GameIr, random: Random): number | undefined {
+  const most = game.scene.scores.find((score) => score.lives !== null)?.start;
+  return most === undefined ? undefined : random.between(1, most);
+}
+
+/** One button's open play: up for a while, tapped, or held for a while. A CHOICE of mix. */
+function presses(random: Random, frames: number): boolean[] {
+  const buttons: boolean[] = [];
+  while (buttons.length < frames) {
+    const draw = random.between(1, 4);
+    const [down, length] =
+      draw <= 2
+        ? [false, random.between(1, 40)]
+        : draw === 3
+          ? [true, random.between(1, 3)]
+          : [true, random.between(10, 60)];
+    for (let i = 0; i < length && buttons.length < frames; i += 1) buttons.push(down);
+  }
+  return buttons;
+}
+
+/** Both buttons pressed at random over some input, in a game whose end reads one. */
+function withPresses(game: GameIr, random: Random, input: readonly Sticks[]): Sticks[] {
+  if (game.runOut === null) return [...input];
+  const [one, two] = [presses(random, input.length), presses(random, input.length)];
+  return input.map(({ joystick1, joystick2 }, i) => ({
+    joystick1: { ...joystick1, fire: one[i] ?? false },
+    joystick2: { ...joystick2, fire: two[i] ?? false },
+  }));
+}
+
+/**
+ * Whether two things a `hits` rule names overlap where `state` has them, by the
+ * interpreter's own pixels: what the emulator answers in `play`, for a planner with no ROM.
+ */
+export function ownOverlap(state: Interpreter): (a: string, b: string) => boolean {
+  return (a, b) =>
+    b === 'traffic' ? lanesTouching(state, state.game, state.rows) : touching(state, a, b);
+}
+
+/** One whole frame of the interpreter alone. */
+function stepAlone(state: Interpreter, sticks: Sticks): void {
+  state.beforePicture(sticks);
+  state.afterPicture(ownOverlap(state));
+}
+
+/** Tries at losing a life: this many after one that did, and this many before giving up. */
+const ENOUGH_TRIES = 8;
+const MOST_TRIES = 200;
+/** Frames a try lasts. A life in rally takes about 130, and a return and a miss 240. */
+const TRY_FRAMES = 600;
+
+/**
+ * Input that takes a life from where `state` is, and steps `state` through it: the
+ * shortest of some tries at open play. The last frame is the one the life goes in.
+ */
+function loseLife(state: Interpreter, played: (length: number) => Sticks[]): Sticks[] {
+  const variable = state.game.runOut?.variable ?? '';
+  const from = state.moment();
+  const before = state.get(variable);
+  let best: Sticks[] | null = null;
+  for (let tries = 0; tries < (best ? ENOUGH_TRIES : MOST_TRIES); tries += 1) {
+    state.goBack(from);
+    const input = played(best ? best.length - 1 : TRY_FRAMES);
+    const last = input.findIndex((sticks) => {
+      stepAlone(state, sticks);
+      return state.get(variable) < before;
+    });
+    if (last >= 0) best = input.slice(0, last + 1);
+    if (best?.length === 1) break;
+  }
+  if (best === null) throw new Error(`no play took a life in ${MOST_TRIES} tries`);
+  state.goBack(from);
+  for (const sticks of best) stepAlone(state, sticks);
+  return best;
+}
+
+/** Frames of play before the end, in an `Ending`. */
+const LEAD = 3;
+
+/** What is done around the end of a game. D is the button down, U is up, a frame each. */
+interface Ending {
+  readonly name: string;
+  /** The button on the last frames played. The last of them is the one the game ends in. */
+  readonly lead: string;
+  /** And on every frame after. */
+  readonly after: string;
+  /** The other joystick's button over the same frames, `lead` first. Up when absent. */
+  readonly other?: string;
+  /** Both sticks' directions after the end: centred when absent. */
+  readonly directions?: 'moving' | readonly (Direction | null)[];
+  readonly restarts: 0 | 1;
+}
+
+const many = (button: 'D' | 'U', frames: number) => button.repeat(frames);
+
+/**
+ * From SPEC 4.3, item 4: what can be done with the button around the end. And item 6: a
+ * direction held through the restart, then centred, then pressed again.
+ */
+const ENDINGS: readonly Ending[] = [
+  { name: 'the button idle, then the earliest restart', lead: 'UUU', after: 'UDUUUU', restarts: 1 },
+  { name: 'the button tapped on the last frame', lead: 'UUD', after: 'UDUUUU', restarts: 1 },
+  {
+    name: 'the button held through the end and the restart',
+    lead: 'DDD',
+    after: `${many('D', 6)}U${many('D', 6)}`,
+    restarts: 1,
+  },
+  { name: 'the button never let go', lead: 'DDD', after: many('D', 12), restarts: 0 },
+  {
+    name: 'the button first pressed when it is over',
+    lead: 'UUU',
+    after: 'DDDUDUUU',
+    restarts: 1,
+  },
+  {
+    name: 'a long wait with the sticks moving',
+    lead: 'DUU',
+    after: `${many('U', 24)}DUUU`,
+    directions: 'moving',
+    restarts: 1,
+  },
+  {
+    name: 'the other button',
+    lead: 'UUU',
+    after: 'UUUUUUUUDUUU',
+    other: 'DDDUDUDDUDUUUU',
+    restarts: 1,
+  },
+  {
+    name: 'up held through the restart',
+    lead: 'UUU',
+    after: 'UUDUUUUUUU',
+    directions: ['up', 'up', 'up', 'up', 'up', null, 'up', 'up', null, null],
+    restarts: 1,
+  },
+];
+
+/** The first score in those runs. Each later one is one less. */
+const FINAL_SCORE = 7;
+/** Frames the button is held before the first whole game ends, and after each end. */
+const HELD_BEFORE = 5;
+const HELD_AFTER = 6;
+/** Frames played after the second restart. */
+const PLAYED_ON = 12;
+
+/**
+ * The runs a game with lives has and no other does: its last life lost with the button in
+ * each state, from `LEAD` frames before; and two whole games from reset, the button held
+ * through the first end, and from the first restart through the second end, and both
+ * started again. `played` is open play for this game.
+ *
+ * Each is stepped with the interpreter alone first, and throws if the game did not end and
+ * start again as it was staged to. What it did is the run's `must`.
+ */
+function endings(
+  { game, ledger }: Plannable,
+  played: (length: number) => Sticks[],
+  from: Pick<Run, 'seed' | 'budget'>,
+): Run[] {
+  const { runOut } = game;
+  if (runOut === null) return [];
+  const press = (sticks: Sticks, mine: boolean, other = false): Sticks => {
+    const [one, two] = runOut.control === 'joystick1' ? [mine, other] : [other, mine];
+    return {
+      joystick1: { ...sticks.joystick1, fire: one },
+      joystick2: { ...sticks.joystick2, fire: two },
+    };
+  };
+  const idle: Sticks = { joystick1: IDLE, joystick2: IDLE };
+  /** From reset, as `play` has it when the first frame is compared. */
+  const reset = () => {
+    const state = new Interpreter(game, ledger.rows);
+    stepAlone(state, idle);
+    return state;
+  };
+  const run = (
+    name: string,
+    start: Run['start'],
+    input: readonly Sticks[],
+    wanted: GamesEnded,
+  ): Run => {
+    const state = start ? new Interpreter(game, ledger.rows) : reset();
+    for (const [variable, value] of start ?? []) state.set(variable, value);
+    for (const sticks of input) stepAlone(state, sticks);
+    const must = gamesEnded(state.events);
+    if (must.over < wanted.over || must.restarted !== wanted.restarted) {
+      const { over, restarted } = must;
+      throw new Error(`"${name}" ended ${over} games and started ${restarted} again`);
+    }
+    return { name, ...from, start, input, must };
+  };
+
+  // The last life, and where the game was just before it went.
+  const state = reset();
+  state.set(runOut.variable, 1);
+  const first = state.moment();
+  const lost = loseLife(state, played);
+  const lead = lost.slice(-LEAD);
+  state.goBack(first);
+  for (const sticks of lost.slice(0, -LEAD)) stepAlone(state, sticks);
+  const close: Moment = state.moment();
+  // Points on the board, so that a restart has something to clear.
+  const start = new Map(close.values);
+  game.scene.scores.forEach((counter, i) => {
+    stageCounter(start, counter, (FINAL_SCORE + 10 - (i % 10)) % 10, 1);
+  });
+
+  const runs = ENDINGS.map(({ name, lead: buttons, after, other = '', directions, restarts }) => {
+    const mine = [...buttons.slice(-lead.length), ...after];
+    const others = [...other.slice(LEAD - lead.length)];
+    const moving = directions === 'moving' ? played(after.length) : [];
+    const sticks = [...after].map((_, i): Sticks => {
+      if (directions === undefined) return idle;
+      if (directions === 'moving') return moving[i] ?? idle;
+      const stick = push(directions[i] ?? null);
+      return { joystick1: stick, joystick2: stick };
+    });
+    const input = [...lead, ...sticks].map((s, i) => press(s, mine[i] === 'D', others[i] === 'D'));
+    return run(`the game ends: ${name}`, start, input, { over: 1, restarted: restarts });
+  });
+
+  const whole = reset();
+  const input: Sticks[] = [];
+  /** Plays until the game is over, the button down on the last `down` frames of it. */
+  const loseAll = (down: number) => {
+    const frames: Sticks[] = [];
+    while (!whole.isOver) frames.push(...loseLife(whole, played));
+    input.push(...frames.map((s, i) => press(s, i >= frames.length - down)));
+  };
+  /** Held on into the game over, let go, and pressed again. */
+  const again = () => {
+    for (const button of `${many('D', HELD_AFTER)}UUD`) {
+      const sticks = press(idle, button === 'D');
+      stepAlone(whole, sticks);
+      input.push(sticks);
+    }
+    if (whole.isOver) throw new Error('the next game did not start');
+  };
+  loseAll(HELD_BEFORE);
+  again();
+  loseAll(Number.POSITIVE_INFINITY);
+  again();
+  input.push(...played(PLAYED_ON));
+  runs.push(run('two whole games from reset', null, input, { over: 2, restarted: 2 }));
   return runs;
 }
 
@@ -620,6 +932,12 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
   /** Whether anything moves the cars. Without it no car wraps or arrives. */
   const moving = game.everyFrame.actions.some((a) => a.kind === 'traffic');
   const returns = hitRule?.actions.some((a) => a.kind === 'return') ?? false;
+  /**
+   * Whether the game goes on after a hit, when a run starts with every life. Where it
+   * does not, nothing that needs a second frame of play after a hit can be staged.
+   */
+  const taken = hitRule?.actions.filter((a) => a.kind === 'loseLife').length ?? 0;
+  const goesOn = taken === 0 || stagedLives(game, 0) > taken;
   const on = (stick: Stick): Sticks =>
     control === 'joystick1'
       ? { joystick1: stick, joystick2: IDLE }
@@ -633,12 +951,20 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
     lane.traffic ? [{ ...lane, traffic: lane.traffic }] : [],
   );
 
-  /** Every variable, the scores from `first` down (so a digit drawn for the wrong one shows). */
-  const staged = (first: number, values: Readonly<Record<string, number>>) => {
+  /**
+   * Every variable, the scores from `first` down (so a digit drawn for the wrong one shows),
+   * and the lives of the k-th stage.
+   */
+  const staged = (
+    first: number,
+    values: Readonly<Record<string, number>>,
+    k = 0,
+    lives = stagedLives(game, k),
+  ) => {
     const start = new Map(game.variables.map(({ name, initial }) => [name, initial]));
     start.set(state.held, 0);
-    game.scene.scores.forEach(({ name }, i) => {
-      start.set(`${name}_score`, (first + 10 - (i % 10)) % 10);
+    game.scene.scores.forEach((counter, i) => {
+      stageCounter(start, counter, (first + 10 - (i % 10)) % 10, lives);
     });
     for (const [name, value] of Object.entries(values)) {
       if (!start.has(name)) throw new Error(`"${name}" is not a variable of this game`);
@@ -661,7 +987,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
         ? [TRAFFIC_XS - s - 1, TRAFFIC_XS - s, TRAFFIC_XS - 1]
         : [s, s - 1, 0];
     [...new Set(near)].forEach((x, k) => {
-      const start = staged(score(k), { [traffic.variable]: x });
+      const start = staged(score(k), { [traffic.variable]: x }, k);
       add(`lane ${index} wrap from ${x}`, start, flatten(taps(random, WRAP_FRAMES)));
     });
   }
@@ -674,7 +1000,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
       ...RIGHT_BOUNDS.map((x) => [x, 'right'] as const),
     ];
     bounds.forEach(([x, d], k) => {
-      const start = staged(score(k), { [state.lane]: crosser.lane, [state.x]: x });
+      const start = staged(score(k), { [state.lane]: crosser.lane, [state.x]: x }, k);
       add(`${crosser.name} at x ${x} going ${d}`, start, script(d));
     });
 
@@ -688,7 +1014,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
     laneBounds
       .filter(([lane]) => lane >= 0 && lane <= last)
       .forEach(([lane, d], k) => {
-        const start = staged(score(k), { [state.lane]: lane, [state.x]: crosser.x });
+        const start = staged(score(k), { [state.lane]: lane, [state.x]: crosser.x }, k);
         add(`${crosser.name} in lane ${lane} going ${d}`, start, script(d));
       });
 
@@ -732,12 +1058,13 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
           (_, bit) => mask & (1 << bit),
         );
         const stick = push(...pressed);
-        const start = staged(score(k), {
+        const values = {
           ...clear,
           [state.lane]: lane,
           [state.x]: crosser.x,
           [state.held]: held,
-        });
+        };
+        const start = staged(score(k), values, k);
         const input = [...repeated(stick, GATE_PRESS), ...centred(GATE_RELEASE)];
         if (simulate(start, input).hits.length > 0) {
           throw new Error(`the gate run from lane ${lane} with ${pressed.join('+')} is hit`);
@@ -769,7 +1096,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
       ];
       for (const [d, from, copy] of ways) {
         if (from < 0 || from > last) continue;
-        const base = staged(score(k), { [state.lane]: from });
+        const base = staged(score(k), { [state.lane]: from }, k);
         // Where the copy is after this frame's traffic step, the interpreter's own.
         const ahead = new Interpreter(game, rows);
         for (const [name, value] of base) ahead.set(name, value);
@@ -801,7 +1128,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
     const steps = random.between(1, STEPS_SHORT.length);
     const order = [steps, ...STEPS_SHORT.filter((s) => s !== steps)];
     const at = (car: number) =>
-      staged(score(k), { [state.lane]: index, [state.x]: crosser.x, [traffic.variable]: car });
+      staged(score(k), { [state.lane]: index, [state.x]: crosser.x, [traffic.variable]: car }, k);
     for (const short of order) {
       const car = around(traffic.x).find((x) => {
         const { hits, touching } = simulate(at(x), input);
@@ -822,7 +1149,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
 
   // The re-squash (the plan's semantics 7), and the same with the stick held through it.
   const above = lanes[crosser.lane - 1]?.traffic;
-  if (hopRule && moving && returns && above) {
+  if (hopRule && moving && returns && goesOn && above) {
     const steps = random.between(1, STEPS_SHORT.length);
     const order = [steps, ...STEPS_SHORT.filter((s) => s !== steps)];
     const at = (car: number, held: number) =>
@@ -866,7 +1193,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
     let k = 0;
     const towards = (into: number, from: number, d: Direction) => {
       if (from < 0 || from > last) return;
-      const start = staged(score(k), { [state.lane]: from, [state.x]: crosser.x });
+      const start = staged(score(k), { [state.lane]: from, [state.x]: crosser.x }, k);
       add(`reach ${laneName(into)} from lane ${from}`, start, [
         ...hop(d),
         ...centred(STAGE_FRAMES - 2),
@@ -877,7 +1204,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
       towards(lane, lane + 1, 'up');
       towards(lane, lane - 1, 'down');
       const d = crosser.x + HOP_PIXELS <= CROSSER_X_MAX ? 'right' : 'left';
-      const start = staged(score(k), { [state.lane]: lane, [state.x]: crosser.x });
+      const start = staged(score(k), { [state.lane]: lane, [state.x]: crosser.x }, k);
       add(`in ${laneName(lane)} going ${d}`, start, [...hop(d), ...centred(STAGE_FRAMES - 2)]);
       k += 1;
     }
@@ -885,7 +1212,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
     // One car into another: only where a hit does not return the crosser, so that
     // the contact goes on (design, "`frog hits traffic`": one contact while it touches
     // any car).
-    if (hitRule && !returns) {
+    if (hitRule && !returns && goesOn) {
       for (const { index, traffic } of trafficLanes) {
         const below = lanes[index + 1]?.traffic;
         if (!below) continue;
@@ -909,6 +1236,18 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
     }
   }
 
+  /** Open play: hops on the hop's stick, and the other stick doing anything. */
+  const played = (length: number): Sticks[] => {
+    const hops = flatten(taps(random, length));
+    const other = holds(random, length);
+    return hops.map((stick, i) =>
+      control === 'joystick1'
+        ? { joystick1: stick, joystick2: other[i] ?? IDLE }
+        : { joystick1: other[i] ?? IDLE, joystick2: stick },
+    );
+  };
+  runs.push(...endings(subject, played, { seed, budget: frames }));
+
   // Open play: from reset, then from random states anywhere within bounds.
   let planned = runs.reduce((n, run) => n + run.input.length, 0);
   for (let first = true; planned < frames; first = false) {
@@ -921,15 +1260,9 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
       values[state.lane] = random.between(0, last);
       values[state.x] = random.between(0, CROSSER_X_MAX);
       values[state.held] = random.between(0, 1);
-      start = staged(random.between(0, 9), values);
+      start = staged(random.between(0, 9), values, 0, anyLives(game, random));
     }
-    const hops = flatten(taps(random, length));
-    const other = holds(random, length);
-    const input = hops.map((stick, i) =>
-      control === 'joystick1'
-        ? { joystick1: stick, joystick2: other[i] ?? IDLE }
-        : { joystick1: other[i] ?? IDLE, joystick2: stick },
-    );
+    const input = withPresses(game, random, played(length));
     const name = first ? 'open play from reset' : 'open play from a random state';
     runs.push({ name, seed, budget: frames, start, input });
     planned += length;

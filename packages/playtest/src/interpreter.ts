@@ -14,7 +14,10 @@
  *   - for a lanes game, docs/superpowers/specs/2026-12-19-lane-crossing-design.md,
  *     "What the new forms mean", and SPEC 4.4, "A full build plays" (lane crossing
  *     phase D): traffic, hops, `reaches`, `returns` and `CROSSER hits traffic`.
- *     Never the compiler's lowering of them.
+ *     Never the compiler's lowering of them;
+ *   - for a game with lives, SPEC 4.3, "What happens on which frame, exactly", items 1
+ *     to 7, cited below by number, and
+ *     docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md.
  *
  * A DISAGREEMENT WITH A ROM IS A FINDING. Settle it from those texts; never
  * edit this file until the two agree.
@@ -162,10 +165,53 @@ function refuseLanesForms(game: GameIr): void {
   }
 }
 
-/** Lives, `run out` and `game over` have no meaning here yet: refused, never ignored. */
-function refuseLives(game: GameIr): void {
-  if (game.runOut === null && game.scene.scores.every((score) => score.lives === null)) return;
-  throw new Error('lives are not played yet: the playtester has no meaning for them');
+/** The scene's lives, or null. */
+type Lives = NonNullable<GameIr['runOut']>;
+
+/** The state that holds a game's lives (SPEC 4.4: "one `byte`, `<name>_lives`"). */
+export function livesVariable(name: string): string {
+  return `${name}_lives`;
+}
+
+/**
+ * What SPEC 4.3 and 4.4 give no meaning about lives, and the checker refuses: refused
+ * here too, once, so that an IR built by hand never plays a frame. An interpreter that
+ * ignored such a form would agree with a ROM that ignored it.
+ */
+function refuseLivesForms(game: GameIr): void {
+  const refuse = (what: string, why: string) => {
+    throw new Error(`${what} is not supported: ${why}`);
+  };
+  const { runOut, scene } = game;
+  const counters = scene.scores.filter((score) => score.lives !== null);
+  if (counters.length > 1) {
+    refuse('a second counter of lives', 'SPEC 4.4: "A scene has one counter of lives (`E248`)"');
+  }
+  const [counter] = counters;
+  if (counter?.name !== runOut?.lives) {
+    refuse(
+      counter ? `"lives ${counter.name}" with no rule` : `"when ${runOut?.lives} run out"`,
+      'SPEC 4.3: "Lives need the rule, and the rule needs something that takes them (`E247`)"',
+    );
+  }
+  const variable = counter ? livesVariable(counter.name) : null;
+  if (runOut !== null && runOut.variable !== variable) {
+    refuse(`a run out rule about "${runOut.variable}"`, 'SPEC 4.4: the state is `<name>_lives`');
+  }
+  const only = 'SPEC 4.3: "Nothing else changes lives" than `lives NAME -= 1`, in a `when` rule';
+  if (game.everyFrame.actions.some((a) => a.kind === 'loseLife')) {
+    refuse('a life taken in "every frame"', only);
+  }
+  const actions = [game.everyFrame, ...game.touches, ...game.reaches, ...game.collisions].flatMap(
+    (rule) => rule.actions,
+  );
+  for (const action of actions) {
+    if (action.kind === 'loseLife') {
+      if (action.variable !== variable) refuse(`a life taken from "${action.variable}"`, only);
+    } else if (action.kind === 'add' || action.kind === 'assign') {
+      if (action.variable === variable) refuse(`"${action.kind}" on "${variable}"`, only);
+    }
+  }
 }
 
 function unsupported(action: never): never {
@@ -175,6 +221,24 @@ function unsupported(action: never): never {
 /** The variable an edge is an extreme of. */
 export function coordinate(actor: string, edge: Edge): string {
   return `${actor}_${edge === 'left' || edge === 'right' ? 'x' : 'y'}`;
+}
+
+/**
+ * What a frame was (SPEC 4.3). `played`: every rule runs. `over`: it began with the game
+ * over, and did not restart it. `restart`: it began a new game.
+ */
+export type FrameKind = 'played' | 'over' | 'restart';
+
+/**
+ * Where a game over has got to (SPEC 4.3, item 4): `waiting` for the button to be let go,
+ * then `armed`. Null while a game is played.
+ */
+type Over = 'waiting' | 'armed' | null;
+
+/** Everything a frame can change, to go back to. */
+export interface Moment {
+  readonly values: ReadonlyMap<string, number>;
+  readonly over: Over;
 }
 
 export class Interpreter {
@@ -191,13 +255,20 @@ export class Interpreter {
    * it, so `reaches` reads the hop and not where the crosser stands (SPEC 4.4).
    */
   arrival: number | null = null;
+  /**
+   * What the frame being stepped is, from `beforePicture` on. The picture asks this, and
+   * not whether any lives are left: the frame that loses the last one is `played`, and
+   * its picture "is an ordinary one" (SPEC 4.3, item 2).
+   */
+  kind: FrameKind = 'played';
+  private over: Over = null;
 
   constructor(
     readonly game: GameIr,
     /** The ledger's rows: which scanlines each part of each band covers. */
     readonly rows: readonly LedgerRow[],
   ) {
-    refuseLives(game);
+    refuseLivesForms(game);
     refuseLanesForms(game);
     this.lanes = game.scene.lanes;
     // The crosser's held flag starts at its declared 1, as every variable starts at
@@ -217,6 +288,21 @@ export class Interpreter {
     this.values.set(name, value);
   }
 
+  /** Whether the game is over now: the next frame begins with the game over. */
+  get isOver(): boolean {
+    return this.over !== null;
+  }
+
+  /** Where the game is between two frames, for a planner to try something and go back. */
+  moment(): Moment {
+    return { values: new Map(this.values), over: this.over };
+  }
+
+  goBack({ values, over }: Moment): void {
+    for (const [name, value] of values) this.values.set(name, value);
+    this.over = over;
+  }
+
   restsFor(actor: string): Rests {
     const known = this.rests.get(actor);
     if (known) return known;
@@ -229,9 +315,20 @@ export class Interpreter {
    * Vertical blank: the `every frame` actions in the order written, then the edge
    * events, then the `reaches` rules (SPEC 4.3's fixed order of kinds). The
    * picture shows the result.
+   *
+   * A frame that begins with the game over reads the button instead, and "runs no rule of
+   * any kind" (SPEC 4.3, item 3); nor does the one that restarts the game, before its
+   * picture (item 5).
    */
   beforePicture(sticks: Sticks): void {
     this.arrival = null;
+    const { runOut } = this.game;
+    if (this.over !== null && runOut !== null) {
+      this.kind = this.readButton(runOut, sticks);
+      if (this.kind === 'restart') this.restart(runOut);
+      return;
+    }
+    this.kind = 'played';
     for (const action of this.game.everyFrame.actions) {
       switch (action.kind) {
         case 'move':
@@ -243,7 +340,8 @@ export class Interpreter {
         case 'add':
           throw new Error('the playtester has no meaning for an add in "every frame"');
         case 'loseLife':
-          throw new Error('a life taken is not played yet');
+          // Refused when the interpreter is made.
+          throw new Error('a life taken in "every frame" is not supported');
         case 'traffic':
           this.traffic();
           break;
@@ -276,7 +374,34 @@ export class Interpreter {
   }
 
   /**
-   * Overscan: the collision rules, for the picture just drawn.
+   * The button of a game that is over, read once a frame: "the first such frame that
+   * finds the button up arms the restart, and does nothing more. On a later frame, once
+   * armed, finding the button down restarts the game on that frame" (SPEC 4.3, item 4).
+   * Only the joystick the rule names: "the other one does nothing".
+   */
+  protected readButton(runOut: Lives, sticks: Sticks): 'over' | 'restart' {
+    const down = sticks[runOut.control].fire;
+    if (this.over === 'armed') return down ? 'restart' : 'over';
+    if (down) this.note(`button not let go: ${runOut.lives}`);
+    else this.over = 'armed';
+    return 'over';
+  }
+
+  /**
+   * "All of the game's state goes back to what it is at power-on", which is what each
+   * variable was declared with (SPEC 4.3, item 5): a contact flag's 0 and the held flag's
+   * 1 as well, for both are declared so (SPEC 4.4, and `ir.ts`).
+   */
+  protected restart(runOut: Lives): void {
+    for (const { name, initial } of this.game.variables) this.set(name, initial);
+    this.over = null;
+    this.note(`restarted: ${runOut.lives}`);
+  }
+
+  /**
+   * Overscan: the collision rules, for the picture just drawn, and then the `run out`
+   * rule (SPEC 4.3: "after all of its `hits` rules"). Neither runs while the game is over,
+   * when a contact is forgotten; both do on the frame that restarts it (items 3 and 5).
    *
    * SHARED INPUT. `overlap` comes from the EMULATOR's presence mask, not from
    * this interpreter: the playtester checks the RESPONSE to a collision, not
@@ -285,6 +410,7 @@ export class Interpreter {
    * whatever else the same two TIA objects draw.
    */
   afterPicture(overlap: (a: string, b: string) => boolean): void {
+    if (this.kind === 'over') return;
     for (const rule of this.game.collisions) {
       const name = `${rule.a} hits ${rule.b}`;
       if (this.lanes !== null && rule.a === this.lanes.crosser.name && rule.b === TRAFFIC) {
@@ -296,6 +422,11 @@ export class Interpreter {
       }
       const together = this.actor(rule.a).band === this.actor(rule.b).band;
       this.oncePerContact(name, together && overlap(rule.a, rule.b), rule.debounce, rule.actions);
+    }
+    const { runOut } = this.game;
+    if (runOut !== null && this.get(runOut.variable) === 0) {
+      this.over = 'waiting';
+      this.note(`game over: ${runOut.lives}`);
     }
   }
 
@@ -337,7 +468,8 @@ export class Interpreter {
           this.add(action.variable, action.amount);
           break;
         case 'loseLife':
-          throw new Error('a life taken is not played yet');
+          this.loseLife(action.variable);
+          break;
         case 'assign':
           this.assign(action);
           break;
@@ -469,6 +601,14 @@ export class Interpreter {
     this.set(crosser.state.x, crosser.x);
     this.set(crosser.state.lane, crosser.lane);
     this.note(`returned: ${crosser.name}`);
+  }
+
+  /** One life fewer; "at 0 it does nothing" (SPEC 4.3, item 1). */
+  protected loseLife(variable: string): void {
+    const left = this.get(variable);
+    const name = this.game.runOut?.lives;
+    this.note(`${left > 0 ? 'life taken' : 'no life left to take'}: ${name}`);
+    if (left > 0) this.set(variable, left - 1);
   }
 
   private add(variable: string, amount: number): void {

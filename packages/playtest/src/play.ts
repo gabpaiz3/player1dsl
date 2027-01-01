@@ -15,7 +15,7 @@ import {
 import { type FrameResult, Machine, Present } from '@player1dsl/emulator';
 import { parse } from '@player1dsl/parser';
 import { drawableLines } from './geometry.ts';
-import { controls, plan, type Run } from './input.ts';
+import { controls, gamesEnded, plan, type Run } from './input.ts';
 import { IDLE, Interpreter, type Stick, type Sticks } from './interpreter.ts';
 import { lanesBlockLines } from './lanes-geometry.ts';
 import { FRAME_LINES, type Observed, overlaps, Recorder } from './observe.ts';
@@ -248,7 +248,32 @@ export function play(subject: Subject, run: Run, options: PlayOptions = {}): Run
     const failure = { title: subject.title, run, frame, input, disagreements };
     return { frames: i + 1, failure, events };
   }
+  endedAsPlanned(run, events);
   return { frames: run.input.length, failure: null, events };
+}
+
+/**
+ * Throws if a run staged to end a game, or to start the next, agreed without doing so:
+ * both sides played on, and neither end nor restart was compared.
+ */
+export function endedAsPlanned({ name, must }: Run, events: ReadonlyMap<string, number>): void {
+  if (!must) return;
+  const { over, restarted } = gamesEnded(events);
+  if (over === must.over && restarted === must.restarted) return;
+  throw new Error(
+    `"${name}" agreed, but ${over} games ended and ${restarted} started again, where it was ` +
+      `staged for ${must.over} and ${must.restarted}`,
+  );
+}
+
+/** Throws if a game that can end was compared without a game ending and starting again. */
+export function gamesCompared(game: GameIr, events: ReadonlyMap<string, number>): void {
+  if (game.runOut === null) return;
+  const { over, restarted } = gamesEnded(events);
+  if (over > 0 && restarted > 0) return;
+  throw new Error(
+    `${game.title} has lives, and agreed over ${over} ends and ${restarted} restarts`,
+  );
 }
 
 export interface SoakResult extends RunResult {
@@ -272,6 +297,7 @@ export function soak(
     for (const [name, count] of result.events) events.set(name, (events.get(name) ?? 0) + count);
     if (result.failure) return { frames: played, runs, failure: result.failure, events };
   }
+  gamesCompared(subject.game, events);
   return { frames: played, runs, failure: null, events };
 }
 
