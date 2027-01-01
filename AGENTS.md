@@ -9,6 +9,8 @@
 
 ## Source of truth
 
+- Read [`.claude/rules/player1dsl.md`](.claude/rules/player1dsl.md) before any change. It lists what must
+  stay true, each with an id to cite in reviews, and what needs the user's approval first.
 - Read `docs/SPEC.md` before architecture, language, compiler, renderer, or recovery-workflow changes.
 - Keep `README.md` concise and user-oriented. Put technical design details in `docs/`.
 - When a decision changes, update the specification in the same change.
