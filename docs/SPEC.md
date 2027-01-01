@@ -809,6 +809,14 @@ scores ran that line to 88–117 cycles and produced a 263-line frame while a re
 reported thousands of cycles free (`docs/session-logs/2026-12-14.md`). One or two scores fit
 on the shared line, so the lining inserts nothing for them and their output is unchanged.
 
+Overscan has the same hazard on its first line, which already holds the kernel's code after its
+last `WSYNC` and the `VBLANK` write: 5 to 16 cycles, depending on how the picture ends. The
+compiler reads that code from what it emitted and costs it with the first `hits` rule. If the two
+are over 76 cycles it puts a `WSYNC` between them and counts that line under `E705`, which holds
+overscan to 29 such lines of its 30. The choice is made from the worst case when compiling, so a
+frame's length never depends on a contact. Before 2026-12-31 nothing costed the two together, and
+rally with six more assignments in its first `hits` rule ran 263 lines on each contact.
+
 ### Decisions
 
 - The compiler and development tools are TypeScript/Node.js; generated games are 6502/TIA ROMs.
