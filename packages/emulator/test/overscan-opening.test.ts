@@ -60,7 +60,7 @@ function longest(ending: Ending): string {
   }
 }
 
-describe('the first `hits` rule, after each way a picture can end', () => {
+describe('FRAME-1: the first `hits` rule, after each way a picture can end', () => {
   it.each(ENDINGS)('$name: 262 lines with the longest rule that shares its line', (ending) => {
     const game = check(parse(ending.source(mostThatFit(ending)), 'ending.p1'));
     const { long, contacts } = play(ending, build(game).source);

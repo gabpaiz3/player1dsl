@@ -858,7 +858,7 @@ describe('a no-HUD scene with a boundary before lane 0', () => {
  * not fit one line, the rules now start on the next. Here are the lines charged;
  * `overscan-opening.test.ts` in the emulator package runs the frames.
  */
-describe("overscan's first rule and the end of the picture", () => {
+describe("FRAME-2: overscan's first rule and the end of the picture", () => {
   const ir = (source: string) => check(parse(source, 'ending.p1'));
 
   /** The lines overscan is charged, and whether the rules start on a fresh one. */
