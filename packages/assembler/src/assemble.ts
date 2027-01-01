@@ -27,6 +27,57 @@ export class AssemblyError extends Error {
   }
 }
 
+/**
+ * What one `org` begins runs into what another begins, or off the end of memory.
+ *
+ * The image cannot hold both, and nothing about its length shows it: a program a
+ * byte too big for a 4 KiB cartridge is still 4096 bytes, with a byte of it lost
+ * under the vectors. `end` is measured from the settled program, and counts on past
+ * $FFFF, so `end - limit` is how many bytes have to go.
+ */
+export class OverrunError extends AssemblyError {
+  constructor(
+    /** Where the section that is too long begins. */
+    readonly origin: number,
+    /** The address after its last byte. */
+    readonly end: number,
+    /** Where it had to stop: the next section, or $10000. */
+    readonly limit: number,
+    file: string,
+    line: number,
+  ) {
+    const over = end - limit;
+    super(
+      `what begins here, at ${show(origin)}, runs ${over} byte${over === 1 ? '' : 's'} past ` +
+        (limit === MEMORY_END ? 'the end of memory' : `${show(limit)}, where another org begins`),
+      file,
+      line,
+    );
+    this.name = 'OverrunError';
+  }
+}
+
+const MEMORY_END = 0x10000;
+
+/** The bytes one `org` begins. `end` is not wrapped at $10000. */
+interface Section {
+  readonly source: SourceLine;
+  readonly origin: number;
+  end: number;
+}
+
+/** Refuses sections that do not fit beside each other, at the one that is too long. */
+function checkSections(sections: readonly Section[]): void {
+  for (const section of sections) {
+    const next = sections
+      .filter((other) => other !== section && other.origin >= section.origin)
+      .reduce((least, other) => Math.min(least, other.origin), MEMORY_END);
+    if (section.end <= next) continue;
+    const { source, origin, end } = section;
+    throw new OverrunError(origin, end, next, source.file, source.line);
+  }
+}
+
 interface SourceLine {
   readonly file: string;
   readonly line: number;
@@ -293,6 +344,7 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
   /** Instruction sizes by source index, refined across passes. */
   const sizes = new Map<number, number>();
   let emittedFinal = new Map<number, number>();
+  let sectionsFinal: readonly Section[] = [];
   let passes = 0;
 
   // Multi-pass: an operand can shrink from absolute to zero page once its
@@ -321,9 +373,22 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
     /** Where and as what each symbol was first defined in this pass. */
     const defined = new Map<string, { source: SourceLine; value: number }>();
 
+    /** What each `org` has begun that holds a byte, in the order they are written. */
+    const sections: Section[] = [];
+    /** The last `org`, until something is emitted after it. */
+    let begun: SourceLine | null = lines[0] ?? null;
+
+    // `pc` counts on past $FFFF. Wrapped to 0, it moved a program too big for
+    // memory into zero page, and what was then refused was a branch.
     const emit = (byte: number): void => {
-      if (emitting) emitted.set(pc, byte & 0xff);
-      pc = (pc + 1) & 0xffff;
+      if (emitting) {
+        if (begun) sections.push({ source: begun, origin: pc, end: pc });
+        begun = null;
+        emitted.set(pc, byte & 0xff);
+        const section = sections.at(-1);
+        if (section) section.end = pc + 1;
+      }
+      pc += 1;
     };
 
     lines.forEach((source, index) => {
@@ -423,6 +488,7 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
             return;
           case 'org':
             pc = evaluate(tail, symbols, pc, scope) & 0xffff;
+            begun = source;
             return;
           case 'align': {
             const n = evaluate(tail, symbols, pc, scope);
@@ -551,11 +617,12 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
         // by its count. An equate, `org` or `align` takes no room, and a `ds`
         // keeps last pass's count, or none before it has one.
         const assumed = sizes.get(index) ?? 0;
-        while (((pc - start) & 0xffff) < assumed) emit(0);
+        while (pc - start < assumed) emit(0);
       }
     });
 
     emittedFinal = emitted;
+    sectionsFinal = sections;
     const moved = state.unsettled;
     if (moved === null && pass > 0) {
       if (state.pending) throw state.pending;
@@ -573,6 +640,8 @@ function assembleLines(lines: SourceLine[]): AssembleResult {
       );
     }
   }
+
+  checkSections(sectionsFinal);
 
   const addresses = [...emittedFinal.keys()].sort((a, b) => a - b);
   const first = addresses[0];

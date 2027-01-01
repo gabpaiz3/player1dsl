@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { allocateGameRam, check, kernelObjects, layout } from '@player1dsl/compiler';
@@ -231,6 +231,40 @@ describe('p1 check and p1 build refuse the same games', () => {
         { E224: 'mode asymmetric', E513: 'at (40, 185)', E514: rule }[code] ?? 'tank0 hits lone',
       );
       expect(errors).toContain('1 error');
+    }
+  });
+});
+
+/**
+ * A game's size is known only once it is assembled, which `check` did not do: it
+ * said nothing of a game `build` then refused, or built with its last bytes lost.
+ */
+describe('p1 check and p1 build refuse a game too big for the cartridge', () => {
+  it('with E519, at the sprite nothing draws, and no ROM written', async () => {
+    const text = readFileSync(example, 'utf8');
+    const art = Array.from(
+      { length: 40 },
+      (_, i) => `sprite spare${i} 8x96:\n${'  X......X\n'.repeat(96)}\n`,
+    ).join('');
+    const folder = mkdtempSync(join(tmpdir(), 'p1-'));
+    const path = join(folder, 'big.p1');
+    const out = join(folder, 'out.bin');
+    writeFileSync(path, text.replace('\nscene ', `\n${art}scene `));
+
+    for (const args of [
+      ['check', path],
+      ['build', path, '-o', out],
+      ['build', path, '--static', '-o', out],
+    ]) {
+      const io = capture();
+      const exit = await run(args);
+      const errors = io.errors();
+      io.restore();
+      expect(exit).toBe(1);
+      expect(errors).toContain('E519');
+      expect(errors).toContain('\n  sprite spare0 8x96:\n');
+      expect(errors).toContain('1 error');
+      expect(existsSync(out)).toBe(false);
     }
   });
 });

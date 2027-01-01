@@ -13,7 +13,7 @@
  * when the rules arrive.
  */
 
-import { assembleSource } from '@player1dsl/assembler';
+import { type AssembleResult, assembleSource, OverrunError } from '@player1dsl/assembler';
 import { type Diagnostic, P1Error } from '@player1dsl/parser';
 import {
   BALL_POSITIONING_OFFSET,
@@ -1548,7 +1548,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     data,
   }).join('\n');
 
-  const { rom, symbols } = assembleSource(`${source}\n`, `${game.title}.asm`);
+  const { rom, symbols } = assembleGame(`${source}\n`, game, options.static ?? false);
   if (rom.byteLength !== CARTRIDGE_BYTES) {
     throw new Error(
       `the assembled image is ${rom.byteLength} bytes, not ${CARTRIDGE_BYTES}: ` +
@@ -1563,6 +1563,79 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   }
 
   return { rom, source: `${source}\n`, ledger, budget, overscanLines };
+}
+
+/**
+ * The assembled game, or `E519` when it does not fit beside the cartridge's vectors.
+ *
+ * The size is the assembled program's own, never a sum made here: page alignment and
+ * the two sizes of an operand both move it.
+ */
+function assembleGame(source: string, game: GameIr, still: boolean): AssembleResult {
+  try {
+    return assembleSource(source, `${game.title}.asm`);
+  } catch (error) {
+    if (!(error instanceof OverrunError)) throw error;
+    throw new P1Error([tooBig(game, error, still)]);
+  }
+}
+
+/**
+ * `E519`, at the first sprite nothing draws: the one thing that can go without changing
+ * the game. Exported for its test of a game that draws them all.
+ */
+export function tooBig(
+  game: GameIr,
+  { origin, end, limit }: OverrunError,
+  still: boolean,
+): Diagnostic {
+  const drawn = drawnSprites(game.scene);
+  const spare = game.sprites.filter((sprite) => !drawn.has(sprite.name));
+  const over = end - limit;
+  const shorten = still ? 'shorten a sprite' : 'shorten a sprite, or remove rules or actions';
+  const names = spare.slice(0, 3).map((sprite) => `"${sprite.name}"`);
+  const more = spare.length - names.length;
+  const list = [names.join(', '), ...(more > 0 ? [`${more} more`] : [])].join(' and ');
+  const bytes = spare.reduce((sum, sprite) => sum + sprite.rows.length, 0);
+  return {
+    code: 'E519',
+    message:
+      `the game is ${over} byte${over === 1 ? '' : 's'} too big for the cartridge: it takes ` +
+      `${end - origin} bytes, and 4 KiB leaves ${limit - origin} beside the reset vectors`,
+    span: spare[0]?.span ?? game.cartridgeSpan,
+    hint:
+      spare.length > 0
+        ? `every sprite is put in the ROM, a byte for each row, and nothing draws ` +
+          `sprite${spare.length === 1 ? '' : 's'} ${list} (${bytes} bytes): remove ` +
+          `${spare.length === 1 ? 'it' : 'them'}. If that is not enough, ${shorten}`
+        : `${shorten}. Each row of a sprite is at least one byte, and some tables start on ` +
+          'a 256-byte page, so the size can move by more or less than what you remove',
+  };
+}
+
+/** Every sprite the scene shows: an actor's, a lane's crosser or traffic, or a life's icon. */
+function drawnSprites({ actors, lanes, scores }: SceneIr): ReadonlySet<string> {
+  return new Set([
+    ...actors.flatMap(({ shape }) => (shape.kind === 'sprite' ? [shape.sprite] : [])),
+    ...(lanes ? lanes.lanes.flatMap((_, index) => laneSprites(lanes, index)) : []),
+    ...scores.flatMap(({ lives }) => (lives?.icon ? [lives.icon] : [])),
+  ]);
+}
+
+/**
+ * Refuses a game too big for the cartridge, for `p1 check`, which writes no ROM.
+ *
+ * Only assembling it gives its size, so this is the whole build. What else the build
+ * refuses is left to it: `p1 check` has never reported those (SPEC 13), and a game
+ * with one of them has no size yet.
+ */
+export function checkRomSize(game: GameIr): void {
+  try {
+    build(game);
+  } catch (error) {
+    if (!(error instanceof P1Error)) throw error;
+    if (error.diagnostics.some(({ code }) => code === 'E519')) throw error;
+  }
 }
 
 /**
