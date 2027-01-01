@@ -19,7 +19,7 @@
 import type { GameIr } from '@player1dsl/compiler';
 import { Machine } from '@player1dsl/emulator';
 import { type Rests, restsOf, shapeOf } from './geometry.ts';
-import { Random, swcha } from './input.ts';
+import { controls, Random } from './input.ts';
 import { type Direction, IDLE, type Stick } from './interpreter.ts';
 import { FRAME_LINES } from './observe.ts';
 import { type Slot, type Subject, slotsOf, valueIn } from './play.ts';
@@ -203,7 +203,7 @@ export function playFixture(subject: Subject, players: Players, fixture: Fixture
     players.seats.forEach(({ stick }, i) => {
       sticks[stick] = seated[i]?.hold(past) ?? IDLE;
     });
-    const { scanlines } = machine.runFrame({ swcha: swcha(sticks) });
+    const { scanlines } = machine.runFrame(controls(sticks));
     if (scanlines !== FRAME_LINES) {
       throw new Error(`frame ${frames} is ${scanlines} lines: run the playtester on this game`);
     }

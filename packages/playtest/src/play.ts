@@ -15,7 +15,7 @@ import {
 import { type FrameResult, Machine, Present } from '@player1dsl/emulator';
 import { parse } from '@player1dsl/parser';
 import { drawableLines } from './geometry.ts';
-import { plan, type Run, swcha } from './input.ts';
+import { controls, plan, type Run } from './input.ts';
 import { IDLE, Interpreter, type Stick, type Sticks } from './interpreter.ts';
 import { lanesBlockLines } from './lanes-geometry.ts';
 import { FRAME_LINES, type Observed, overlaps, Recorder } from './observe.ts';
@@ -41,6 +41,17 @@ const OBJECT_BITS: ReadonlyMap<string, number> = new Map([
   ['ball', Present.BL],
 ]);
 
+/** Which TIA object the compiler says draws whom. See `Bindings`: a claim, not an answer. */
+export function bindingsOf(game: GameIr): Bindings {
+  return new Map(
+    layout(game.scene, game.sprites).bindings.map(({ holder, object }) => {
+      const bit = OBJECT_BITS.get(object);
+      if (bit === undefined) throw new Error(`unknown TIA object "${object}"`);
+      return [holder, bit] as const;
+    }),
+  );
+}
+
 /**
  * Compile a `.p1`. `mutate`, for known-positives, edits the emitted assembly
  * before it is assembled; nothing else about the subject changes, so the
@@ -55,13 +66,7 @@ export function compile(
   const built = build(game);
   const source = mutate(built.source);
   const { rom, symbols } = assembleSource(source, `${game.title}.asm`);
-  const bindings = new Map(
-    layout(game.scene, game.sprites).bindings.map(({ holder, object }) => {
-      const bit = OBJECT_BITS.get(object);
-      if (bit === undefined) throw new Error(`unknown TIA object "${object}"`);
-      return [holder, bit] as const;
-    }),
-  );
+  const bindings = bindingsOf(game);
   return { title: game.title, game, ledger: built.ledger, bindings, rom, source, symbols };
 }
 
@@ -162,8 +167,13 @@ class Pair {
     );
     this.recorder = new Recorder(new Machine(subject.rom));
     this.slots = slotsOf(subject);
-    this.recorder.frame(swcha(powerOn)); // frame 0: reset. No rule runs.
+    this.frame(powerOn); // frame 0: reset. No rule runs.
     this.step(powerOn); // frame 1: played by both, not compared.
+  }
+
+  private frame(sticks: Sticks): Observed {
+    const held = controls(sticks);
+    return this.recorder.frame(held.swcha, held);
   }
 
   /** Write the same state into the ROM's RAM and the interpreter. */
@@ -181,7 +191,7 @@ class Pair {
     const { game, ledger } = this.subject;
     interpreter.beforePicture(sticks);
     picture.expect(interpreter);
-    const seen = this.recorder.frame(swcha(sticks));
+    const seen = this.frame(sticks);
     // SHARED INPUT: the overlap is the emulator's. INTERPRETATION: it counts only
     // on the lines of the actors' own band, which is one band: the interpreter asks
     // about no other pair. The same two TIA objects also draw the
@@ -290,10 +300,10 @@ export function formatFailure(failure: Failure): string {
   ].join('\n');
 }
 
-/** Both sticks of one frame: "[1:up 2:-]". */
+/** Both sticks of one frame: "[1:up 2:-]", or "[1:up+fire 2:-]" with a button down. */
 function formatSticks({ joystick1, joystick2 }: Sticks): string {
   const stick = (s: Stick) =>
-    (['up', 'down', 'left', 'right'] as const).filter((d) => s[d]).join('+') || '-';
+    (['up', 'down', 'left', 'right', 'fire'] as const).filter((d) => s[d]).join('+') || '-';
   return `[1:${stick(joystick1)} 2:${stick(joystick2)}]`;
 }
 

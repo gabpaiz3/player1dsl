@@ -49,9 +49,11 @@ export interface Stick {
   readonly down: boolean;
   readonly left: boolean;
   readonly right: boolean;
+  /** Its fire button. It is not a direction: a stick with only this held is centred. */
+  readonly fire: boolean;
 }
 
-export type Direction = keyof Stick;
+export type Direction = 'up' | 'down' | 'left' | 'right';
 
 /** Both joysticks for one frame, by the names a `.p1` gives them. */
 export interface Sticks {
@@ -59,7 +61,13 @@ export interface Sticks {
   readonly joystick2: Stick;
 }
 
-export const IDLE: Stick = { up: false, down: false, left: false, right: false };
+export const IDLE: Stick = {
+  up: false,
+  down: false,
+  left: false,
+  right: false,
+  fire: false,
+};
 
 /** A one-digit score: adds wrap at ten (SPEC 7.1, and `digits` is always 1). */
 const SCORE_MODULUS = 10;

@@ -63,6 +63,18 @@ export function swcha(sticks: Sticks): number {
   return 0xff & ~((nibble(sticks.joystick1) << 4) | nibble(sticks.joystick2));
 }
 
+/**
+ * One frame's input as the emulator takes it: the directions on port A, and each
+ * joystick's fire button, which is on no port `swcha` can show.
+ */
+export function controls(sticks: Sticks): { swcha: number; fire0: boolean; fire1: boolean } {
+  return {
+    swcha: swcha(sticks),
+    fire0: sticks.joystick1.fire,
+    fire1: sticks.joystick2.fire,
+  };
+}
+
 function push(...directions: readonly (Direction | null)[]): Stick {
   const held = new Set(directions);
   return {
@@ -70,6 +82,7 @@ function push(...directions: readonly (Direction | null)[]): Stick {
     down: held.has('down'),
     left: held.has('left'),
     right: held.has('right'),
+    fire: false,
   };
 }
 

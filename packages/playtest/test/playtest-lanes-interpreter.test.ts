@@ -18,6 +18,7 @@ const ROWS = ledger.rows;
 
 const still: Sticks = { joystick1: IDLE, joystick2: IDLE };
 const stick = (...held: Direction[]) => ({
+  fire: false,
   up: held.includes('up'),
   down: held.includes('down'),
   left: held.includes('left'),

@@ -30,13 +30,19 @@ import {
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
-/** A plan as text. A `Map` stringifies as `{}`, so each start is spread into pairs first. */
+/**
+ * A plan as text. A `Map` stringifies as `{}`, so each start is spread into pairs first.
+ * A button that is up is left out, as it was when the digests below were made, before a
+ * `Stick` had one. A button that is DOWN is kept, so a plan that pressed one would not
+ * match its digest.
+ */
 const planned = (subject: Subject) =>
   JSON.stringify(
     plan(subject, SOAK_SEED, SOAK_FRAMES).map((run) => ({
       ...run,
       start: run.start && [...run.start],
     })),
+    (key, value) => (key === 'fire' && value === false ? undefined : value),
   );
 
 /**
