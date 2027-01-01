@@ -440,6 +440,67 @@ describe('E251: lives go in the first band', () => {
   });
 });
 
+describe('E252: a game over in a colour that hides it', () => {
+  /** The frog game with its game over in `name`, and `name` added to the palette as `value`. */
+  const over = (name: string) => FROG_OVER.replace('red', name);
+  const inColor = (name: string, text = FROG) => edit(text, FROG_OVER, over(name));
+  const named = (value: string) =>
+    edit(inColor('other'), '  night = $00\n', `  night = $00\n  other = ${value}\n`);
+
+  it.each([
+    ['the same name', inColor('night'), 'night'],
+    ['another name for one value', named('$00'), 'other'],
+    ['a value that differs only in bit 0, which the console ignores', named('$01'), 'other'],
+  ])("refuses the scene's background: %s", (_, text, name) => {
+    const found = expectRefused(text, ['E252', over(name), "the scene's background"]);
+    expect(found[0]?.message).toContain('cannot be seen');
+    expect(found[0]?.hint).toContain('another colour');
+  });
+
+  it.each([
+    ['the same name', inColor('hud'), 'hud'],
+    ['another name for one value', named('$0E'), 'other'],
+    ['a value that differs only in bit 0', named('$0F'), 'other'],
+  ])('refuses the colour of a score beside the lives: %s', (_, text, name) => {
+    const found = expectRefused(text, ['E252', over(name), 'score "p0"']);
+    expect(found[0]?.message).toContain('final score');
+    expect(found[0]?.hint).toContain('another colour');
+  });
+
+  it('points at the colour, not at the start of the line', () => {
+    const text = inColor('night');
+    const [found] = refusals(() => checked(text));
+    const line = text.split('\n')[(found?.span.line ?? 0) - 1] ?? '';
+    const from = (found?.span.column ?? 0) - 1;
+    expect(line.slice(from, from + (found?.span.length ?? 0))).toBe('night');
+  });
+
+  it('refuses it in a game with no lanes block, where the lives are a digit', () => {
+    const rallyOver = 'game over color red until joystick2 fires';
+    const white = rallyOver.replace('red', 'white');
+    expectRefused(edit(RALLY, rallyOver, white), ['E252', white, 'score "p0"']);
+  });
+
+  it("accepts the lives' own colour, and the next shade of either colour it refuses", () => {
+    const accepted = [inColor('green'), inColor('green', DIGIT), named('$02'), named('$0C')];
+    for (const text of accepted) expect(refusals(() => checked(text))).toEqual([]);
+  });
+
+  it('accepts the colour of a score in another band, which stays on the background', () => {
+    const foot = '\n  band foot height 12:\n    score p2 at (60, 2) digits 1 start 0 color red\n';
+    const text = edit(RALLY, '\nevery frame:\n', `${foot}\nevery frame:\n`);
+    expect(refusals(() => checked(text))).toEqual([]);
+  });
+
+  it('says only that a colour is unknown, which resolves to black as the background does', () => {
+    expectRefused(inColor('crimson'), ['E201', over('crimson'), 'night, hud, grass']);
+    const unknown = refusals(() =>
+      checked(edit(inColor('night'), 'background night', 'background x')),
+    );
+    expect(unknown.map((d) => d.code)).toEqual(['E201']);
+  });
+});
+
 describe('the older codes, on the new forms', () => {
   it('E201: a colour the palette does not have, naming the ones it has', () => {
     const lives = ICONS.replace('green', 'lime');

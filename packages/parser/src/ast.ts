@@ -155,6 +155,8 @@ export interface ReturnStmt extends Node, Commented {
 export interface GameOverStmt extends Node, Commented {
   readonly kind: 'gameOver';
   readonly color: string;
+  /** The colour's own span, for the refusal that is about it alone (E252). */
+  readonly colorSpan: Span;
   readonly control: string;
 }
 export interface IfStmt extends Node, Commented {

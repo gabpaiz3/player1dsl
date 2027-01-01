@@ -932,12 +932,13 @@ class Parser {
     if (first === 'game' && this.at('name', 'over')) {
       this.next();
       this.formToken('name', 'color', GAME_OVER_FORM);
+      const colorSpan = this.peek().span;
       const color = this.formName('a colour', GAME_OVER_FORM);
       this.formToken('name', 'until', GAME_OVER_FORM);
       const control = this.formName('a joystick', GAME_OVER_FORM);
       this.formToken('name', 'fires', GAME_OVER_FORM);
       this.formToken('newline', '', GAME_OVER_FORM);
-      return { kind: 'gameOver', span, leading, color, control };
+      return { kind: 'gameOver', span, leading, color, colorSpan, control };
     }
 
     // `lives moves -= 1` takes a life from lives named "moves": after `lives`, a name

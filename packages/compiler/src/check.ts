@@ -13,6 +13,7 @@ import {
   type CrosserDecl,
   type Diagnostic,
   type Expr,
+  type GameOverStmt,
   type LivesDecl,
   type LoseLifeStmt,
   type MemberRef,
@@ -46,6 +47,7 @@ import {
   type LanesIr,
   type PlayfieldIr,
   type RuleAction,
+  type SceneIr,
   type ScoreIr,
   type SpriteIr,
   scoreVariable,
@@ -89,6 +91,8 @@ const MAX_ICONS = 3;
 const MAX_LIVES_DIGIT = 9;
 /** The controls whose fire button can start a new game (E702). */
 const FIRE_CONTROLS = ['joystick1', 'joystick2'] as const;
+/** What the console shows of a colour byte: bit 0 of a colour register is not connected. */
+const SHOWN_COLOUR = 0xfe;
 /** The one line of a `run out` rule, in E247's and E249's hints. */
 const GAME_OVER_FORM = '`game over color C until joystickN fires`';
 
@@ -340,7 +344,7 @@ class Checker {
       ...everyFrameStmts,
       ...[...whenHits, ...whenTouches, ...whenReaches].flatMap((rule) => rule.body),
     ].filter((stmt) => stmt.kind === 'loseLife');
-    const runOut = this.collectRunOut(whenRunOut, taken, scope, palette);
+    const runOut = this.collectRunOut(whenRunOut, taken, scope, palette, sceneIr);
 
     if (this.diagnostics.length > 0) throw new P1Error(this.diagnostics);
     return {
@@ -369,6 +373,7 @@ class Checker {
     taken: readonly LoseLifeStmt[],
     scope: Scope,
     palette: ReadonlyMap<string, number>,
+    scene: SceneIr,
   ): WhenRunOutIr | null {
     const counters = [...scope.lives.values()];
     let runOut: WhenRunOutIr | null = null;
@@ -401,6 +406,8 @@ class Checker {
       }
       const end = this.gameOver(rule, palette);
       if (lives && !runOut) {
+        const over = rule.body.find((stmt) => stmt.kind === 'gameOver');
+        if (over) this.hidingColour(over, end.color, lives, scene);
         runOut = { lives: lives.name, variable: scoreVariable(lives), ...end, span: rule.span };
       }
     }
@@ -459,6 +466,33 @@ class Checker {
       };
     }
     return end ?? { color: 0, control: 'joystick1' };
+  }
+
+  /**
+   * E252: a game over whose colour is the scene's background, so that nothing shows the
+   * game has ended, or a score's in the lives' band, so that the final score vanishes.
+   * Compared as shown, not by name. The lives' own colour is allowed: they are at 0.
+   */
+  private hidingColour(over: GameOverStmt, color: number, lives: ScoreIr, scene: SceneIr): void {
+    // An unknown colour resolves to 0, which is black, and has its own refusal.
+    if (this.diagnostics.some((d) => d.code === 'E201')) return;
+    const same = (other: number) => (other & SHOWN_COLOUR) === (color & SHOWN_COLOUR);
+    const score = scene.scores.find((s) => !s.lives && s.band === lives.band && same(s.color));
+    if (same(scene.background)) {
+      this.report(
+        'E252',
+        `a game over in "${over.color}" cannot be seen, and the game would look frozen`,
+        over.colorSpan,
+        `"${over.color}" looks the same as the scene's background: pick another colour`,
+      );
+    } else if (score) {
+      this.report(
+        'E252',
+        `a game over in "${over.color}" hides the final score`,
+        over.colorSpan,
+        `"${over.color}" looks the same as score "${score.name}", drawn on it: pick another colour`,
+      );
+    }
   }
 
   private declareLives(name: string): string {
