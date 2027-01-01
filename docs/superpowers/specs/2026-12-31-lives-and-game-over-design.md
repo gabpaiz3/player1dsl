@@ -1,8 +1,8 @@
 # Lives and game over — design
 
-**Status: proposed on 2026-12-31, waiting for the user's approval.** The user asked for three lives
-and a game over in `frog-crossing`, with the intent that **an author specifies them in the DSL**.
-Nothing is built until this is approved.
+**Status: approved by the user on 2026-12-31**, including the three calls at the end. The user asked
+for three lives and a game over in `frog-crossing`, with the intent that **an author specifies them
+in the DSL**. Building follows its plan, phase by phase.
 
 Numbers marked *spike* were measured on 2026-12-31 with a throwaway ROM: the compiler's own output
 for `frog-crossing`, edited by hand. It is not in the repository. The build measures them again.
@@ -146,7 +146,7 @@ phase 5 replaces that test, and the change gets a test audit.
 3. 262 lines on every frame, through play, game over and restart.
 4. The interpreter and the ROM agree on every frame, across at least two whole games in one run.
 
-## Calls made here, for the user to check
+## Calls made here, approved with this document
 
 1. **Taking lives replaces the squash counter.** The HUD has room for two things.
 2. **Restarting clears the score.** It stays on screen until fire is pressed.
