@@ -24,7 +24,7 @@ function build(text = readFileSync(SOURCE, 'utf8')) {
   return buildStatic(check(parse(text, SOURCE)));
 }
 
-/** Frames 0 and 1 carry reset code and an unset VBLANK; steady state is frame 2. */
+/** Frame 0 is the reset's. Frame 1 is whole too, and one more is let go: frame 2 is traced. */
 function frameOf(rom: Uint8Array) {
   const machine = new Machine(rom);
   machine.runFrame();

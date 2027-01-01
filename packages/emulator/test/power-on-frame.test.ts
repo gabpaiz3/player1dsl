@@ -181,6 +181,33 @@ describe('FRAME-1: the first whole frame, over the cars that start at 0', () => 
   );
 });
 
+/**
+ * What the reset leaves in `VBLANK`, from the write the machine sees. Only bit 1 blanks.
+ * Bit 7 grounds the paddle inputs, and no frame shows it. Bit 6 latches the buttons.
+ */
+describe('FRAME-1: the reset blanks the picture and sets nothing else in VBLANK', () => {
+  const resetVblank = (source: string) =>
+    (new Machine(assembleSource(source, 'power-on.asm').rom).runFrame({ trace: true }).writes ?? [])
+      .filter(({ register, value }) => register === TIA.VBLANK && value !== 0)
+      .map(({ value }) => value);
+
+  it.each([FROG, RALLY, TANKS])('%s: the one write that is not 0 is a 2', (path) => {
+    for (const still of [false, true]) {
+      expect(resetVblank(sourceOf(read(path), still))).toEqual([2]);
+    }
+  });
+
+  it('known positive: the paddle inputs grounded as well are seen', () => {
+    const grounded = patchOnce(
+      sourceOf(read(FROG)),
+      CLEARED + BLANKS,
+      CLEARED + BLANKS.replace('#2', '#$82'),
+    );
+    expect(resetVblank(grounded)).toEqual([0x82]);
+    expect(start(grounded).whole).toEqual(ALL_GOOD);
+  });
+});
+
 /** Every committed game the compiler accepts, built both ways. */
 describe('FRAME-1: the first whole frame of every committed game', () => {
   const games = [...new Set(COMPILED_SCENES.map((scene) => scene.p1))].flatMap((p1) =>
