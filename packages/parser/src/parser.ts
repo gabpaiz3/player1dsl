@@ -19,6 +19,7 @@ import type {
   LaneDecl,
   LanesDecl,
   LanesItem,
+  LivesDecl,
   MemberRef,
   MoveAxes,
   MoveBy,
@@ -68,6 +69,17 @@ const BLOCK_FORM =
   'a block actor reads `actor NAME is block WxH at (X, Y) color C [controls J] [velocity (VX, VY)]`';
 const CROSSER_FORM = 'a crosser reads `actor NAME uses ART at X in LANE color C [controls J]`';
 const SCORE_FORM = 'a score reads `score NAME at (X, Y) [digits N] [start N] color C`';
+/** E139's hints: lives, and the rule and the action that end a game. */
+const LIVES_FORM = 'lives read `lives NAME at (X, Y) start N [icon SPRITE] color C`';
+const GAME_OVER_FORM =
+  'a game over reads `game over color C until joystickN fires`, and is the one line of a ' +
+  '`when NAME run out:` rule';
+const RUN_OUT_FORM =
+  'the rule reads `when NAME run out:`, where NAME is the lives it is about, with ' +
+  '`game over color C until joystickN fires` indented on the line below';
+const LIFE_FORM = 'only lives are taken from, one at a time: `lives NAME -= 1`';
+const LIVES_PLACE =
+  'lives are declared in the first band of a scene, and taken in a `when` rule: `lives NAME -= 1`';
 /** E138's hint: the one order a lane line is read in. */
 const LANE_FORM =
   'a lane reads `lane [NAME] [height N] color C [with ART at X color C moving left|right ' +
@@ -223,6 +235,9 @@ class Parser {
     switch (token.text) {
       case 'game': {
         this.next();
+        if (this.at('name', 'over')) {
+          this.error('a game over belongs to a rule', 'E139', span, GAME_OVER_FORM);
+        }
         const title = this.expect('string', 'E101').text;
         this.endOfLine();
         return { kind: 'game', span, leading, title };
@@ -259,7 +274,12 @@ class Parser {
       case 'when':
         return this.parseWhen(leading, span);
       default:
-        this.error(`unknown declaration "${token.text}"`, 'E100', span);
+        this.error(
+          `unknown declaration "${token.text}"`,
+          'E100',
+          span,
+          token.text === 'lives' ? LIVES_PLACE : undefined,
+        );
     }
   }
 
@@ -375,7 +395,12 @@ class Parser {
         lanes.push(this.parseLanes(itemComments, itemSpan, bands.length));
         continue;
       }
-      this.error(`unexpected "${keyword}" in scene "${name}"`, 'E106', itemSpan);
+      this.error(
+        `unexpected "${keyword}" in scene "${name}"`,
+        'E106',
+        itemSpan,
+        keyword === 'lives' ? LIVES_PLACE : undefined,
+      );
     }
     this.closeBlock();
     return { kind: 'scene', span, leading, name, background, bands, lanes };
@@ -404,8 +429,10 @@ class Parser {
           `unexpected "${keyword}" in lanes block "${name}"`,
           'E137',
           itemSpan,
-          'a lanes block holds `lane` lines and one `actor`, the crosser. A playfield, a ' +
-            'score or another band belongs outside it',
+          keyword === 'lives'
+            ? LIVES_PLACE
+            : 'a lanes block holds `lane` lines and one `actor`, the crosser. A playfield, a ' +
+                'score or another band belongs outside it',
         );
       }
     }
@@ -582,6 +609,8 @@ class Parser {
     switch (keyword) {
       case 'score':
         return this.parseScore(leading, span);
+      case 'lives':
+        return this.parseLives(leading, span);
       case 'playfield':
         return this.parsePlayfield(leading, span);
       case 'actor':
@@ -609,6 +638,69 @@ class Parser {
     if (color === '') this.error(`score "${name}" needs a color`, 'E116', span, SCORE_FORM);
     this.endOfLine();
     return { kind: 'score', span, leading, name, x, y, digits, start, color };
+  }
+
+  /** E139 at the token that broke one of the lives forms, with that form as the hint. */
+  private formFail(what: string, hint: string): never {
+    const token = this.peek();
+    const found = token.kind === 'newline' ? 'end of line' : `"${token.text || token.kind}"`;
+    this.error(`expected ${what}, found ${found}`, 'E139', token.span, hint);
+  }
+
+  private formToken(kind: 'name' | 'punct' | 'newline', text: string, hint: string): void {
+    if (!this.at(kind, text))
+      this.formFail(text === '' ? 'the end of the line' : `"${text}"`, hint);
+    this.next();
+  }
+
+  private formName(what: string, hint: string): string {
+    if (!this.at('name')) this.formFail(what, hint);
+    return this.next().text;
+  }
+
+  private formNumber(what: string, hint: string): number {
+    if (!this.at('number') && !this.at('hex')) this.formFail(what, hint);
+    return this.next().value ?? 0;
+  }
+
+  /**
+   * `lives frogs at (92, 2) start 3 icon frog color green`. Its attributes come in
+   * any order, as a score's do, and each once: a second is E110, not an overwrite.
+   */
+  private parseLives(leading: string[], span: Span): LivesDecl {
+    const hint = LIVES_FORM;
+    const name = this.formName('a name', hint);
+    this.formToken('name', 'at', hint);
+    this.formToken('punct', '(', hint);
+    const x = this.formNumber('an x', hint);
+    this.formToken('punct', ',', hint);
+    const y = this.formNumber('a y', hint);
+    this.formToken('punct', ')', hint);
+    let start: number | null = null;
+    let icon: string | null = null;
+    let color: string | null = null;
+    while (!this.at('newline')) {
+      const keySpan = this.peek().span;
+      const repeated = (key: string): never =>
+        this.error(`lives attribute "${key}" is set twice`, 'E110', keySpan, hint);
+      if (this.at('name', 'start')) {
+        this.next();
+        if (start !== null) repeated('start');
+        start = this.formNumber('a number of lives', hint);
+      } else if (this.at('name', 'icon')) {
+        this.next();
+        if (icon !== null) repeated('icon');
+        icon = this.formName('a sprite', hint);
+      } else if (this.at('name', 'color')) {
+        this.next();
+        if (color !== null) repeated('color');
+        color = this.formName('a colour', hint);
+      } else this.formFail('"start", "icon" or "color"', hint);
+    }
+    if (start === null) this.error(`lives "${name}" needs a start`, 'E139', span, hint);
+    if (color === null) this.error(`lives "${name}" needs a color`, 'E139', span, hint);
+    this.endOfLine();
+    return { kind: 'lives', span, leading, name, x, y, start, icon, color };
   }
 
   /** `playfield border thickness 8, mode reflect, color walls` -- order-free. */
@@ -739,10 +831,22 @@ class Parser {
     return { kind: 'everyFrame', span, leading, body };
   }
 
-  /** `when A hits B:` and `when A touches band edge [or edge ...]:` */
+  /**
+   * `when A hits B:`, `when A touches band edge [or edge ...]:`, `when A reaches LANE:`
+   * and `when NAME run out:`
+   */
   private parseWhen(leading: string[], span: Span): Decl {
     this.next();
     const a = this.name();
+    // `runs out` and a missing name, the two slips this rule invites, read on as
+    // the rule they meant rather than failing for want of `hits`.
+    if (
+      this.at('name', 'run') ||
+      this.at('name', 'runs') ||
+      (a === 'run' && this.at('name', 'out'))
+    ) {
+      return this.parseRunOut(leading, span, a);
+    }
     if (this.at('name', 'touches')) {
       this.next();
       const band = this.name();
@@ -766,6 +870,28 @@ class Parser {
     return { kind: 'whenHits', span, leading, a, b, body };
   }
 
+  private parseRunOut(leading: string[], span: Span, lives: string): Decl {
+    if (lives === 'run' && this.at('name', 'out'))
+      this.formFail('the name of some lives', RUN_OUT_FORM);
+    this.formToken('name', 'run', RUN_OUT_FORM);
+    this.formToken('name', 'out', RUN_OUT_FORM);
+    this.formToken('punct', ':', RUN_OUT_FORM);
+    this.formToken('newline', '', RUN_OUT_FORM);
+    if (!this.at('indent')) {
+      // Reported at the rule. `openBlock` would point at whatever comes next, and
+      // nothing has been consumed of that, so parsing carries on from it.
+      this.diagnostics.push({
+        code: 'E139',
+        message: `"when ${lives} run out" has no action`,
+        span,
+        hint: GAME_OVER_FORM,
+      });
+      return { kind: 'whenRunOut', span, leading, lives, body: [] };
+    }
+    this.next();
+    return { kind: 'whenRunOut', span, leading, lives, body: this.parseStmts() };
+  }
+
   private parseEdge(seen: readonly Edge[]): Edge {
     const token = this.peek();
     const edge = this.name('E136');
@@ -780,6 +906,11 @@ class Parser {
 
   private parseStmtBlock(): Stmt[] {
     this.openBlock();
+    return this.parseStmts();
+  }
+
+  /** The statements of a block already opened, and its end. */
+  private parseStmts(): Stmt[] {
     const body: Stmt[] = [];
     while (!this.atBlockEnd()) {
       if (this.at('newline')) {
@@ -796,6 +927,25 @@ class Parser {
     const leading = this.takeComments();
     const span = this.peek().span;
     const first = this.name('E132');
+
+    // `game over color red until joystick1 fires`
+    if (first === 'game' && this.at('name', 'over')) {
+      this.next();
+      this.formToken('name', 'color', GAME_OVER_FORM);
+      const colorSpan = this.peek().span;
+      const color = this.formName('a colour', GAME_OVER_FORM);
+      this.formToken('name', 'until', GAME_OVER_FORM);
+      const control = this.formName('a joystick', GAME_OVER_FORM);
+      this.formToken('name', 'fires', GAME_OVER_FORM);
+      this.formToken('newline', '', GAME_OVER_FORM);
+      return { kind: 'gameOver', span, leading, color, colorSpan, control };
+    }
+
+    // `lives moves -= 1` takes a life from lives named "moves": after `lives`, a name
+    // with an operator behind it is a target, whatever verb it is spelled like.
+    if (first === 'lives' && this.at('name') && this.operatorAt(1)) {
+      return this.parseChange(leading, span, first);
+    }
 
     // `tank0 moves [vertically|horizontally] with joystick1 speed 1 within field`
     // `puck moves [vertically|horizontally] by velocity within field`
@@ -848,6 +998,16 @@ class Parser {
       return { kind: 'return', span, leading, actor: first, lane };
     }
 
+    return this.parseChange(leading, span, first);
+  }
+
+  private operatorAt(offset: number): boolean {
+    const token = this.peek(offset);
+    return token.kind === 'punct' && ['+', '-', '='].includes(token.text);
+  }
+
+  /** `TARGET += V`, `TARGET -= V` and `TARGET = V`, after the target's first word. */
+  private parseChange(leading: string[], span: Span, first: string): Stmt {
     // `score p0 += 1`, and the dotted `puck.vx = 1`. The dotted form failed with
     // E134 until rally's phase A: the `.` met the `=` this expected.
     let target: MemberRef | NameRef;
@@ -867,6 +1027,15 @@ class Parser {
       this.endOfLine();
       return { kind: 'addAssign', span, leading, target, value };
     }
+    if (this.at('punct', '-')) {
+      this.next();
+      this.formToken('punct', '=', LIFE_FORM);
+      if (this.at('newline')) this.formFail('1', LIFE_FORM);
+      const value = this.parseExpr();
+      this.formToken('newline', '', LIFE_FORM);
+      return { kind: 'loseLife', span, leading, target, value };
+    }
+    if (first === 'lives' && !this.at('punct', '=')) this.formFail('"-="', LIFE_FORM);
     this.punct('=', 'E134');
     const value = this.parseExpr();
     this.endOfLine();

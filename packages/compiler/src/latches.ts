@@ -12,9 +12,9 @@
  */
 
 import type { Diagnostic } from '@player1dsl/parser';
-import { DIGIT_FONT, DIGIT_HEIGHT, type TiaObject } from '@player1dsl/runtime';
-import type { GameIr, ScoreIr } from './ir.ts';
-import type { LayoutIr } from './layout.ts';
+import { DIGIT_FONT, DIGIT_HEIGHT, POSITIONABLE_X_MAX, type TiaObject } from '@player1dsl/runtime';
+import { type GameIr, ICON_SPACING, ICON_WIDTH, type ScoreIr } from './ir.ts';
+import { holderName, type LayoutIr } from './layout.ts';
 
 /** The columns any digit lights on each glyph row: a score may come to show any of the ten. */
 const DIGIT_COLUMNS: readonly number[] = Array.from({ length: DIGIT_HEIGHT }, (_, row) =>
@@ -46,6 +46,34 @@ function clearGap(): number {
   let gap = 0;
   while (digitsCanTouch(gap)) gap += 1;
   return gap;
+}
+
+/** What a score or the lives draw, from their x: one glyph, or an icon for each life at the start. */
+function drawnWidth(score: ScoreIr): number {
+  return score.lives?.icon ? ICON_SPACING * (score.start - 1) + ICON_WIDTH : ICON_WIDTH;
+}
+
+/**
+ * Whether two scores, or a score and the lives, can share a pixel. Two digits are settled by
+ * what the font lights. Icons are any art, so they count as solid from the first to the last,
+ * and a digit beside them as its whole 8 pixels.
+ */
+function canTouch(one: ScoreIr, other: ScoreIr): boolean {
+  if (!one.lives?.icon && !other.lives?.icon) return digitsCanTouch(one.x - other.x);
+  return one.x < other.x + drawnWidth(other) && other.x < one.x + drawnWidth(one);
+}
+
+/** E514's way out for two things that share the HUD. */
+function moveApart(one: ScoreIr, other: ScoreIr): string {
+  const [icons, beside] = one.lives?.icon ? [one, other] : [other, one];
+  if (!icons.lives?.icon) return `Put the two scores at least ${clearGap()} pixels apart.`;
+  // Only a side with room for it: past POSITIONABLE_X_MAX is E510. Icons never fill both.
+  const [left, right] = [icons.x - drawnWidth(beside), icons.x + drawnWidth(icons)];
+  const sides = [
+    ...(left >= 0 ? [`${left} or less`] : []),
+    ...(right <= POSITIONABLE_X_MAX ? [`${right} or more`] : []),
+  ];
+  return `Put score "${beside.name}" at x ${sides.join(', or ')}, clear of every icon.`;
 }
 
 /**
@@ -92,22 +120,22 @@ export function sharedLatches(game: GameIr, ir: LayoutIr): Diagnostic[] {
       const scoreOf = (holder: string): ScoreIr | undefined =>
         scene.scores.find((score) => score.band === band.name && `score ${score.name}` === holder);
       const [one, other] = [scoreOf(first), scoreOf(second)];
-      const digits = one && other;
-      if (digits && !digitsCanTouch(one.x - other.x)) return [];
+      if (one && other && !canTouch(one, other)) return [];
 
       return [
         {
           code: 'E514',
           message:
-            `"when ${rule.a} hits ${rule.b}" would also fire when "${first}" and "${second}" ` +
+            `"when ${rule.a} hits ${rule.b}" would also fire when "${holderName(scene, first)}" and ` +
+            `"${holderName(scene, second)}" ` +
             `touch in band "${band.name}"`,
           span: rule.span,
           hint:
             `both pairs are drawn by ${OBJECT_NAMES[a.object]} and ${OBJECT_NAMES[b.object]}, and the ` +
             'hardware records only ' +
             'that those two touched somewhere in the frame. ' +
-            (digits
-              ? `Put the two scores at least ${clearGap()} pixels apart.`
+            (one && other
+              ? moveApart(one, other)
               : `Leave at most one of the two objects in band "${band.name}", or drop the rule.`),
         },
       ];

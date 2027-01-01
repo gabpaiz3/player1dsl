@@ -14,6 +14,7 @@ import {
   check,
   checkLayout,
   formatLedger,
+  holderName,
   kernelObjects,
   layout,
 } from '@player1dsl/compiler';
@@ -212,7 +213,8 @@ export async function run(argv: readonly string[]): Promise<number> {
       if (bound.length === 0) continue;
       const list = bound
         .map(
-          (b) => `${b.holder} -> ${b.object}${vblank.has(b) ? ' (placed in vertical blank)' : ''}`,
+          (b) =>
+            `${holderName(ir.scene, b.holder)} -> ${b.object}${vblank.has(b) ? ' (placed in vertical blank)' : ''}`,
         )
         .join(', ');
       console.log(`  ${band.name.padEnd(8)} ${list}`);
