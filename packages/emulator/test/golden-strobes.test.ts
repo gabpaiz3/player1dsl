@@ -30,8 +30,8 @@ const ALL = Object.keys(TIA_WRITE_NAMES).map(Number);
 const STROBES = ALL.filter(ignoresValue);
 
 describe('the registers whose value is ignored', () => {
-  /** Everything a `Tia` does afterwards that anything outside it can see. */
-  function after(register: number, value: number): string {
+  /** What a `Tia` does afterwards that anything outside it can see; null if it refuses the value. */
+  function after(register: number, value: number): string | null {
     const tia = new Tia();
     // Objects somewhere and moving, lit, and two of them touching, so that a
     // strobe has something to move, clear or reset.
@@ -47,11 +47,10 @@ describe('the registers whose value is ignored', () => {
     }
     tia.tick(228 + 101);
     expect(tia.read(0x07)).toBe(0x80);
-    let refused = '';
     try {
       tia.write(register, value);
     } catch {
-      refused = 'refused'; // VDELxx, when the value turns it on
+      return null;
     }
     const now = () => [
       JSON.stringify(tia.objects),
@@ -60,7 +59,7 @@ describe('the registers whose value is ignored', () => {
     ];
     const at = now();
     tia.tick(228);
-    return JSON.stringify([refused, at, now()]);
+    return JSON.stringify([at, now()]);
   }
 
   /**
@@ -72,14 +71,36 @@ describe('the registers whose value is ignored', () => {
     ...['AUDC0', 'AUDC1', 'AUDF0', 'AUDF1', 'AUDV0', 'AUDV1'],
   ];
 
+  /** Values that turn vertical delay on are refused, and the rest do nothing. */
+  const REFUSED_OR_NOTHING = ['VDELP0', 'VDELP1', 'VDELBL'];
+
+  /**
+   * Judged on the values the emulator accepts. Counting a refusal as a difference
+   * hid `VBLANK`: refusing its bit 6 was enough to pass, even with the rest ignored.
+   */
   it('are exactly those the emulator treats alike whatever is written', () => {
     expect(ALL).toHaveLength(45);
-    const alike = ALL.filter((register) => {
-      const outcomes = Array.from({ length: 256 }, (_, value) => after(register, value));
-      return new Set(outcomes).size === 1;
-    }).map(registerName);
-    expect(alike.filter((name) => !UNMODELLED.includes(name))).toEqual(STROBES.map(registerName));
-    expect(UNMODELLED.filter((name) => !alike.includes(name))).toEqual([]);
+    const outcomes = ALL.map((register) => ({
+      name: registerName(register),
+      seen: Array.from({ length: 256 }, (_, value) => after(register, value)),
+    }));
+    const refusing = outcomes.filter(({ seen }) => seen.includes(null)).map(({ name }) => name);
+    expect(refusing).toEqual(['VBLANK', ...REFUSED_OR_NOTHING]);
+    // A register that refuses everything would have nothing left to be judged on.
+    expect(outcomes.filter(({ seen }) => seen.every((outcome) => outcome === null))).toEqual([]);
+
+    const nothing = after(0x3f, 0); // no register there
+    for (const { name, seen } of outcomes) {
+      if (!REFUSED_OR_NOTHING.includes(name)) continue;
+      expect([...new Set(seen)], name).toEqual([nothing, null]);
+    }
+
+    const alike = outcomes
+      .filter(({ seen }) => new Set(seen.filter((outcome) => outcome !== null)).size === 1)
+      .map(({ name }) => name);
+    const notStrobes = [...UNMODELLED, ...REFUSED_OR_NOTHING];
+    expect(alike.filter((name) => !notStrobes.includes(name))).toEqual(STROBES.map(registerName));
+    expect(notStrobes.filter((name) => !alike.includes(name))).toEqual([]);
   });
 
   it('do something when written, so "alike" is not "nothing happens"', () => {

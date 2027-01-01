@@ -1785,7 +1785,7 @@ alike:
 At 31 traffic lanes the same scene is `E705`: "the frame's rules need 34 scanlines on top of
 positioning's 3". Overscan is 1 line of 30 in every lanes scene with a hits rule.
 
-**Overscan's first line, after each way a picture can end** (2026-12-31). The first `hits` rule
+**Overscan's first line, after twelve ways a picture can end** (2026-12-31). There may be others. The first `hits` rule
 starts after the kernel's closing code and the `VBLANK` write (`lda #2 / sta VBLANK`, 5 cycles).
 Predicted by hand and read back from the emitted text, alike. The last column is `observed`: the
 longest rule the compiler admitted before the two were costed together, run through a contact.
@@ -1794,11 +1794,13 @@ longest rule the compiler admitted before the two were costed together, run thro
 |---|---|---|---|
 | a wall, or scores with two lines under them | `dex`, `bne` falling through: 6 | 11 | 262 |
 | a wall one line thick, or scores with one line under them | none | 5 | 262 |
-| a field of two sprites, or scores with no line under them | two GRPs cleared: 8 | 13 | **263** on the contact frame |
-| a field with a ball | two GRPs and `ENABL` cleared: 11 | 16 | **263** on the contact frame |
+| a field of one sprite or of a ball alone, or one score with no line under it | one GRP or `ENABL` cleared: 5 | 10 | 262 |
+| a field of two sprites, or two scores with no line under them | two GRPs cleared: 8 | 13 | **263** on the contact frame |
+| a field of one sprite and a ball | one GRP and `ENABL` cleared: 8 | 13 | **263** on the contact frame |
+| a field of two sprites and a ball | two GRPs and `ENABL` cleared: 11 | 16 | **263** on the contact frame |
 | lanes | none | 5 | 262 |
 
-Lanes fitted: 74 cycles together. The other rows marked 262 were over a line on paper, 78 or 84
+Lanes fitted: 74 cycles together. The other rows marked 262 were over a line on paper, 78 to 84
 cycles, and held because a rule's cost adds both of its arms and only one runs. Over 76 cycles together, the
 rules now start on the next line.
 

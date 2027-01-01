@@ -11,7 +11,7 @@ import {
   type RuleAction,
   type WhenHitsIr,
 } from '../src/index.ts';
-import { edit, NO_HUD, REFERENCE, read, rules } from './support/lane-scenes.ts';
+import { edit as editOnce, NO_HUD, REFERENCE, read, rules } from './support/lane-scenes.ts';
 import { ENDINGS, mostThatFit } from './support/overscan-endings.ts';
 
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
@@ -897,7 +897,7 @@ describe("FRAME-2: overscan's first rule and the end of the picture", () => {
   // Two rules, so the first has no CXCLR: 11 + 30, then 5 an assignment and 18
   // a score added.
   const wall = (actions: string) =>
-    edit(
+    editOnce(
       read(SOURCE),
       HIT,
       `when tank0 hits tank1:\n${actions}\nwhen tank1 hits tank0:\n  score p1 += 1\n`,

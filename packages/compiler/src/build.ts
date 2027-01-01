@@ -408,9 +408,10 @@ export function beforeOverscanRules(kernel: readonly string[]): string[] {
  *
  * Until 2026-12-31 nothing costed the two together. Rally's first rule could be
  * 76 cycles long after 16 cycles of `before`, and the frame was 263 lines each
- * time the puck met paddle 0. `ruleLines` has already held the rule to a line by
- * itself, so a second line is always enough. Chosen here from the worst case, so
- * the frame's length cannot depend on a contact. The caller charges the line.
+ * time the puck met paddle 0. A second line is always enough for a game that
+ * builds: `build` calls `ruleLines` after this, and it refuses a rule that does
+ * not fit a line by itself (E706). Chosen here from the worst case, so the
+ * frame's length cannot depend on a contact. The caller charges the line.
  */
 function overscanLineBreak(
   before: readonly string[],
