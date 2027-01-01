@@ -86,6 +86,14 @@ describe('the registers whose value is ignored', () => {
     }));
     const refusing = outcomes.filter(({ seen }) => seen.includes(null)).map(({ name }) => name);
     expect(refusing).toEqual(['VBLANK', ...REFUSED_OR_NOTHING]);
+    // A register that refuses everything would have nothing left to be judged on.
+    expect(outcomes.filter(({ seen }) => seen.every((outcome) => outcome === null))).toEqual([]);
+
+    const nothing = after(0x3f, 0); // no register there
+    for (const { name, seen } of outcomes) {
+      if (!REFUSED_OR_NOTHING.includes(name)) continue;
+      expect([...new Set(seen)], name).toEqual([nothing, null]);
+    }
 
     const alike = outcomes
       .filter(({ seen }) => new Set(seen.filter((outcome) => outcome !== null)).size === 1)
