@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { assemble } from '../packages/assembler/src/index.ts';
 import {
   compareGolden,
-  expandScript,
+  expandInputs,
   type GoldenFrame,
   type InputScript,
   Machine,
@@ -236,8 +236,14 @@ export function runGolden(options: GoldenOptions): number {
   // having been set, so its blanked lines misclassify as visible. Frame 2 on is
   // steady state -- the same reason frame-timing.test.ts discards two.
   for (let i = 0; i < tankScript.settleFrames; i += 1) machine.runFrame();
-  const tankFrames = expandScript(tankScript).map((swcha, index) =>
-    toGoldenFrame(index, swcha, SWCHB_IDLE, machine.runFrame({ swcha, trace: true })),
+  const tankFrames = expandInputs(tankScript).map((input, index) =>
+    toGoldenFrame(
+      index,
+      input.swcha,
+      SWCHB_IDLE,
+      machine.runFrame({ ...input, trace: true }),
+      input,
+    ),
   );
   const tankPath = join(dir, 'tank-arena.trace');
   const tankText = serialiseGolden(tankFrames, {

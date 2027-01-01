@@ -32,6 +32,10 @@ export interface RunFrameOptions {
   readonly swcha?: number;
   /** Console switches for this frame, active LOW. */
   readonly swchb?: number;
+  /** The left joystick's fire button, held for this whole frame. Released by default. */
+  readonly fire0?: boolean;
+  /** The right joystick's fire button, the same. */
+  readonly fire1?: boolean;
 }
 
 /** Guard against a ROM that never asserts VSYNC, so tests fail fast. */
@@ -62,6 +66,8 @@ export class Machine {
     // nondeterminism a golden exists to exclude.
     this.riot.swcha = options.swcha ?? SWCHA_IDLE;
     this.riot.swchb = options.swchb ?? SWCHB_IDLE;
+    this.tia.fire0 = options.fire0 ?? false;
+    this.tia.fire1 = options.fire1 ?? false;
 
     let scanlines = 0;
     let vsyncLines = 0;

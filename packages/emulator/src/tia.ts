@@ -73,6 +73,10 @@ export const CX = {
   CXPPMM: 0x07,
 } as const;
 
+/** The fire buttons' read addresses: the left joystick's, then the right's. */
+const INPT4 = 0x0c;
+const INPT5 = 0x0d;
+
 /**
  * The fifteen latch bits, as (read address, bit, the two objects that set it).
  *
@@ -181,6 +185,10 @@ export class Tia {
   /** Written registers, for trace assertions. Index is the write address. */
   readonly registers = new Uint8Array(0x40);
 
+  /** Fire buttons, driven by the host: true while held. Up unless told otherwise. */
+  fire0 = false;
+  fire1 = false;
+
   /** Callback fired at the completion of every scanline. */
   onScanline: ((record: ScanlineRecord) => void) | undefined;
 
@@ -228,6 +236,16 @@ export class Tia {
         this.vsyncOn = (value & 0x02) !== 0;
         break;
       case TIA.VBLANK:
+        // Bit 6 latches the fire buttons: a press then reads as held until the
+        // latch is turned off. Not modelled, so refused, as vertical delay is.
+        if ((value & 0x40) !== 0) {
+          throw new Error(
+            'The fire button latch is not modelled and this ROM enabled it (VBLANK bit 6). ' +
+              'With it on, a press reads as held until the latch is turned off, so ignoring ' +
+              'it would read a button as released too early. Model it before running a ROM ' +
+              'that needs it.',
+          );
+        }
         this.vblankOn = (value & 0x02) !== 0;
         break;
       case TIA.WSYNC:
@@ -290,9 +308,11 @@ export class Tia {
   read(address: number): number {
     const reg = address & 0x0f;
     if (reg < 8) return this.latched[reg] ?? 0;
-    // INPT0-INPT5 are not modelled; 0 is "not pressed". Named rather than
-    // covered by a blanket `return 0`, so the next unmodelled read is visible
-    // instead of being absorbed into a comment about collisions.
+    // The fire buttons are ACTIVE LOW: bit 7 is set while the button is up.
+    if (reg === INPT4) return this.fire0 ? 0x00 : 0x80;
+    if (reg === INPT5) return this.fire1 ? 0x00 : 0x80;
+    // INPT0-INPT3 are the paddles, which are not modelled: they read 0. So do
+    // $0E and $0F, where the TIA has no register.
     return 0;
   }
 

@@ -32,9 +32,10 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-1923 tests across 92 files (47 of them skipped where DASM has not been run), regenerated from
-the suite's JSON report on 2027-01-01, at phase 2 of lives and game over. It had said 1753 across 88
-on 2026-12-22, at lane crossing's phase F after its review, 1748 at phase F's first push, 1510 across 82 at
+1945 tests across 93 files (47 of them skipped where DASM has not been run), regenerated from
+the suite's JSON report on 2027-01-01, at phase 2 of lives and game over. It had said 1775 across 89
+on 2026-12-31, when the emulator learned the fire buttons, 1753 across 88 on 2026-12-22, at lane
+crossing's phase F after its review, 1748 at phase F's first push, 1510 across 82 at
 phase E, and 1366 across 79 earlier the same day, and 1225 across 73 on 2026-12-20, before lane
 crossing's phase C, which added files and left the line; 1207 before the third batch of follow-ups, 1189 before the second, 1188 before rally's new serve added one, 1165 across 72 and 1155 across 71 earlier the same day, 782
 across 59 on 2026-12-19, and 116 across 14 before that,
@@ -55,6 +56,7 @@ layer they need.
 | `trace.test.ts` | 7 | TIA write tracing and late-write detection, late from the read pixel itself on, GRP0/GRP1 held to where each tank is: tank-arena's two visible GRP clears are in time in play, and late but redundant once a tank is at the left wall |
 | `objects.test.ts` | 22 | Player position, NUSIZ copies, HMOVE motion, and the playfield's bit order; the first pixel the beam reads an object at, wrapped and copied objects included; the runtime's player and ball positioning offsets held to the strobe delays |
 | `collision.test.ts` | 12 | The fifteen collision latches: level rather than edged, and cleared by CXCLR |
+| `fire-button.test.ts` | 22 | The fire buttons, `INPT4` and `INPT5`: bit 7 set while released and clear while pressed, each on its own register and for its own frame, read by a ROM written in the test; `INPT0` to `INPT3` still 0; the button latch (`VBLANK` bit 6) refused; ` fire=0`, ` fire=1` and ` fire=01` in a golden frame line, nothing there when neither is pressed, and any other value refused; an input script's press reaching the ROM and the trace on its phase's frames only; a script that presses one refused by `expandScript`, which would drop it; a button that is not true or false, and a phase key no phase has, refused |
 | `golden.test.ts` | 40 | Controller injection, the golden trace format, and the comparator; its GRP0, GRP1 and ENABL deadlines, read from where each object sits, against `golden-objects.asm` (three visible writes, each one pixel inside) and its twin with ENABL one `nop` late |
 | `kernel-fixtures.test.ts` | 35 | The kernel fixtures' measured line costs, including the reposition rule: 3n at n = 2 (tank-arena) and n = 3 (`ball-and-paddles-separated.asm`), while `ball-and-paddles.asm` still records the old back-to-back 2n + 1. Rally's phase B: a ball placed in vertical blank held through a paddles-only boundary, with its no-HMCLR known-positive, and both candidate field kernels' per-line cycles, hblank write placement, boundary and entry cost, page placement, the absolute lines each object renders on, (b)'s pairing of paddle y, and ball-against-paddle contact edges |
 | `rally-field-reference.test.ts` | 30 | `examples/rally/reference/field.asm`, the field kernel the compiler is held to, with top-referenced y: 262 lines in six RAM-set cases (both field edges included), the band at lines 58-231, each object's lines and position, the art top row first, every GRP0/GRP1/ENABL write in blank at its pinned clock, ENABL's exact values, 74 cycles a line, page placement. The field-band comparison in `support/field-band.ts` (records, per-line drawn values, starting register state, object positions) accepts the reference and rejects its one-instruction known-positive, a single moved ENABL record, an ENABL out of blank, an entry row computing counter 173, and the ten wrong ROMs review built (a position put back in overscan, and two that flicker, caught because two consecutive frames are compared) |
