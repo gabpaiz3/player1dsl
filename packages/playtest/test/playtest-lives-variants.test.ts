@@ -53,6 +53,17 @@ describe('the lives edits', () => {
     },
   );
 
+  // `apply` looks for the line before it calls three of these, which hides their own look.
+  it.each([
+    ['livesStart', (t: string) => edit.livesStart(t, 2), 'found no line that declares lives'],
+    ['livesX', (t: string) => edit.livesX(t, 84), 'found no line that declares lives'],
+    ['livesDigit', (t: string) => edit.livesDigit(t), 'found no line that declares lives'],
+    ['overColour', (t: string) => edit.overColour(t, 'blue'), 'found no game over'],
+    ['overButton', (t: string) => edit.overButton(t, 'joystick2'), 'found no game over'],
+  ])('%s refuses a game with no lives by itself', (_, apply, why) => {
+    expect(() => apply(readFileSync(LANES, 'utf8'))).toThrow(why);
+  });
+
   it('work on rally-lives, which has no lanes', () => {
     const rally = readFileSync(RALLY_LIVES, 'utf8');
     expect(changedLines(rally, edit.livesStart(rally, 1))).toHaveLength(1);
@@ -131,8 +142,8 @@ describe('the variants of a game with lives', () => {
     expect(pairs.some(({ name }) => name.split(' + ').some((n) => names.has(n)))).toBe(true);
   });
 
-  // The lowering refuses them still, so no pair can agree yet. But a pair that is not a
-  // `P1Error` is a failure already, here in the plan.
+  // With no ROM: `npm run variants` plays them. A pair that throws anything but a `P1Error`
+  // is a failure here, in the plan.
   it('are each a game with a plan, or a refusal', () => {
     for (const { name, text } of lanesVariants(FROG, 2, 40).slice(-40)) {
       let game: ReturnType<typeof readGame>;

@@ -51,6 +51,7 @@ if (!HIT || !GOAL) throw new Error('frog-lives has no hits rule or no reaches ru
 const LIFE: RuleAction = { kind: 'loseLife', variable: LIVES };
 const TRY: RuleAction = { kind: 'loseLife', variable: TRIES };
 const POINT: RuleAction = { kind: 'add', variable: 'p0_score', amount: 1 };
+const NOT_A_LIFE: RuleAction = { kind: 'loseLife', variable: 'p0_score' };
 
 /** A frog game whose last life has just gone: the next frame begins with the game over. */
 function overFrog(state: State = {}, last: Sticks = still): Interpreter {
@@ -452,25 +453,48 @@ describe('an IR that is no game with lives', () => {
     expect(refused(game)).not.toThrow();
   });
 
-  it.each([
+  // The reason is part of each case: another check that refused it first would hide its own.
+  it.each<[string, GameIr, string]>([
     // "Lives need the rule" (E247).
-    ['lives with no run out rule', { ...game, runOut: null }],
-    ['a run out rule with no lives', { ...game, scene: { ...game.scene, scores: plain } }],
-    // "A scene has one counter of lives" (E248).
-    ['two counters', { ...game, scene: { ...game.scene, scores: [...scores, ...scores] } }],
-    // "a life taken in `every frame`" is E246.
-    ['a life taken in every frame', { ...game, everyFrame: { actions: [LIFE] } }],
+    ['lives with no run out rule', { ...game, runOut: null }, '"lives frogs" with no rule'],
     [
-      'a life taken from a score',
-      {
-        ...game,
-        collisions: [{ ...HIT, actions: [{ kind: 'loseLife', variable: 'p0_score' } as const] }],
-      },
+      'a run out rule with no lives',
+      { ...game, scene: { ...game.scene, scores: plain } },
+      '"when frogs run out"',
+    ],
+    // "A scene has one counter of lives" (E248).
+    [
+      'two counters',
+      { ...game, scene: { ...game.scene, scores: [...scores, ...scores] } },
+      'a second counter of lives',
+    ],
+    // "`<name>_lives`": the rule names the right lives, and watches another variable.
+    [
+      'a run out rule about a score',
+      { ...game, runOut: game.runOut && { ...game.runOut, variable: 'p0_score' } },
+      'a run out rule about "p0_score"',
+    ],
+    // "a life taken in `every frame`" is E246.
+    [
+      'a life taken in every frame',
+      { ...game, everyFrame: { actions: [LIFE] } },
+      'a life taken in "every frame"',
+    ],
+    [
+      'a life taken from a score, in a hits rule',
+      { ...game, collisions: [{ ...HIT, actions: [NOT_A_LIFE] }] },
+      'a life taken from "p0_score"',
+    ],
+    [
+      'a life taken from a score, in a reaches rule',
+      { ...game, reaches: [{ ...GOAL, actions: [NOT_A_LIFE] }] },
+      'a life taken from "p0_score"',
     ],
     // "another amount, `+=`, `=`...are `E246`".
     [
       'an add to lives',
-      { ...game, collisions: [{ ...HIT, actions: [{ ...POINT, variable: LIVES } as const] }] },
+      { ...game, collisions: [{ ...HIT, actions: [{ ...POINT, variable: LIVES }] }] },
+      '"add" on "frogs_lives"',
     ],
     [
       'lives assigned',
@@ -479,21 +503,26 @@ describe('an IR that is no game with lives', () => {
         collisions: [
           {
             ...HIT,
-            actions: [
-              { kind: 'assign', variable: LIVES, value: { kind: 'literal', value: 3 } } as const,
-            ],
+            actions: [{ kind: 'assign', variable: LIVES, value: { kind: 'literal', value: 3 } }],
           },
         ],
       },
+      '"assign" on "frogs_lives"',
     ],
-  ])('%s', (_, ir) => {
-    expect(refused(ir)).toThrow(/is not supported: SPEC 4\.[34]/);
+  ])('%s', (_, ir, what) => {
+    expect(refused(ir)).toThrow(`${what} is not supported: SPEC 4.`);
   });
 
-  it('a life taken in a game that has no lives', () => {
+  it('a life taken by a touches rule, in a game that has no lives', () => {
     const { runOut: _, ...rest } = rally.game;
     const ir = { ...rest, runOut: null, scene: { ...rest.scene, scores: [] } };
-    expect(() => new Interpreter(ir, rally.ledger.rows)).toThrow(/is not supported: SPEC 4\.3/);
-    expect(TRY.kind).toBe('loseLife');
+    // Only a `touches` rule takes one, so that is the scan that refuses it.
+    const taking = (rules: readonly { readonly actions: readonly RuleAction[] }[]) =>
+      rules.flatMap(({ actions }) => actions).filter(({ kind }) => kind === 'loseLife');
+    expect(taking(ir.touches)).toEqual([TRY]);
+    expect(taking([ir.everyFrame, ...ir.reaches, ...ir.collisions])).toEqual([]);
+    expect(() => new Interpreter(ir, rally.ledger.rows)).toThrow(
+      'a life taken from "tries_lives" is not supported: SPEC 4.3',
+    );
   });
 });

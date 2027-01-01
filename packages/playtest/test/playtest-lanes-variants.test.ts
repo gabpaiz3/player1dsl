@@ -39,6 +39,33 @@ describe('the edits', () => {
     },
   );
 
+  // The case above has neither, so whichever of the two is looked for first hides the other.
+  const adding = lanesEdits.filter((e) => ['reaches-start', 'two-reaches-goal'].includes(e.name));
+
+  it.each(adding.map((e) => [e.name, e] as const))(
+    '%s refuses a game with scores and no reaches rule',
+    (_, { apply }) => {
+      const noRule = SURFACE.replaceAll(' reaches ', ' hits ');
+      expect(noRule).toMatch(/^ {4}score /m);
+      expect(() => apply(noRule, new Random(1))).toThrow('found no reaches rule');
+    },
+  );
+
+  it.each(adding.map((e) => [e.name, e] as const))(
+    '%s refuses a game with a reaches rule and no score',
+    (_, { apply }) => {
+      const noScore = SURFACE.replace(/^ {4}score .*\n/gm, '');
+      expect(noScore).toMatch(/^when \w+ reaches /m);
+      expect(() => apply(noScore, new Random(1))).toThrow('found no score');
+    },
+  );
+
+  it.each(adding.map((e) => [e.name, e] as const))('%s adds to the last score', (_, { apply }) => {
+    const scores = [...SURFACE.matchAll(/^ {4}score (\w+) at /gm)].map(([, name]) => name);
+    expect(scores).toEqual(['p0', 'p1']);
+    expect(apply(SURFACE, new Random(1))).toMatch(/:\n {2}score p1 \+= 1\n$/);
+  });
+
   it('covers every edit of the plan`s table', () => {
     expect(lanesEdits.map((e) => e.name)).toEqual([
       'fewer-lanes',
