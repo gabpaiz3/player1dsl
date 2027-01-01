@@ -6,6 +6,7 @@ import {
   formatFailure,
   type Interpreter,
   type Plannable,
+  type PlayOptions,
   plan,
   play,
   type Subject,
@@ -50,13 +51,13 @@ export const WHOLE = 'two whole games from reset';
  * Plays only the runs in which a game ends, on the ROM: the eight ends, and the two whole
  * games if asked. `play` throws if one agreed and the games did not end and restart as staged.
  */
-export function playEnds(subject: Subject, whole: boolean) {
+export function playEnds(subject: Subject, whole: boolean, options: PlayOptions = {}) {
   const events = new Map<string, number>();
   const ends = plan(subject, SOAK_SEED, 0).filter(
     ({ must, name }) => must && (whole || name !== WHOLE),
   );
   for (const run of ends) {
-    const result = play(subject, run);
+    const result = play(subject, run, options);
     if (result.failure)
       return { runs: ends.length, verdict: formatFailure(result.failure), events };
     for (const [name, count] of result.events) events.set(name, (events.get(name) ?? 0) + count);

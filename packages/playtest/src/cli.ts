@@ -10,7 +10,8 @@ export const FRAMES_A_SEED = 2000;
 export const FRAMES_A_SEED_WITH_LIVES = 3000;
 /**
  * One fixture a game, the one that is that game's example's ROM: `examples/rally` and
- * `examples/frog-crossing` are held to the same assembly as their surface fixtures.
+ * `examples/frog-crossing` are held to the same assembly as their surface fixtures. Then the
+ * three games with lives, which no example is.
  */
 const CORPUS = [
   'examples/tank-arena/tank-arena.p1',
@@ -25,8 +26,8 @@ const CORPUS = [
  * Long local runs: `npm run playtest -- [--frames N] [--seed S] [file.p1 ...]`.
  *
  * CI plays about 2,000 frames a game from one seed. This plays as many as asked,
- * 2,000 a seed or 3,000 in a game with lives, counting seeds up from S, and never fewer than one seed's staged
- * runs. With no file it plays the corpus. Returns the process's exit code: 0
+ * 2,000 a seed or 3,000 in a game with lives, counting seeds up from S, and never fewer than
+ * one seed's staged runs. With no file it plays the corpus. Returns the process's exit code: 0
  * only if every game was played and agreed. `compileGame` is for tests, which
  * hand it a compiler that gets the game wrong.
  */

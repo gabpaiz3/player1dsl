@@ -104,6 +104,9 @@ Each seed's plan for one, staged before open play:
 again, found by stepping the interpreter alone, and `play` throws if a run that agreed did
 otherwise. `soak` throws if no game ended, or none was started again.
 
+A game in which a life is only ever lost by a long climb, such as one taken by `reaches` and by
+nothing else, cannot be planned: the search for a play that loses one gives up, and `plan` throws.
+
 Staged lives are never 0: no frame that is played begins with none. A game whose first frame ends
 it cannot be staged, because a run's start is written after that frame.
 
