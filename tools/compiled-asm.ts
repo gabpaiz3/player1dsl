@@ -123,6 +123,10 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
  */
 export const REFUSED_SCENES: readonly RefusedScene[] = [
   { p1: 'tests/fixtures/p1/lanes/one-lane.p1', code: 'E517' },
+  // Lives parse and check, and are not lowered until phase 3 of lives and game over.
+  { p1: 'tests/fixtures/p1/lives/frog-lives.p1', code: 'E708' },
+  { p1: 'tests/fixtures/p1/lives/frog-lives-digit.p1', code: 'E708' },
+  { p1: 'tests/fixtures/p1/lives/rally-lives.p1', code: 'E708' },
 ];
 
 /** One scene, built as `p1 build` builds it. */

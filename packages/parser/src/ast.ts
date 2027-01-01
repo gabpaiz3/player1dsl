@@ -81,7 +81,8 @@ export interface Call extends Node {
 
 // --- statements ------------------------------------------------------------
 
-export type Stmt = Assign | AddAssign | MoveStmt | IfStmt | HopStmt | ReturnStmt;
+export type Stmt =
+  Assign | AddAssign | LoseLifeStmt | MoveStmt | IfStmt | HopStmt | ReturnStmt | GameOverStmt;
 
 export interface Assign extends Node, Commented {
   readonly kind: 'assign';
@@ -90,6 +91,16 @@ export interface Assign extends Node, Commented {
 }
 export interface AddAssign extends Node, Commented {
   readonly kind: 'addAssign';
+  readonly target: MemberRef | NameRef;
+  readonly value: Expr;
+}
+/**
+ * `lives frogs -= 1`, and every other `-=`. Taking one life is the only thing it
+ * means, so the checker refuses any other target or amount (E246). The parser keeps
+ * both as written, because `p1 fmt` runs before the checker.
+ */
+export interface LoseLifeStmt extends Node, Commented {
+  readonly kind: 'loseLife';
   readonly target: MemberRef | NameRef;
   readonly value: Expr;
 }
@@ -137,6 +148,17 @@ export interface ReturnStmt extends Node, Commented {
   readonly actor: string;
   readonly lane: string;
 }
+/**
+ * `game over color red until joystick1 fires`. Only a `run out` rule may hold one
+ * (E249); it parses in any, so that the checker can say so.
+ */
+export interface GameOverStmt extends Node, Commented {
+  readonly kind: 'gameOver';
+  readonly color: string;
+  /** The colour's own span, for the refusal that is about it alone (E252). */
+  readonly colorSpan: Span;
+  readonly control: string;
+}
 export interface IfStmt extends Node, Commented {
   readonly kind: 'if';
   readonly condition: Expr;
@@ -156,7 +178,8 @@ export type Decl =
   | EveryFrameDecl
   | WhenHitsDecl
   | WhenTouchesDecl
-  | WhenReachesDecl;
+  | WhenReachesDecl
+  | WhenRunOutDecl;
 
 export interface GameDecl extends Node, Commented {
   readonly kind: 'game';
@@ -200,6 +223,17 @@ export interface ScoreDecl extends Node, Commented {
   readonly start: number;
   readonly color: string;
 }
+/** `lives frogs at (92, 2) start 3 icon frog color green` */
+export interface LivesDecl extends Node, Commented {
+  readonly kind: 'lives';
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly start: number;
+  /** The sprite drawn once for each life left, or null to show them as a digit. */
+  readonly icon: string | null;
+  readonly color: string;
+}
 export interface PlayfieldDecl extends Node, Commented {
   readonly kind: 'playfield';
   readonly shape: 'border';
@@ -240,7 +274,7 @@ export interface ActorDecl extends Node, Commented {
   readonly controls: string | null;
   readonly velocity: Velocity | null;
 }
-export type BandItem = ScoreDecl | PlayfieldDecl | ActorDecl;
+export type BandItem = ScoreDecl | LivesDecl | PlayfieldDecl | ActorDecl;
 
 export interface BandDecl extends Node, Commented {
   readonly kind: 'band';
@@ -361,6 +395,14 @@ export interface WhenReachesDecl extends Node, Commented {
   readonly kind: 'whenReaches';
   readonly actor: string;
   readonly lane: string;
+  readonly body: readonly Stmt[];
+}
+
+/** `when frogs run out:`. Runs once, in the frame the last life goes. */
+export interface WhenRunOutDecl extends Node, Commented {
+  readonly kind: 'whenRunOut';
+  /** The name the lives were declared with. */
+  readonly lives: string;
   readonly body: readonly Stmt[];
 }
 

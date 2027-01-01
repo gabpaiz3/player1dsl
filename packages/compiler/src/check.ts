@@ -9,9 +9,13 @@
 import {
   type ActorDecl,
   type Assign,
+  type BandDecl,
   type CrosserDecl,
   type Diagnostic,
   type Expr,
+  type GameOverStmt,
+  type LivesDecl,
+  type LoseLifeStmt,
   type MemberRef,
   type MoveStmt,
   type NameRef,
@@ -26,27 +30,33 @@ import {
   type Stmt,
   type TrafficDecl,
   type WhenReachesDecl,
+  type WhenRunOutDecl,
   type WhenTouchesDecl,
 } from '@player1dsl/parser';
-import { NTSC_VISIBLE_LINES } from '@player1dsl/runtime';
-import type {
-  ActorIr,
-  ActorShape,
-  AssignValue,
-  BandIr,
-  CrosserIr,
-  GameIr,
-  LaneIr,
-  LanesIr,
-  PlayfieldIr,
-  RuleAction,
-  ScoreIr,
-  SpriteIr,
-  TrafficIr,
-  Variable,
-  WhenHitsIr,
-  WhenReachesIr,
-  WhenTouchesIr,
+import { DIGIT_HEIGHT, NTSC_VISIBLE_LINES, POSITIONING_OFFSET } from '@player1dsl/runtime';
+import {
+  type ActorIr,
+  type ActorShape,
+  type AssignValue,
+  type BandIr,
+  type CrosserIr,
+  type GameIr,
+  ICON_SPACING,
+  ICON_WIDTH,
+  type LaneIr,
+  type LanesIr,
+  type PlayfieldIr,
+  type RuleAction,
+  type SceneIr,
+  type ScoreIr,
+  type SpriteIr,
+  scoreVariable,
+  type TrafficIr,
+  type Variable,
+  type WhenHitsIr,
+  type WhenReachesIr,
+  type WhenRunOutIr,
+  type WhenTouchesIr,
 } from './ir.ts';
 
 /**
@@ -71,10 +81,20 @@ const TRAFFIC = 'traffic';
 const TRAFFIC_SPEEDS: readonly number[] = [1, 2, 3];
 /** E231's hint: what may stand beside a lanes block. */
 const BESIDE_LANES =
-  'beside a lanes block, a scene has at most one band, above the lanes, holding only scores';
+  'beside a lanes block, a scene has at most one band, above the lanes, holding only scores and lives';
 /** What hops and returns are for, in E236's hints. */
 const LANE_STATE_HINT =
   'the crosser moves only by `hops` and `returns`, and the cars only by `traffic moves within`';
+
+/** The most lives a game can start with (E243): three copies of an object, or one digit. */
+const MAX_ICONS = 3;
+const MAX_LIVES_DIGIT = 9;
+/** The controls whose fire button can start a new game (E702). */
+const FIRE_CONTROLS = ['joystick1', 'joystick2'] as const;
+/** What the console shows of a colour byte: bit 0 of a colour register is not connected. */
+const SHOWN_COLOUR = 0xfe;
+/** The one line of a `run out` rule, in E247's and E249's hints. */
+const GAME_OVER_FORM = '`game over color C until joystickN fires`';
 
 /**
  * What a rule needs to know of the lanes block: its lanes by name, and the
@@ -101,6 +121,8 @@ interface Scope {
   readonly variables: ReadonlyMap<string, Variable>;
   readonly velocity: ReadonlySet<string>;
   readonly scores: ReadonlySet<string>;
+  /** Every counter of lives, by its state. More than one is E248. */
+  readonly lives: ReadonlyMap<string, ScoreIr>;
   /** Null in a scene without lanes, where every lanes form is E239. */
   readonly lanes: LanesScope | null;
   /**
@@ -146,6 +168,7 @@ class Checker {
     const whenHits: { decl: { a: string; b: string; span: Span }; body: readonly Stmt[] }[] = [];
     const whenTouches: WhenTouchesDecl[] = [];
     const whenReaches: WhenReachesDecl[] = [];
+    const whenRunOut: WhenRunOutDecl[] = [];
 
     for (const decl of program.decls) {
       switch (decl.kind) {
@@ -194,6 +217,9 @@ class Checker {
         case 'whenReaches':
           whenReaches.push(decl);
           break;
+        case 'whenRunOut':
+          whenRunOut.push(decl);
+          break;
         default:
           unreachable(decl);
       }
@@ -205,8 +231,7 @@ class Checker {
       throw new P1Error(this.diagnostics);
     }
 
-    const spriteNames = new Set(sprites.map((s) => s.name));
-    const sceneIr = this.collectScene(scene, palette, spriteNames);
+    const sceneIr = this.collectScene(scene, palette, sprites);
     const variables = this.collectVariables(sceneIr);
     const known = new Map(variables.map((v) => [v.name, v]));
     // Allocated after `known` is built, as the debounce flags are, so no rule
@@ -222,7 +247,8 @@ class Checker {
           .filter((a) => a.velocity !== null)
           .flatMap((a) => [`${a.name}_vx`, `${a.name}_vy`]),
       ),
-      scores: new Set(sceneIr.scores.map((s) => `${s.name}_score`)),
+      scores: new Set(sceneIr.scores.filter((s) => !s.lives).map(scoreVariable)),
+      lives: new Map(sceneIr.scores.filter((s) => s.lives).map((s) => [scoreVariable(s), s])),
       lanes: this.lanes,
       laneState,
     };
@@ -235,7 +261,19 @@ class Checker {
     };
 
     const everyFrame = {
-      actions: everyFrameStmts.flatMap((stmt) => this.lowerStmt(stmt, scope)),
+      actions: everyFrameStmts.flatMap((stmt) => {
+        const actions = this.lowerStmt(stmt, scope);
+        // Here, and not E708 from the build as an add is: this is where the span is.
+        if (stmt.kind === 'loseLife' && actions.length > 0) {
+          this.report(
+            'E246',
+            `"${this.source(stmt.target)} -= 1" in "every frame" would take a life every frame`,
+            stmt.span,
+            'take it in the `when` rule for what costs one',
+          );
+        }
+        return actions;
+      }),
     };
 
     const collisions: WhenHitsIr[] = whenHits.map(({ decl, body }) => {
@@ -244,9 +282,7 @@ class Checker {
       // band, so E204 and E223 would both be wrong about it.
       if (!this.checkLaneHits(decl, scope)) {
         for (const name of [decl.a, decl.b]) {
-          if (!scope.actors.has(name)) {
-            this.report('E204', `no actor named "${name}"`, decl.span);
-          }
+          if (!scope.actors.has(name)) this.noActor(name, decl.span, scope);
         }
         this.checkSameBand(decl, scope);
       }
@@ -304,6 +340,12 @@ class Checker {
       };
     });
 
+    const taken = [
+      ...everyFrameStmts,
+      ...[...whenHits, ...whenTouches, ...whenReaches].flatMap((rule) => rule.body),
+    ].filter((stmt) => stmt.kind === 'loseLife');
+    const runOut = this.collectRunOut(whenRunOut, taken, scope, palette, sceneIr);
+
     if (this.diagnostics.length > 0) throw new P1Error(this.diagnostics);
     return {
       title,
@@ -315,8 +357,166 @@ class Checker {
       collisions,
       touches,
       reaches,
+      runOut,
       variables,
     };
+  }
+
+  /**
+   * `when NAME run out:` and its game over, with every refusal that is about the two
+   * halves agreeing: E208 for a name that is no lives, E248 for a second rule, E249 for a
+   * body that is not exactly one game over, and E247 for lives without the rule or a rule
+   * whose lives nothing takes. `taken` is every `-=` outside a `run out` rule.
+   */
+  private collectRunOut(
+    rules: readonly WhenRunOutDecl[],
+    taken: readonly LoseLifeStmt[],
+    scope: Scope,
+    palette: ReadonlyMap<string, number>,
+    scene: SceneIr,
+  ): WhenRunOutIr | null {
+    const counters = [...scope.lives.values()];
+    let runOut: WhenRunOutIr | null = null;
+    for (const rule of rules) {
+      const lives = counters.find((counter) => counter.name === rule.lives);
+      if (!lives) {
+        const [known] = counters;
+        this.report(
+          'E208',
+          `no lives named "${rule.lives}"`,
+          rule.span,
+          known
+            ? `only lives run out: "when ${known.name} run out:"`
+            : this.declareLives(rule.lives),
+        );
+      } else if (runOut) {
+        this.report(
+          'E248',
+          `a second rule for when "${rule.lives}" run out`,
+          rule.span,
+          'a game ends once, in one way. Keep one of the two rules',
+        );
+      } else if (!taken.some((stmt) => this.mayTake(stmt, lives, scope))) {
+        this.report(
+          'E247',
+          `"when ${rule.lives} run out" never happens, because no rule takes one`,
+          rule.span,
+          `take one in the \`when\` rule for what costs one: "lives ${rule.lives} -= 1"`,
+        );
+      }
+      const end = this.gameOver(rule, palette);
+      if (lives && !runOut) {
+        const over = rule.body.find((stmt) => stmt.kind === 'gameOver');
+        if (over) this.hidingColour(over, end.color, lives, scene);
+        runOut = { lives: lives.name, variable: scoreVariable(lives), ...end, span: rule.span };
+      }
+    }
+    const [only, ...more] = counters;
+    if (only && more.length === 0 && rules.length === 0) {
+      this.report(
+        'E247',
+        `nothing happens when lives "${only.name}" run out`,
+        only.span,
+        `add a rule, "when ${only.name} run out:", with ${GAME_OVER_FORM} under it`,
+      );
+    }
+    return runOut;
+  }
+
+  /**
+   * Whether a `-=` counts as taking these lives, for E247. One that names nothing does
+   * too: it has its own refusal (E208), and is most likely these lives misspelt.
+   */
+  private mayTake(stmt: LoseLifeStmt, lives: ScoreIr, scope: Scope): boolean {
+    const name = this.variableName(stmt.target);
+    return name === scoreVariable(lives) || !scope.variables.has(name);
+  }
+
+  /** A `run out` rule's one game over, checked. Every other statement in it is E249. */
+  private gameOver(
+    rule: WhenRunOutDecl,
+    palette: ReadonlyMap<string, number>,
+  ): Pick<WhenRunOutIr, 'color' | 'control'> {
+    let end: Pick<WhenRunOutIr, 'color' | 'control'> | null = null;
+    for (const stmt of rule.body) {
+      if (stmt.kind !== 'gameOver' || end) {
+        this.report(
+          'E249',
+          end && stmt.kind === 'gameOver'
+            ? `a second game over in "when ${rule.lives} run out"`
+            : `"when ${rule.lives} run out" ends the game, and does nothing besides`,
+          stmt.span,
+          `the rule holds one ${GAME_OVER_FORM} and nothing else. What should happen each ` +
+            'time a life goes belongs in the rule that takes it',
+        );
+        continue;
+      }
+      const control = FIRE_CONTROLS.find((known) => known === stmt.control);
+      if (!control) {
+        this.report(
+          'E702',
+          `the game over waits for "${stmt.control}" to fire, which is not a joystick`,
+          stmt.span,
+          `known controls: ${FIRE_CONTROLS.join(', ')}`,
+        );
+      }
+      end = {
+        color: this.colour(stmt.color, palette, stmt.span, this.palette(palette)),
+        control: control ?? 'joystick1',
+      };
+    }
+    return end ?? { color: 0, control: 'joystick1' };
+  }
+
+  /**
+   * E252: a game over whose colour is the scene's background, so that nothing shows the
+   * game has ended, or a score's in the lives' band, so that the final score vanishes.
+   * Compared as shown, not by name. The lives' own colour is allowed: they are at 0.
+   */
+  private hidingColour(over: GameOverStmt, color: number, lives: ScoreIr, scene: SceneIr): void {
+    // An unknown colour resolves to 0, which is black, and has its own refusal.
+    if (this.diagnostics.some((d) => d.code === 'E201')) return;
+    const same = (other: number) => (other & SHOWN_COLOUR) === (color & SHOWN_COLOUR);
+    const score = scene.scores.find((s) => !s.lives && s.band === lives.band && same(s.color));
+    if (same(scene.background)) {
+      this.report(
+        'E252',
+        `a game over in "${over.color}" cannot be seen, and the game would look frozen`,
+        over.colorSpan,
+        `"${over.color}" looks the same as the scene's background: pick another colour`,
+      );
+    } else if (score) {
+      this.report(
+        'E252',
+        `a game over in "${over.color}" hides the final score`,
+        over.colorSpan,
+        `"${over.color}" looks the same as score "${score.name}", drawn on it: pick another colour`,
+      );
+    }
+  }
+
+  private declareLives(name: string): string {
+    return `declare them in the scene's first band: "lives ${name} at (X, Y) start N color C"`;
+  }
+
+  /** E201's hint on the lives forms: what the palette does have. */
+  private palette(palette: ReadonlyMap<string, number>): string {
+    return palette.size > 0
+      ? `the palette has ${[...palette.keys()].join(', ')}`
+      : 'add it to a palette: `NAME = $46`';
+  }
+
+  /** E204, which says what to write when the name is not an actor's but the lives'. */
+  private noActor(name: string, span: Span, scope: Scope): void {
+    const lives = [...scope.lives.values()].some((counter) => counter.name === name);
+    this.report(
+      'E204',
+      `no actor named "${name}"`,
+      span,
+      lives
+        ? `"${name}" are lives, and the one rule about them is "when ${name} run out:"`
+        : undefined,
+    );
   }
 
   /**
@@ -380,7 +580,7 @@ class Checker {
         `the crosser of lanes block "${lanes.name}" is "${crosser.name}"`,
       );
     } else {
-      this.report('E204', `no actor named "${actor}"`, span);
+      this.noActor(actor, span, scope);
     }
     return false;
   }
@@ -419,7 +619,7 @@ class Checker {
    */
   private checkTouches(decl: WhenTouchesDecl, scope: Scope): void {
     const actor = scope.actors.get(decl.actor);
-    if (!actor) this.report('E204', `no actor named "${decl.actor}"`, decl.span);
+    if (!actor) this.noActor(decl.actor, decl.span, scope);
     if (!scope.bands.has(decl.band)) {
       this.report('E206', `no band named "${decl.band}" to touch`, decl.span);
     } else if (actor && actor.band !== decl.band) {
@@ -456,10 +656,15 @@ class Checker {
     return { name: decl.name, width: decl.width, height: decl.height, rows: decl.rows };
   }
 
-  private colour(name: string, palette: Map<string, number>, span: Span): number {
+  private colour(
+    name: string,
+    palette: ReadonlyMap<string, number>,
+    span: Span,
+    hint?: string,
+  ): number {
     const value = palette.get(name);
     if (value === undefined) {
-      this.report('E201', `no colour named "${name}" in the palette`, span);
+      this.report('E201', `no colour named "${name}" in the palette`, span, hint);
       return 0;
     }
     return value;
@@ -487,8 +692,9 @@ class Checker {
   private collectScene(
     decl: SceneDecl,
     palette: Map<string, number>,
-    spriteNames: Set<string>,
+    sprites: readonly SpriteIr[],
   ): GameIr['scene'] {
+    const spriteNames = new Set(sprites.map((s) => s.name));
     const bands: BandIr[] = [];
     const actors: ActorIr[] = [];
     const scores: ScoreIr[] = [];
@@ -501,9 +707,13 @@ class Checker {
         if (item.kind === 'actor')
           actors.push(this.collectActor(item, band.name, palette, spriteNames));
         else if (item.kind === 'score') scores.push(this.collectScore(item, band.name, palette));
+        else if (item.kind === 'lives')
+          scores.push(this.collectLives(item, band, decl, palette, sprites));
         else playfields.push(this.collectPlayfield(item, band.name, palette));
       }
     }
+
+    this.checkCounters(scores);
 
     // The remainder can only be given to one band, so two open bands is not a
     // preference the compiler can resolve -- it is an ambiguity.
@@ -572,7 +782,7 @@ class Checker {
           BESIDE_LANES,
         );
       } else {
-        const other = band.items.find((item) => item.kind !== 'score');
+        const other = band.items.find((item) => item.kind !== 'score' && item.kind !== 'lives');
         if (other) {
           this.report(
             'E231',
@@ -889,8 +1099,140 @@ class Checker {
       start: decl.start,
       color: this.colour(decl.color, palette, decl.span),
       band,
+      lives: null,
       span: decl.span,
     };
+  }
+
+  /**
+   * `lives NAME at (X, Y) start N [icon SPRITE] color C`, with the refusals that are
+   * about the declaration alone: E243 for how many, E244 for the icon, E245 for where an
+   * icon can be drawn and E251 for the band.
+   */
+  private collectLives(
+    decl: LivesDecl,
+    band: BandDecl,
+    scene: SceneDecl,
+    palette: Map<string, number>,
+    sprites: readonly SpriteIr[],
+  ): ScoreIr {
+    const [first] = scene.bands;
+    if (first && band !== first) {
+      this.report(
+        'E251',
+        `lives "${decl.name}" are in band "${band.name}", which is not the scene's first`,
+        decl.span,
+        `put them in band "${first.name}": a game over turns their band's background its ` +
+          'colour, and that can only start at the top of the picture',
+      );
+    }
+    this.position(decl.x, decl.y, decl.span);
+
+    if (decl.icon !== null && scene.lanes.length === 0) {
+      // Nothing more about the icon or its count of 3: the answer is to leave it out.
+      this.report(
+        'E245',
+        `lives "${decl.name}" have an icon, and this scene has no lanes block`,
+        decl.span,
+        'leave out `icon` and they are shown as a digit. Only the lanes put back the copies ' +
+          'that icons are drawn with',
+      );
+      this.livesStart(decl, MAX_LIVES_DIGIT);
+    } else if (decl.icon !== null) {
+      const shown = band.items.filter((item) => item.kind === 'score' || item.kind === 'lives');
+      if (shown[1] !== decl) {
+        this.report(
+          'E245',
+          `lives "${decl.name}" have an icon, and are not the second item of band "${band.name}"`,
+          decl.span,
+          'icons are drawn by the second object of the band: write the lives after one score, or ' +
+            'leave out `icon` and they are shown as a digit',
+        );
+      }
+      if (this.livesStart(decl, MAX_ICONS)) this.icon(decl, decl.icon, sprites);
+    } else this.livesStart(decl, MAX_LIVES_DIGIT);
+
+    return {
+      name: decl.name,
+      x: decl.x,
+      y: decl.y,
+      digits: 1,
+      start: decl.start,
+      color: this.colour(decl.color, palette, decl.span, this.palette(palette)),
+      band: band.name,
+      lives: { icon: decl.icon },
+      span: decl.span,
+    };
+  }
+
+  /** E243. True when the count is one that can be shown. */
+  private livesStart(decl: LivesDecl, most: number): boolean {
+    if (decl.start >= 1 && decl.start <= most) return true;
+    const icons = most === MAX_ICONS;
+    this.report(
+      'E243',
+      `lives "${decl.name}" start at ${decl.start}`,
+      decl.span,
+      `start them at 1 to ${most}` +
+        (icons ? `, or leave out \`icon\` and a digit shows up to ${MAX_LIVES_DIGIT}` : ''),
+    );
+    return false;
+  }
+
+  /** E244: an icon that is not one player object's worth of art, or whose last copy is off the screen. */
+  private icon(decl: LivesDecl, name: string, sprites: readonly SpriteIr[]): void {
+    const refuse = (message: string, hint: string) => this.report('E244', message, decl.span, hint);
+    const sprite = sprites.find((s) => s.name === name);
+    if (!sprite) {
+      const known = sprites.map((s) => s.name).join(', ');
+      refuse(
+        `no sprite named "${name}" for the icon of lives "${decl.name}"`,
+        known === '' ? 'declare one, 8 pixels wide and up to 8 rows' : `the sprites are ${known}`,
+      );
+      return;
+    }
+    if (sprite.width !== ICON_WIDTH) {
+      refuse(`icon "${name}" is ${sprite.width} pixels wide`, 'an icon is 8 pixels wide');
+    }
+    if (sprite.height > DIGIT_HEIGHT) {
+      refuse(
+        `icon "${name}" is ${sprite.height} rows tall`,
+        `an icon has at most ${DIGIT_HEIGHT} rows, the height of the digits beside it: give ` +
+          'the lives a smaller sprite',
+      );
+    }
+    // Off the screen altogether is E203's, and said already.
+    const last = VISIBLE_WIDTH - ICON_WIDTH - POSITIONING_OFFSET - ICON_SPACING * (decl.start - 1);
+    if (decl.x > last && decl.x < VISIBLE_WIDTH) {
+      refuse(
+        `at x ${decl.x}, the last of ${decl.start} icons passes the right edge of the screen`,
+        `use an x of ${last} or less: icons are drawn ${ICON_SPACING} pixels apart`,
+      );
+    }
+  }
+
+  /** E248 for a second counter of lives, and E250 for lives and a score of one name. */
+  private checkCounters(scores: readonly ScoreIr[]): void {
+    const [, ...more] = scores.filter((s) => s.lives);
+    for (const extra of more) {
+      this.report(
+        'E248',
+        `lives "${extra.name}" are a second counter of lives`,
+        extra.span,
+        'a scene has one counter of lives, because one game over ends it. Make the other a score',
+      );
+    }
+    scores.forEach((score, i) => {
+      const same = (other: ScoreIr) =>
+        other.name === score.name && (other.lives === null) !== (score.lives === null);
+      if (!scores.slice(0, i).some(same)) return;
+      this.report(
+        'E250',
+        `"${score.name}" is the name of a score and of the lives`,
+        score.span,
+        'give one of them another name',
+      );
+    });
   }
 
   private collectPlayfield(
@@ -935,7 +1277,7 @@ class Checker {
       }
     }
     for (const score of scene.scores) {
-      variables.push({ name: `${score.name}_score`, type: 'byte', initial: score.start });
+      variables.push({ name: scoreVariable(score), type: 'byte', initial: score.start });
     }
     return variables;
   }
@@ -955,9 +1297,7 @@ class Checker {
         }
         if (stmt.by.kind === 'own' || stmt.actor === TRAFFIC) return this.lowerTraffic(stmt, scope);
         const actor = scope.actors.get(stmt.actor);
-        if (!actor) {
-          this.report('E204', `no actor named "${stmt.actor}"`, stmt.span);
-        }
+        if (!actor) this.noActor(stmt.actor, stmt.span, scope);
         if (!scope.bands.has(stmt.within)) {
           this.report('E206', `no band named "${stmt.within}" to bound movement`, stmt.span);
         } else if (actor && actor.band !== stmt.within) {
@@ -1040,11 +1380,28 @@ class Checker {
         }
         return [{ kind: 'return', actor: stmt.actor, lane: index }];
       }
+      case 'loseLife':
+        return this.loseLife(stmt, scope);
+      case 'gameOver':
+        // A `run out` rule's body never comes through here.
+        this.report(
+          'E249',
+          'a game over outside a `run out` rule',
+          stmt.span,
+          'a game ends when lives run out: put it, alone, under "when NAME run out:"',
+        );
+        return [];
       case 'addAssign': {
         const name = this.variableName(stmt.target);
         if (this.writesLaneState(name, stmt.span, scope)) return [];
+        if (this.writesLives(stmt.target, '+=', stmt.span, scope)) return [];
         if (!scope.variables.has(name)) {
-          this.report('E208', `no state named "${name}"`, stmt.span);
+          this.report(
+            'E208',
+            `no state named "${name}"`,
+            stmt.span,
+            this.meantLives(stmt.target, scope),
+          );
         }
         const literal = literalOf(stmt.value);
         const amount = literal ?? 0;
@@ -1079,9 +1436,15 @@ class Checker {
       case 'assign': {
         const name = this.variableName(stmt.target);
         if (this.writesLaneState(name, stmt.span, scope)) return [];
+        if (this.writesLives(stmt.target, '=', stmt.span, scope)) return [];
         const target = scope.variables.get(name);
         if (!target) {
-          this.report('E208', `no state named "${name}"`, stmt.span);
+          this.report(
+            'E208',
+            `no state named "${name}"`,
+            stmt.span,
+            this.meantLives(stmt.target, scope),
+          );
           return [];
         }
         const value = this.assignValue(stmt, target, scope);
@@ -1142,6 +1505,70 @@ class Checker {
       span,
       `this scene's lanes block is "${scope.lanes?.name}"`,
     );
+  }
+
+  /**
+   * `lives NAME -= 1`, and every other `-=`, which is refused: E246 for state that is not
+   * lives or an amount that is not 1, and E208 for a name that is nothing.
+   */
+  private loseLife(stmt: LoseLifeStmt, scope: Scope): RuleAction[] {
+    const name = this.variableName(stmt.target);
+    if (this.writesLaneState(name, stmt.span, scope)) return [];
+    const lives = scope.lives.get(name);
+    const [known] = scope.lives.values();
+    const example = `"lives ${known?.name ?? 'NAME'} -= 1"`;
+    if (!lives && !scope.variables.has(name)) {
+      const meant =
+        stmt.target.kind === 'member' && !stmt.target.dotted ? stmt.target.member : 'NAME';
+      this.report(
+        'E208',
+        `"${this.source(stmt.target)}" names no lives`,
+        stmt.span,
+        known ? `a life is taken with ${example}` : this.declareLives(meant),
+      );
+      return [];
+    }
+    if (!lives) {
+      this.report(
+        'E246',
+        `"${this.source(stmt.target)}" cannot be taken from`,
+        stmt.span,
+        `only lives go down, one at a time, as in ${example}. A score is added to with "+=", ` +
+          'and a position is set with "="',
+      );
+      return [];
+    }
+    if (literalOf(stmt.value) !== 1) {
+      this.report(
+        'E246',
+        `lives "${lives.name}" go down by 1 and nothing else`,
+        stmt.span,
+        `write "lives ${lives.name} -= 1"`,
+      );
+      return [];
+    }
+    return [{ kind: 'loseLife', variable: name }];
+  }
+
+  /** E246 for a rule that adds to lives or sets them. */
+  private writesLives(target: MemberRef | NameRef, op: string, span: Span, scope: Scope): boolean {
+    const lives = scope.lives.get(this.variableName(target));
+    if (!lives) return false;
+    this.report(
+      'E246',
+      `"${this.source(target)} ${op}": lives only go down`,
+      span,
+      `"lives ${lives.name} -= 1" takes one, and a new game gives them all back`,
+    );
+    return true;
+  }
+
+  /** E208's hint when a target names the lives, or something else as if it were lives. */
+  private meantLives(target: MemberRef | NameRef, scope: Scope): string | undefined {
+    const words = target.kind === 'name' ? [target.name] : [target.target, target.member];
+    const [known] = scope.lives.values();
+    if (!known || !(words.includes(known.name) || words.includes('lives'))) return undefined;
+    return `the lives are "${known.name}", and only go down: "lives ${known.name} -= 1"`;
   }
 
   /** E236 for a rule that writes the lanes block's state, which is the compiler's. */

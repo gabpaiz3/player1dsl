@@ -154,6 +154,12 @@ function refuseLanesForms(game: GameIr): void {
   }
 }
 
+/** Lives, `run out` and `game over` have no meaning here yet: refused, never ignored. */
+function refuseLives(game: GameIr): void {
+  if (game.runOut === null && game.scene.scores.every((score) => score.lives === null)) return;
+  throw new Error('lives are not played yet: the playtester has no meaning for them');
+}
+
 function unsupported(action: never): never {
   throw new Error(`the playtester has no meaning for the action ${JSON.stringify(action)}`);
 }
@@ -183,6 +189,7 @@ export class Interpreter {
     /** The ledger's rows: which scanlines each part of each band covers. */
     readonly rows: readonly LedgerRow[],
   ) {
+    refuseLives(game);
     refuseLanesForms(game);
     this.lanes = game.scene.lanes;
     // The crosser's held flag starts at its declared 1, as every variable starts at
@@ -227,6 +234,8 @@ export class Interpreter {
           break;
         case 'add':
           throw new Error('the playtester has no meaning for an add in "every frame"');
+        case 'loseLife':
+          throw new Error('a life taken is not played yet');
         case 'traffic':
           this.traffic();
           break;
@@ -319,6 +328,8 @@ export class Interpreter {
         case 'add':
           this.add(action.variable, action.amount);
           break;
+        case 'loseLife':
+          throw new Error('a life taken is not played yet');
         case 'assign':
           this.assign(action);
           break;

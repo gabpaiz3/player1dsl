@@ -100,6 +100,12 @@ function statement(stmt: Stmt, depth: number, out: string[]): void {
     case 'addAssign':
       out.push(`${pad}${expr(stmt.target)} += ${expr(stmt.value)}`);
       return;
+    case 'loseLife':
+      out.push(`${pad}${expr(stmt.target)} -= ${expr(stmt.value)}`);
+      return;
+    case 'gameOver':
+      out.push(`${pad}game over color ${stmt.color} until ${stmt.control} fires`);
+      return;
     case 'if': {
       out.push(`${pad}if ${expr(stmt.condition)}:`);
       for (const inner of stmt.then) statement(inner, depth + 1, out);
@@ -137,6 +143,13 @@ function bandItem(item: BandItem, out: string[]): void {
         `${pad}score ${item.name} at (${item.x}, ${item.y}) digits ${item.digits} start ${item.start} color ${item.color}`,
       );
       return;
+    case 'lives': {
+      const icon = item.icon === null ? '' : ` icon ${item.icon}`;
+      out.push(
+        `${pad}lives ${item.name} at (${item.x}, ${item.y}) start ${item.start}${icon} color ${item.color}`,
+      );
+      return;
+    }
     case 'playfield':
       out.push(
         `${pad}playfield ${item.shape} thickness ${item.thickness}, mode ${item.mode}, color ${item.color}`,
@@ -276,6 +289,11 @@ function declaration(decl: Decl, out: string[]): void {
     }
     case 'whenReaches': {
       out.push(`when ${decl.actor} reaches ${decl.lane}:`);
+      for (const stmt of decl.body) statement(stmt, 1, out);
+      return;
+    }
+    case 'whenRunOut': {
+      out.push(`when ${decl.lives} run out:`);
       for (const stmt of decl.body) statement(stmt, 1, out);
       return;
     }
