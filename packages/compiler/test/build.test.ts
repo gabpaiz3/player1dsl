@@ -1,15 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { P1Error, parse } from '@player1dsl/parser';
+import { cycleCost } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import {
   allocateGameRam,
+  beforeOverscanRules,
   build,
   check,
   crossesPage,
   type RuleAction,
   type WhenHitsIr,
 } from '../src/index.ts';
-import { NO_HUD, REFERENCE, read, rules } from './support/lane-scenes.ts';
+import { edit, NO_HUD, REFERENCE, read, rules } from './support/lane-scenes.ts';
+import { ENDINGS, mostThatFit } from './support/overscan-endings.ts';
 
 const SOURCE = 'examples/tank-arena/tank-arena.p1';
 
@@ -842,5 +845,92 @@ describe('a no-HUD scene with a boundary before lane 0', () => {
       variables: [...ir.variables, { name: 'traffic_x_0', type: 'byte' as const, initial: 0 }],
     };
     expect(() => build(edited as typeof ir)).toThrow(/E233.*boundary before lane 0/);
+  });
+});
+
+/**
+ * Overscan's first rule shares its line with the end of the picture.
+ *
+ * After the picture's last WSYNC the kernel's closing code and the `VBLANK`
+ * write run on the line the first `hits` rule starts on. Until 2026-12-31
+ * nothing charged them, so rally with six more assignments in its first rule
+ * built, and ran 263 lines on each frame the puck met paddle 0. Where the two do
+ * not fit one line, the rules now start on the next. Here are the lines charged;
+ * `overscan-opening.test.ts` in the emulator package runs the frames.
+ */
+describe("overscan's first rule and the end of the picture", () => {
+  const ir = (source: string) => check(parse(source, 'ending.p1'));
+
+  /** The lines overscan is charged, and whether the rules start on a fresh one. */
+  function opened(source: string): { lines: number; fresh: boolean } {
+    const result = build(ir(source));
+    const text = result.source.split('\n').map((l) => l.split(';')[0]?.trim() ?? '');
+    const start = result.source.split('\n').findIndex((l) => l.startsWith('; --- overscan'));
+    expect(start).toBeGreaterThan(0);
+    expect(text.slice(start + 1, start + 3)).toEqual(['lda #2', 'sta VBLANK']);
+    return { lines: result.overscanLines, fresh: text[start + 3] === 'sta WSYNC' };
+  }
+
+  it.each(ENDINGS)('$name: reads what the picture ends with', (ending) => {
+    const lines = build(ir(ending.source(1))).source.split('\n');
+    const from = lines.findIndex((l) => l.startsWith('; --- visible'));
+    const to = lines.findIndex((l) => l.startsWith('; --- overscan'));
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeGreaterThan(from);
+    expect(cycleCost(beforeOverscanRules(lines.slice(from, to)))).toBe(ending.opening);
+  });
+
+  it.each(ENDINGS)('$name: one line while both fit, and one more when they do not', (ending) => {
+    const most = mostThatFit(ending);
+    expect(most).toBeGreaterThan(0);
+    const { hits } = ending;
+    expect(opened(ending.source(most))).toEqual({ lines: hits, fresh: false });
+    const next = ending.source(most + 1);
+    if (ending.rule + ending.action * (most + 1) > 76) {
+      // Over a line by itself: the lanes' third score.
+      expect(buildCode(ir(next))).toBe('E706');
+      return;
+    }
+    expect(opened(next)).toEqual({ lines: hits + 1, fresh: true });
+  });
+
+  // Two rules, so the first has no CXCLR: 11 + 30, then 5 an assignment and 18
+  // a score added.
+  const wall = (actions: string) =>
+    edit(
+      read(SOURCE),
+      HIT,
+      `when tank0 hits tank1:\n${actions}\nwhen tank1 hits tank0:\n  score p1 += 1\n`,
+    );
+
+  it('shares the line at exactly 76 cycles, and not at 77', () => {
+    expect(opened(wall('  tank1.x = 110\n'.repeat(7)))).toEqual({ lines: 2, fresh: false });
+    expect(opened(wall('  score p0 += 1\n'.repeat(2)))).toEqual({ lines: 3, fresh: true });
+  });
+
+  it('still refuses a rule over 76 cycles by itself with E706', () => {
+    const ball = ENDINGS.find((e) => e.name === 'a field with a ball');
+    if (!ball) throw new Error('no ball ending');
+    expect(buildCode(ir(ball.source(6)))).toBeUndefined(); // 72
+    expect(buildCode(ir(ball.source(7)))).toBe('E706'); // 77
+  });
+
+  /**
+   * 29 rules fill the 29 lines overscan can give. Made in the IR: no source has
+   * that many, because a pair of objects takes one rule in each order.
+   */
+  it('counts the line towards the 29 overscan can give: E705, not a long frame', () => {
+    const withRules = (source: string, count: number) => {
+      const game = ir(source);
+      const [first, second] = game.collisions;
+      if (!first || !second) throw new Error('the scene should have two hits rules');
+      const rest = Array.from({ length: count - 1 }, () => second);
+      return { ...game, collisions: [first, ...rest] };
+    };
+    const short = wall('  tank1.x = 110\n');
+    const long = wall('  score p0 += 1\n'.repeat(2));
+    expect(build(withRules(short, 29)).overscanLines).toBe(29);
+    expect(build(withRules(long, 28)).overscanLines).toBe(29);
+    expect(buildCode(withRules(long, 29))).toBe('E705');
   });
 });
