@@ -1835,6 +1835,45 @@ is 262 lines, 3/37/192/30, and the car is drawn at pixel 3, where x 0 draws it: 
 lands where it does at 0. So no picture shows this fault, and only the RAM check against the model
 names it (frames 160 and 320; the plan predicted 160 alone, forgetting the second lap).
 
+### Lives, the freeze and the restart
+
+Lives and game over, phase 3. **Predicted on 2027-01-01, before any of its code**, by hand from the
+pinned costs of the rules and the text the plan describes. The plan's review had measured some of them
+on hand-patched output.
+
+A game with a `run out` rule has its rules in two arms, live and frozen, in vertical blank and again in
+overscan. An arm's first line also holds what runs before it: the region's opening (11 cycles in
+vertical blank without lanes, 0 with them, because the lanes' clean-up ends that line; 5 in overscan
+after lanes, 16 after rally's field), then the test and the branch, 7 cycles to the live arm and 10 to
+the frozen one. "Path" is the test, the arm and the live arm's closing `jmp`.
+
+| Scene, region | Arm | Lines of its own | Lines, padded | First line, worst | Longest line, worst | Path, cycles |
+|---|---|---|---|---|---|---|
+| `frog-lives`, and `-digit`, blank | live | 12 | 12 | 28 | 60 | 369 |
+| | frozen | 3 (button, 13 stores, 1 store) | 12 | 36 | 75 | 153 |
+| `frog-lives`, and `-digit`, overscan | live | 2 | 2 | 62 | 62 | 75 |
+| | frozen | 1 | 2 | 21 | 21 | 19 |
+| `rally-lives`, blank | live | 9 | 9 | 45 | 68 | 386 |
+| | frozen | 3 (button, 14 stores, 1 store) | 9 | 47 | 74 | 143 |
+| `rally-lives`, overscan | live | 3 | 3 | 65 | 65 | 112 |
+| | frozen | 1 | 3 | 32 | 32 | 22 |
+| one `hits` rule and nothing else, blank | live | 0 | 2 | 21 | 21 | |
+| | frozen | 2, both from the restart | 2 | | | |
+
+No scene needs the extra line an opening can cost.
+
+| Quantity | Predicted |
+|---|---|
+| The HUD's line of set-up, with the live arm's `jmp`: icons | 31 cycles, one line |
+| The same, a digit: the background alone | 20 cycles, one line |
+| Vertical blank's lines: `frog-lives`; `rally-lives` | 19 (1 + 5 + 12 + 1); 18 (8 + 9 + 1) |
+| The background's restore, one line under the glyphs (both fixtures) | clock 12 of the first line below the HUD |
+| The same, two or more lines under them (a 24-line HUD): after `dex` and `bne` | clock 24 |
+| The same, none under them (y 3 in 12 lines): after the two GRP clears | clock 36 |
+| The lanes' entry line, with the restore | 27 cycles |
+| Red lines | exactly the HUD's: 12, or 24 |
+| The frog | placed as today at every x from 0 to 149 |
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.

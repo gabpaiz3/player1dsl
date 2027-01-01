@@ -134,6 +134,14 @@ The state is `<name>_lives`, a `byte` whose initial value is `start`. It is allo
 
 ### Task 3: Lowering and drawing
 
+**Amended 2027-01-01, before the build.** Where the text below differs, this holds.
+
+1. **Overscan's opening.** Task 1B costs the kernel's closing code and the `VBLANK` write with the first overscan fragment, and gives the opening its own line when they do not fit. Both overscan arms go through that. The opening, the gate's test and the jump to the arm are costed with that arm's own first fragment. The two arms still end with equal line counts.
+2. **Vertical blank's opening, for every game.** The end of the VSYNC loop and `sta VSYNC` (9 cycles, costed as 11 by `vblankFirstLine()`) share a line with the first vertical-blank rule, and nothing charged them. A reviewer measured a `touches` rule charged at exactly 76 cycles ending its line on cycle 74: 3 cycles more give 263 lines. The opening is costed with the first fragment of whatever comes first, each arm separately, and a line is spent when they do not fit. The restart's stores are straight-line code, so nothing overstates their cost. No committed ROM changes.
+3. **The first full frame after power-on.** A reviewer saw it at 263 lines in a few hand-padded builds. Only the power-on frame itself is exempt (FRAME-1). If it is met, find out why and report it.
+
+**What follows from 1 and 2:** the extra line comes *after* the test and the jump, inside the arm that needs it, and the padding evens the arms out. So a rule that fits a line by itself always fits, and the gate refuses no game with `E706`. The text below says it would.
+
 **Files:** create `packages/compiler/src/gameover.ts` and `rule-lines.ts`; modify `rules.ts`, `build.ts`, `runtime/src/emit.ts`, `runtime/src/entries.ts`, `runtime/src/lanes.ts`, `docs/kernel-measurements.md`. Add the fixtures to `tools/rom-manifest.ts` and `tools/compiled-asm.ts`. Tests: `packages/compiler/test/gameover.test.ts`, `packages/emulator/test/lives-game.test.ts`.
 
 **Interfaces — consumes** tasks 1 and 2. **Produces:**
