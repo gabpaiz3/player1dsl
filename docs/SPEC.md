@@ -900,7 +900,10 @@ measured by the assembler, and the message gives how many bytes too big it is at
 game 1 to 4 bytes over was built with those bytes lost under the vectors, and a bigger one stopped on an
 error with no code. Every `sprite` is put in the ROM whether or not anything draws it, so `E519` points at
 the first one nothing draws and the hint names them. When every sprite is drawn it points at the
-`cartridge` line. `p1 check` raises it too: it makes the full build to learn the size, and writes nothing.
+`cartridge` line, and the hint offers only what can help that game: beside a ball, each sprite has a table
+of 256 bytes whatever its height, so there it says to share sprites and not to shorten them.
+`p1 check` raises it too: it makes the full build to learn the size, and writes nothing. So it also refuses
+a game that fits only with `--static`.
 It still does not report the other refusals only `p1 build` makes, such as `E701` and `E705`, and a game
 with one of those is not measured until that is fixed.
 

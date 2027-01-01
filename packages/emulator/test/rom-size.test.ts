@@ -131,20 +131,22 @@ describe('LANG-2: a game too big for the cartridge is E519', () => {
     expect(compile(without).rom).toHaveLength(4096);
   });
 
-  /**
-   * With every sprite drawn, the games tried ran out of lines or cycles first (E513,
-   * E705, E706), so this is asked of the diagnostic itself: an art-free game still gets
-   * a line of its own, and is not told to remove a sprite it needs.
-   */
-  it.each([false, true])(
-    'points at the cartridge when every sprite is drawn, static %s',
-    (still) => {
+  /** The same of the diagnostic itself, for a game with rules: see the next block for real ones. */
+  it.each([
+    ['tank-arena', TANKS, true, false],
+    ['tank-arena', TANKS, true, true],
+    // Its puck is the ball, so a shorter paddle frees none of the paddle's 256-byte table.
+    ['rally', RALLY, false, false],
+    ['rally', RALLY, false, true],
+  ])(
+    'points at the cartridge when every sprite is drawn (%s, case %#)',
+    (_, text, shorter, still) => {
       const overrun = new OverrunError(0xf000, 0x10010, VECTORS, 'big.asm', 1);
-      const found = tooBig(check(parse(RALLY, 'big.p1')), overrun, still);
-      expect([found.code, lineOf(RALLY, found)]).toEqual(['E519', 'cartridge 4k']);
+      const found = tooBig(check(parse(text, 'big.p1')), overrun, still);
+      expect([found.code, lineOf(text, found)]).toEqual(['E519', 'cartridge 4k']);
       expect(found.message).toContain('is 20 bytes too big');
       expect(found.hint).not.toContain('nothing draws');
-      expect(found.hint).toContain('shorten a sprite');
+      expect(found.hint?.includes('shorten a sprite')).toBe(shorter);
       // `--static` puts no rule in the ROM, so removing one would not help.
       expect(found.hint?.includes('remove rules')).toBe(!still);
     },
@@ -166,6 +168,45 @@ describe('LANG-2: a game too big for the cartridge is E519', () => {
     expect(game.sprites.length).toBeGreaterThan(0);
     const overrun = new OverrunError(0xf000, 0x10010, VECTORS, 'big.asm', 1);
     expect(tooBig(game, overrun, false).hint).not.toContain('nothing draws');
+  });
+});
+
+/**
+ * The second review's game: every sprite is drawn, and there are no rules. Beside a ball
+ * each sprite has a table of 256 bytes whatever its height, so shortening them, which the
+ * hint used to offer first, gave nothing back.
+ */
+describe('a game whose own sprites are too many', () => {
+  const band = (i: number, last: boolean, [left, right] = [`s${i}a`, `s${i}b`]) =>
+    [
+      `  band b${i}${last ? '' : ' height 24'}:`,
+      `    actor l${i} uses ${left} at (30, 5) color fg`,
+      `    actor r${i} uses ${right} at (90, 5) color fg`,
+      `    actor o${i} is block 2x4 at (70, 5) color fg`,
+    ].join('\n');
+  const game = (rows: number, bands: number, shared = false) => {
+    const all = Array.from({ length: bands }, (_, i) => i);
+    const own = shared ? all.slice(0, -1) : all;
+    const sprites = own.flatMap((i) => [sprite(`s${i}a`, rows), sprite(`s${i}b`, rows)]);
+    const drawn = all.map((i) => {
+      const from = Math.min(i, own.length - 1);
+      return band(i, i === bands - 1, [`s${from}a`, `s${from}b`]);
+    });
+    return `game "Six bands"\ntarget ntsc\ncartridge 4k\n\npalette six:\n  bg = $00\n  fg = $0E\n\n${sprites.join('')}scene main:\n  background bg\n${drawn.join('\n')}\n`;
+  };
+
+  it('is E519 at the cartridge line, and every way out the hint offers is one', () => {
+    const text = game(4, 6);
+    const found = refusal(() => compile(text));
+    expect([found?.code, lineOf(text, found)]).toEqual(['E519', 'cartridge 4k']);
+    expect(found?.hint).toContain('let actors share a sprite');
+    expect(compile(game(4, 6, true)).rom).toHaveLength(4096);
+    expect(found?.hint).toContain('use fewer bands');
+    expect(compile(game(4, 5)).rom).toHaveLength(4096);
+    // What gives nothing back is not offered: there is no rule, and no height to save.
+    expect(found?.hint).not.toContain('remove rules');
+    expect(found?.hint).not.toContain('shorten a sprite');
+    expect(refusal(() => compile(game(1, 6)))?.message).toBe(found?.message);
   });
 });
 

@@ -1592,7 +1592,7 @@ export function tooBig(
   const drawn = drawnSprites(game.scene);
   const spare = game.sprites.filter((sprite) => !drawn.has(sprite.name));
   const over = end - limit;
-  const shorten = still ? 'shorten a sprite' : 'shorten a sprite, or remove rules or actions';
+  const less = waysToShrink(game, drawn.size, still);
   const names = spare.slice(0, 3).map((sprite) => `"${sprite.name}"`);
   const more = spare.length - names.length;
   const list = [names.join(', '), ...(more > 0 ? [`${more} more`] : [])].join(' and ');
@@ -1607,10 +1607,31 @@ export function tooBig(
       spare.length > 0
         ? `every sprite is put in the ROM, a byte for each row, and nothing draws ` +
           `sprite${spare.length === 1 ? '' : 's'} ${list} (${bytes} bytes): remove ` +
-          `${spare.length === 1 ? 'it' : 'them'}. If that is not enough, ${shorten}`
-        : `${shorten}. Each row of a sprite is at least one byte, and some tables start on ` +
-          'a 256-byte page, so the size can move by more or less than what you remove',
+          `${spare.length === 1 ? 'it' : 'them'}. If that is not enough, ${less}`
+        : `${less}. Some tables start on a 256-byte page, so the size can move by more or ` +
+          'less than what you remove',
   };
+}
+
+/**
+ * What can make this game smaller, for `E519`: only what it has. Shortening a sprite is
+ * left out beside a ball, where each sprite has a table of 256 bytes whatever its height
+ * (`paddedSpriteTable`), and in a lanes game, whose art is padded too.
+ */
+function waysToShrink(game: GameIr, drawn: number, still: boolean): string {
+  const { scene, everyFrame, collisions, touches, reaches, runOut } = game;
+  const padded = scene.lanes !== null || scene.actors.some(({ shape }) => shape.kind === 'block');
+  const rules =
+    everyFrame.actions.length + collisions.length + touches.length + reaches.length > 0 ||
+    runOut !== null;
+  const ways = [
+    ...(drawn > 1 ? ['let actors share a sprite'] : []),
+    ...(scene.lanes ? ['use fewer lanes'] : []),
+    ...(!scene.lanes && scene.bands.length > 1 ? ['use fewer bands'] : []),
+    ...(rules && !still ? ['remove rules or actions'] : []),
+    ...(padded ? [] : ['shorten a sprite']),
+  ];
+  return ways.join(', or ') || 'shorten a sprite';
 }
 
 /** Every sprite the scene shows: an actor's, a lane's crosser or traffic, or a life's icon. */
