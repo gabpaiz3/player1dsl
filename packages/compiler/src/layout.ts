@@ -516,8 +516,12 @@ export function undrawableLives(scene: SceneIr): Diagnostic[] {
         ];
       }
       const height = scene.bands.find((band) => band.name === lives.band)?.height ?? null;
-      const last = (height ?? 0) - GLYPH_LINES;
-      if (height === null || lives.y <= last) return [];
+      // No height is refused before this: E253 by the checker, and E502 above lanes.
+      if (height === null) return [];
+      const last = height - GLYPH_LINES;
+      if (lives.y <= last) return [];
+      const score = scene.scores.find((s) => s.band === lives.band && !s.lives);
+      const taller = `make the band at least ${lives.y + GLYPH_LINES} lines tall`;
       return [
         {
           code: 'E513',
@@ -527,8 +531,8 @@ export function undrawableLives(scene: SceneIr): Diagnostic[] {
           span: lives.span,
           hint:
             last < 0
-              ? `make the band at least ${lives.y + GLYPH_LINES} lines tall`
-              : `use a y of 0 to ${last}, or make the band taller`,
+              ? taller
+              : `use a y of 0 to ${last}${score ? ` for both the lives and ${quoted(score)}` : ''}, or ${taller}`,
         },
       ];
     });

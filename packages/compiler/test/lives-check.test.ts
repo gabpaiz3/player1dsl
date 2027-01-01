@@ -197,6 +197,24 @@ describe('E244: what an icon can be', () => {
     expectRefused(resize(frog(lives), 'car', 9), ['E244', lives, '8 rows']);
   });
 
+  it('refuses a sprite with nothing drawn in it, which would show no life', () => {
+    const art = (rows: readonly string[]) =>
+      edit(
+        frog(ICONS.replace('icon frog', 'icon ghost')),
+        '\nscene crossing:',
+        [
+          '',
+          `sprite ghost 8x${rows.length}:`,
+          ...rows.map((row) => `  ${row}`),
+          '',
+          'scene crossing:',
+        ].join('\n'),
+      );
+    const lives = ICONS.replace('icon frog', 'icon ghost');
+    expectRefused(art(['........', '........']), ['E244', lives, 'at least one pixel']);
+    expect(refusals(() => checked(art(['........', '.......X'])))).toEqual([]);
+  });
+
   it('refuses a sprite that is not 8 wide, beside what is said of the sprite itself', () => {
     const narrow = edit(FROG, 'scene crossing:', 'sprite dot 4x1:\n  XXXX\n\nscene crossing:');
     const lives = ICONS.replace('icon frog', 'icon dot');
@@ -432,11 +450,114 @@ describe('E251: lives go in the first band', () => {
     expectRefused(text, ['E251', TRIES, 'band "top"']);
   });
 
+  /** The rally with its HUD below the field, and the field given another way. */
+  const HUD = `  band hud height 12:\n    ${P0}\n    ${TRIES}\n\n`;
+  const below = (text = RALLY) =>
+    edit(edit(text, HUD, ''), '\nevery frame:\n', `\n${HUD}\nevery frame:\n`);
+
+  it('asks for a band of scores on top when the first holds an actor or a playfield', () => {
+    const want: [string, string, string] = [
+      'E251',
+      TRIES,
+      'height of at least 11, above band "field"',
+    ];
+    const [found] = expectRefused(below(), want);
+    expect(found?.hint).not.toContain('put them in band "field"');
+    const wall = '    playfield border thickness 8, mode reflect, color white\n';
+    const walled = edit(
+      RALLY,
+      '  band field:\n',
+      `  band wall height 20:\n${wall}\n  band field:\n`,
+    );
+    const text = edit(edit(walled, HUD, ''), '\n  # No playfield,', `\n  # No playfield,`);
+    const under = edit(text, '\nevery frame:\n', `\n${HUD}\nevery frame:\n`);
+    expectRefused(under, ['E251', TRIES, 'above band "wall"']);
+  });
+
+  it('asks for the same when the first holds two scores, has no height, or is too low', () => {
+    const top = (height: string, ...items: string[]) =>
+      edit(
+        height === '' ? edit(RALLY, '  band field:\n', '  band field height 150:\n') : RALLY,
+        '  band hud height 12:\n',
+        `  band top${height}:\n${items.map((i) => `    ${i}\n`).join('')}\n  band hud height 12:\n`,
+      );
+    const two = P0.replace('p0', 'p2');
+    const three = TRIES.replace('lives tries', 'score p3').replace('start', 'digits 1 start');
+    const want: [string, string, string] = [
+      'E251',
+      TRIES,
+      'height of at least 11, above band "top"',
+    ];
+    expectRefused(top(' height 12', two, three), want);
+    expectRefused(top('', two), want);
+    expectRefused(top(' height 10', two), want);
+  });
+
+  it('gives the y of the score it would stand beside', () => {
+    const top = (item: string) =>
+      `  band top height 12:\n    ${P0.replace('p0', 'p2').replace(', 2)', ', 3)')}\n${item}\n`;
+    const hud = '  band hud height 12:\n';
+    expectRefused(edit(RALLY, hud, top('') + hud), ['E251', TRIES, 'band "top", at y 3']);
+    const moved = `    ${TRIES.replace(', 2)', ', 3)')}\n`;
+    const text = edit(edit(RALLY, `    ${TRIES}\n`, ''), hud, top(moved) + hud);
+    expect(refusals(() => checked(text))).toEqual([]);
+  });
+
+  it('gives a band on top that checks clean', () => {
+    const moved = `  band lives height 11:\n    ${TRIES}\n\n`;
+    const rest = `  band hud height 12:\n    ${P0}\n`;
+    const text = edit(edit(RALLY, HUD, moved), '\nevery frame:\n', `\n${rest}\nevery frame:\n`);
+    expect(refusals(() => checked(text))).toEqual([]);
+  });
+
+  it('beside lanes, where there is one band, says to replace a score', () => {
+    const three = P0.replace('p0', 'p3').replace('60', '100');
+    const two = `    ${P0}\n    ${three}\n\n  band more height 12:\n    ${ICONS}\n`;
+    const text = edit(FROG, `    ${P0}\n    ${ICONS}\n`, two);
+    const found = refusals(() => checked(text)).find((d) => d.code === 'E251');
+    expect(found?.hint).toContain('band "hud" in place of one of its scores');
+  });
+
   it('accepts a later band of scores under the lives', () => {
     const foot = '\n  band foot height 12:\n    score p2 at (60, 2) digits 1 start 0 color hud\n';
     expect(
       refusals(() => checked(edit(RALLY, '\nevery frame:\n', `${foot}\nevery frame:\n`))),
     ).toEqual([]);
+  });
+});
+
+/**
+ * A band of scores never takes the lines that are left: the ledger gives one with no height
+ * none at all, so where the other bands happen to fill the screen, the lives were accepted
+ * and would not have been drawn.
+ */
+describe('E253: the band the lives are in has a height', () => {
+  const open = edit(RALLY, 'band hud height 12:', 'band hud:');
+  const fixed = (height: number) => edit(open, 'band field:', `band field height ${height}:`);
+
+  it.each([100, 185])('refuses one with no height above a field of %i lines', (height) => {
+    const [found] = expectRefused(fixed(height), ['E253', TRIES, 'at least 11 lines']);
+    expect(found?.hint).toContain('leave the height out of band "field"');
+  });
+
+  it('says which of two bands with no height needs one', () => {
+    const [found] = expectRefused(
+      open,
+      ['E253', TRIES, 'at least 11 lines'],
+      ['E216', 'scene court:', 'hud, field'],
+    );
+    expect(found?.hint).not.toContain('leave the height out');
+  });
+
+  it('accepts what the hint asks for', () => {
+    expect(
+      refusals(() => checked(edit(RALLY, 'band hud height 12:', 'band hud height 11:'))),
+    ).toEqual([]);
+  });
+
+  it('leaves a band over lanes to E502, which says the same', () => {
+    const text = edit(FROG, 'band hud height 12:', 'band hud:');
+    expectRefused(text, ['E502', 'band hud:', 'give the band a height']);
   });
 });
 
@@ -559,6 +680,43 @@ describe('the older codes, on the new forms', () => {
     expect(refusals(() => checked(edit(low, 'height 8:', 'height 11:')))).toEqual([]);
   });
 
+  it('E513: says to move the score beside them too, and alone when there is none', () => {
+    const at = (text: string, y: number) =>
+      text.replaceAll('(60, 2)', `(60, ${y})`).replaceAll('(92, 2)', `(92, ${y})`);
+    const [found] = expectRefused(at(FROG, 5), [
+      'E513',
+      ICONS.replace(', 2)', ', 5)'),
+      'a y of 0 to 3 for both the lives and score "p0"',
+    ]);
+    expect(found?.hint).toContain('at least 14 lines');
+    for (const y of [0, 3]) expect(refusals(() => checked(at(FROG, y)))).toEqual([]);
+    const taller = edit(at(FROG, 5), 'band hud height 12:', 'band hud height 14:');
+    expect(refusals(() => checked(taller))).toEqual([]);
+
+    const alone = edit(edit(DIGIT, `    ${P0}\n`, ''), '  score p0 += 1\n', '');
+    const [one] = expectRefused(at(alone, 5), [
+      'E513',
+      'lives frogs at (92, 5) start 5 color green',
+      'a y of 0 to 3,',
+    ]);
+    expect(one?.hint).not.toContain('both');
+  });
+
+  it('E511 and E506 look only at the band the lives are in', () => {
+    const tank = read('examples/tank-arena/tank-arena.p1');
+    const lives = 'lives tries at (92, 2) start 5 color hud';
+    const text = edit(
+      edit(tank, 'score p1 at (92, 2) digits 1 start 5 color hud', lives),
+      '  score p0 += 1',
+      '  score p0 += 1\n  lives tries -= 1\n\nwhen tries run out:\n  game over color red until joystick1 fires',
+    );
+    expect(checked(text).scene.playfields.map((p) => p.band)).toEqual(['field']);
+
+    const foot = '\n  band foot height 12:\n    score p2 at (60, 3) digits 1 start 0 color hud\n';
+    const lower = edit(RALLY, '\nevery frame:\n', `${foot}\nevery frame:\n`);
+    expect(refusals(() => checked(lower))).toEqual([]);
+  });
+
   it('E506: lives that are not level with the score beside them', () => {
     const lives = ICONS.replace(', 2)', ', 3)');
     expectRefused(frog(lives), ['E506', lives, 'the same y']);
@@ -598,6 +756,32 @@ describe('E514: a score the lives can touch', () => {
       ]);
       expect(found?.message).toContain('"score p0" and "lives frogs" touch in band "hud"');
     }
+  });
+
+  it('offers only an x a score can have, and each one it offers checks clean', () => {
+    let followed = 0;
+    for (const [start, last] of [
+      [1, 149],
+      [2, 133],
+      [3, 117],
+    ] as const) {
+      for (const x of [0, 4, 7, 8, 92, 109, 110, 117, 133, 134, 149].filter((x) => x <= last)) {
+        const lives = ICONS.replace('92', `${x}`).replace('start 3', `start ${start}`);
+        const [found] = refusals(() => checked(edit(frog(lives), P0, score(x))));
+        expect(found?.code).toBe('E514');
+        const offered = [...(found?.hint ?? '').matchAll(/(-?\d+) or (?:less|more)/g)].map((m) =>
+          Number(m[1]),
+        );
+        const width = 16 * (start - 1) + 8;
+        expect(offered).toEqual([x - 8, x + width].filter((to) => to >= 0 && to <= 149));
+        expect(offered.length).toBeGreaterThan(0);
+        for (const to of offered) {
+          expect(refusals(() => checked(edit(frog(lives), P0, score(to))))).toEqual([]);
+          followed += 1;
+        }
+      }
+    }
+    expect(followed).toBeGreaterThan(30);
   });
 
   it('with a digit: as two scores, 6 pixels apart', () => {

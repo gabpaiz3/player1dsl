@@ -12,7 +12,7 @@
  */
 
 import type { Diagnostic } from '@player1dsl/parser';
-import { DIGIT_FONT, DIGIT_HEIGHT, type TiaObject } from '@player1dsl/runtime';
+import { DIGIT_FONT, DIGIT_HEIGHT, POSITIONABLE_X_MAX, type TiaObject } from '@player1dsl/runtime';
 import { type GameIr, ICON_SPACING, ICON_WIDTH, type ScoreIr } from './ir.ts';
 import { holderName, type LayoutIr } from './layout.ts';
 
@@ -67,10 +67,13 @@ function canTouch(one: ScoreIr, other: ScoreIr): boolean {
 function moveApart(one: ScoreIr, other: ScoreIr): string {
   const [icons, beside] = one.lives?.icon ? [one, other] : [other, one];
   if (!icons.lives?.icon) return `Put the two scores at least ${clearGap()} pixels apart.`;
-  return (
-    `Put score "${beside.name}" at x ${icons.x - drawnWidth(beside)} or less, or ` +
-    `${icons.x + drawnWidth(icons)} or more, clear of every icon.`
-  );
+  // Only a side with room for it: past POSITIONABLE_X_MAX is E510. Icons never fill both.
+  const [left, right] = [icons.x - drawnWidth(beside), icons.x + drawnWidth(icons)];
+  const sides = [
+    ...(left >= 0 ? [`${left} or less`] : []),
+    ...(right <= POSITIONABLE_X_MAX ? [`${right} or more`] : []),
+  ];
+  return `Put score "${beside.name}" at x ${sides.join(', or ')}, clear of every icon.`;
 }
 
 /**
