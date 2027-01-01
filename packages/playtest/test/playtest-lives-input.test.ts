@@ -49,7 +49,7 @@ function alone({ game, ledger }: Plannable, run: Run) {
   return { state, frames, kinds: frames.map(({ letter }) => letter).join('') };
 }
 
-/** What each of the eight ends does after the game has ended, in frames. */
+/** What each of the nine ends does after the game has ended, in frames. */
 const AFTER: Readonly<Record<string, number>> = {
   'the button idle, then the earliest restart': 6,
   'the button tapped on the last frame': 6,
@@ -59,6 +59,7 @@ const AFTER: Readonly<Record<string, number>> = {
   'a long wait with the sticks moving': 28,
   'the other button': 12,
   'up held through the restart': 10,
+  'the other button held down throughout': 8,
 };
 
 /** How many frames such a run plays before the game is over. */
@@ -101,7 +102,7 @@ describe.each(GAMES)('the plan for %s', (_, file, button, most) => {
 
   it('spends the last life only in the runs about it and in open play', () => {
     const last = runs.filter((run) => run.start?.get(variable) === 1);
-    expect(last.length).toBeGreaterThanOrEqual(8);
+    expect(last.length).toBeGreaterThanOrEqual(9);
     for (const { name } of last) expect(name).toMatch(/^(the game ends: |open play )/);
   });
 
@@ -119,6 +120,7 @@ describe.each(GAMES)('the plan for %s', (_, file, button, most) => {
     ['a long wait with the sticks moving', `${'O'.repeat(24)}RPPP`],
     ['the other button', 'OOOOOOOORPPP'],
     ['up held through the restart', 'OORPPPPPPP'],
+    ['the other button held down throughout', 'OORPPPPP'],
   ])('ends a game with %s', (name, kinds) => {
     const run = named(`the game ends: ${name}`);
     const seen = alone(subject, run);
@@ -169,18 +171,21 @@ describe.each(GAMES)('the plan for %s', (_, file, button, most) => {
     );
   });
 
-  it('presses only the button the rule names, but in the run about the other', () => {
+  it('presses only the button the rule names, but in the runs about the other', () => {
     const staged = runs.filter((run) => run.must);
-    expect(staged).toHaveLength(9);
+    expect(staged).toHaveLength(10);
     for (const run of staged) {
       const wrong = run.input.filter((sticks) => sticks[other].fire).length;
-      expect(wrong > 0, run.name).toBe(run.name.endsWith('the other button'));
+      expect(wrong > 0, run.name).toBe(run.name.includes('the other button'));
       expect(run.input.some((sticks) => sticks[button].fire)).toBe(true);
     }
     // It presses the other one, and lets it go, while the game is over.
     const run = named('the game ends: the other button');
     const over = run.input.slice(leadOf(run), -4).map((sticks) => (sticks[other].fire ? 'D' : 'U'));
     expect(over.join('')).toBe('UDUDDUDU');
+    // And in a run of its own it is never up, before the end or after the restart.
+    const held = named('the game ends: the other button held down throughout');
+    expect(held.input.every((sticks) => sticks[other].fire)).toBe(true);
   });
 
   it('moves the sticks through the long wait', () => {
@@ -247,7 +252,7 @@ describe('the lanes stages of a game with lives', () => {
     expect(hits(found, 're-squash')).toBeNull();
     expect(found.names.filter((n) => n.startsWith('gate '))).toHaveLength(64);
     expect(found.names.filter((n) => n.startsWith('hop '))).toHaveLength(21);
-    expect(found.names.filter((n) => n.startsWith('the game ends: '))).toHaveLength(8);
+    expect(found.names.filter((n) => n.startsWith('the game ends: '))).toHaveLength(9);
     expect(found.names).toContain('two whole games from reset');
   });
 

@@ -15,7 +15,13 @@ import {
   type Subject,
 } from '../src/index.ts';
 import { edited, SOAK_SEED } from './support/playtest-corpus.ts';
-import { FROG_LIVES, RALLY_LIVES, rallyTouchingAtStart, WHOLE } from './support/playtest-lives.ts';
+import {
+  FROG_DIGIT,
+  FROG_LIVES,
+  RALLY_LIVES,
+  rallyTouchingAtStart,
+  WHOLE,
+} from './support/playtest-lives.ts';
 
 /**
  * The cross-check of games with lives, shown able to fail from both sides, as
@@ -31,6 +37,7 @@ import { FROG_LIVES, RALLY_LIVES, rallyTouchingAtStart, WHOLE } from './support/
  */
 
 const FROG = readFileSync(FROG_LIVES, 'utf8');
+const DIGIT = readFileSync(FROG_DIGIT, 'utf8');
 const RALLY = readFileSync(RALLY_LIVES, 'utf8');
 
 const plans = new Map<string, ReturnType<typeof plan>>();
@@ -66,6 +73,7 @@ const swap = (from: string, to: string) => (source: string) => edited(source, fr
 const IDLE_END = 'the button idle, then the earliest restart';
 const HELD = 'the button held through the end and the restart';
 const OTHER = 'the other button';
+const OTHER_HELD = 'the other button held down throughout';
 const WAIT = 'a long wait with the sticks moving';
 
 interface RomCase {
@@ -85,7 +93,74 @@ const state = (what: string, expected: number, actual: number): Partial<Disagree
   actual: String(actual),
 });
 
+/** The digit and the score in each other's places, so that the lives are P0, over in their green. */
+function livesFirst(): string {
+  const score = '    score p0 at (60, 2) digits 1 start 0 color hud\n';
+  const lives = '    lives frogs at (92, 2) start 5 color green\n';
+  const swapped = lives.replace('92', '60') + score.replace('60', '92');
+  const text = edited(edited(DIGIT, lives, ''), score, swapped);
+  return edited(text, 'over color red', 'over color green');
+}
+
+/** The button the rule names read only while the other joystick's is up, in every fixture. */
+const BOTH_BUTTONS = (
+  [
+    ['frog-lives', FROG, 'INPT5', 'frogs_lives', 3],
+    ['frog-lives-digit', DIGIT, 'INPT5', 'frogs_lives', 5],
+    ['rally-lives', RALLY, 'INPT4', 'tries_lives', 2],
+  ] as const
+).flatMap(([game, text, other, lives, most]): RomCase[] => [
+  {
+    bug: `a restart that arms only while both buttons are up: ${game}`,
+    text,
+    rom: (source) => {
+      const armed = / {4}bmi \.againSet .*\n/;
+      expect(source.split(armed)).toHaveLength(2);
+      return source.replace(
+        armed,
+        `    bpl .down\n    bit ${other}\n    bmi .againSet\n    jmp .againRead\n.down\n`,
+      );
+    },
+    run: OTHER_HELD,
+    wants: state(lives, most, 0),
+    after: 3,
+  },
+  {
+    bug: `a press that counts only while the other button is up: ${game}`,
+    text,
+    rom: swap(
+      '    ldx #0\n.againSet\n',
+      `    bit ${other}\n    bpl .againRead\n    ldx #0\n.againSet\n`,
+    ),
+    run: OTHER_HELD,
+    wants: state(lives, most, 0),
+    after: 3,
+  },
+]);
+
 const ROM_CASES: readonly RomCase[] = [
+  ...BOTH_BUTTONS,
+  {
+    // The 0 cannot be seen on the bar, but its copy, in front, hides most of the score.
+    bug: 'a second copy of an unseen 0, over the final score',
+    text: livesFirst(),
+    rom: (source) => {
+      const setUp = "; the HUD's set-up, from the state the rules left\n";
+      const below =
+        "; below the HUD, the scene's own background again\n    lda #$00\n    sta COLUBK\n";
+      const two = '    lda gameOver\n    beq .oneCopy\n    lda #2\n.oneCopy\n    sta NUSIZ0\n';
+      return edited(edited(source, setUp, setUp + two), below, `${below}    sta NUSIZ0\n`);
+    },
+    run: IDLE_END,
+    wants: {
+      kind: 'picture',
+      what: 'P0 (lives frogs)',
+      line: 43,
+      expected: 'pixels 65-68',
+      actual: 'pixels 65-68, 97-100',
+    },
+    after: 1,
+  },
   {
     bug: 'a life not taken',
     rom: swap('    dec frogs_lives\n', ''),

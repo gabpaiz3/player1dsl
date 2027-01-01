@@ -95,7 +95,7 @@ describe('the variants of a game with lives', () => {
       const text = make(FROG);
       expect(text).not.toBe(FROG);
       const runs = plan(readGame(text, name), SOAK_SEED, 0);
-      expect(runs.filter((run) => run.must).length).toBe(9);
+      expect(runs.filter((run) => run.must).length).toBe(10);
       expect(runs.at(-1)?.must).toEqual({ over: 2, restarted: 2 });
     },
   );

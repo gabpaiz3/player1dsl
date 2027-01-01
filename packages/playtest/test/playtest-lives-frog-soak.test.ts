@@ -11,9 +11,9 @@ it(
     expect(result.failure ? formatFailure(result.failure) : 'agreed').toBe('agreed');
     expect(result.frames).toBe(SOAK_FRAMES);
 
-    // Ten games end as planned and nine restart. Any more were open play's own.
-    expect(result.events.get('game over: frogs')).toBeGreaterThan(10);
-    expect(result.events.get('restarted: frogs')).toBeGreaterThan(9);
+    // Eleven games end as planned and ten restart. Any more were open play's own.
+    expect(result.events.get('game over: frogs')).toBeGreaterThan(11);
+    expect(result.events.get('restarted: frogs')).toBeGreaterThan(10);
     expect([...result.events.keys()].sort()).toEqual([
       'blocked: down',
       'blocked: left',

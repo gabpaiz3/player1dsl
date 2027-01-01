@@ -74,7 +74,7 @@ describe('the command line', () => {
     const { code, text } = run(['--frames', '2001', FROG_LIVES]);
     expect([code, text]).toEqual([
       0,
-      'Frog Crossing: 2001 frames agree, seeds 1 to 1, 13 games over and 11 started again',
+      'Frog Crossing: 2001 frames agree, seeds 1 to 1, 14 games over and 12 started again',
     ]);
   });
 });

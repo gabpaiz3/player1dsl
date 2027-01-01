@@ -521,6 +521,14 @@ const ENDINGS: readonly Ending[] = [
     directions: ['up', 'up', 'up', 'up', 'up', null, 'up', 'up', null, null],
     restarts: 1,
   },
+  {
+    // In every other end the other button is up when this one arms, or when it restarts.
+    name: 'the other button held down throughout',
+    lead: 'UUU',
+    after: 'UUDUUUUU',
+    other: many('D', LEAD + 8),
+    restarts: 1,
+  },
 ];
 
 /** The first score in those runs. Each later one is one less. */
@@ -567,7 +575,7 @@ function closeOf(
 }
 
 /**
- * Ends of a game for the eight runs, by what they leave for the restart to put back: each
+ * Ends of a game for the nine runs, by what they leave for the restart to put back: each
  * in turn the one that leaves most that none before it did. Taken from `first`, and from
  * every staged run that would end the game if it began on the last life.
  */

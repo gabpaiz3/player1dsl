@@ -44,11 +44,11 @@ export function stateOf(state: Interpreter, game: GameIr): Record<string, number
   return Object.fromEntries(game.variables.map(({ name }) => [name, state.get(name)]));
 }
 
-/** The run that plays two whole games. It is most of the frames of the nine. */
+/** The run that plays two whole games. It is most of the frames of the ten. */
 export const WHOLE = 'two whole games from reset';
 
 /**
- * Plays only the runs in which a game ends, on the ROM: the eight ends, and the two whole
+ * Plays only the runs in which a game ends, on the ROM: the nine ends, and the two whole
  * games if asked. `play` throws if one agreed and the games did not end and restart as staged.
  */
 export function playEnds(subject: Subject, whole: boolean, options: PlayOptions = {}) {

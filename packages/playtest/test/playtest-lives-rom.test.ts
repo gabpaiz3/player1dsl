@@ -32,7 +32,7 @@ const FROG = readFileSync(FROG_LIVES, 'utf8');
 const RALLY = readFileSync(RALLY_LIVES, 'utf8');
 
 /**
- * Plays the ends and wants agreement: eight, of which seven start another game, and with
+ * Plays the ends and wants agreement: nine, of which eight start another game, and with
  * `whole` two more, in one run of two whole games.
  */
 function agrees(
@@ -43,10 +43,10 @@ function agrees(
 ): ReadonlyMap<string, number> {
   const { runs, verdict, events } = playEnds(compile(text, name), whole, options);
   expect(verdict).toBe('agreed');
-  expect(runs).toBe(whole ? 9 : 8);
+  expect(runs).toBe(whole ? 10 : 9);
   const { over, restarted } = gamesEnded(events);
-  expect(over).toBeGreaterThanOrEqual(whole ? 10 : 8);
-  expect(restarted).toBe(whole ? 9 : 7);
+  expect(over).toBeGreaterThanOrEqual(whole ? 11 : 9);
+  expect(restarted).toBe(whole ? 10 : 8);
   return events;
 }
 
@@ -99,7 +99,7 @@ describe('the rules no fixture shows', () => {
   it('agrees: a puck declared on a paddle', () => {
     const { touching, options } = watching('restart', 'puck', 'paddle0');
     agrees(rallyTouchingAtStart(), 'touching', false, options);
-    expect(touching.frames).toBe(7);
+    expect(touching.frames).toBe(8);
   });
 
   // Item 6: "If that takes the only life, the new game ends there too, and its game over

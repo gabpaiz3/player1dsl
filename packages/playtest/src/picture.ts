@@ -275,7 +275,10 @@ export class Picture {
       const theirs = ~this.unseen(line, seen.colours, seen.background);
       let wrong = 0;
       for (let i = start; i < end; i += 1) {
-        wrong |= ((sheet.presence[i] ?? 0) & ours) ^ ((seen.presence[i] ?? 0) & theirs);
+        const [mine, its] = [sheet.presence[i] ?? 0, seen.presence[i] ?? 0];
+        // Nothing but the background shows here in either picture.
+        if ((mine & ours) === 0 && (its & theirs) === 0) continue;
+        wrong |= mine ^ its;
       }
       for (const [object, name] of OBJECT_NAMES) {
         if ((wrong & object) === 0) continue;
@@ -283,8 +286,8 @@ export class Picture {
           kind: 'picture',
           what: this.label(object, name, line),
           line,
-          expected: showPixels(sheet.presence, start, object & ours),
-          actual: showPixels(seen.presence, start, object & theirs),
+          expected: showPixels(sheet.presence, start, object),
+          actual: showPixels(seen.presence, start, object),
         });
       }
 
@@ -292,9 +295,10 @@ export class Picture {
         // Where the object itself is wrong, that has already been said.
         if ((wrong & objects) !== 0) return;
         const at = line * COLOURS.length + i;
-        const expected = (objects & ours) === 0 ? NOT_DRAWN : (sheet.colours[at] ?? NOT_DRAWN);
-        const actual = (objects & theirs) === 0 ? NOT_DRAWN : (seen.colours[at] ?? NOT_DRAWN);
-        colour(name, line, expected, actual);
+        const [expected, actual] = [sheet.colours[at] ?? NOT_DRAWN, seen.colours[at] ?? NOT_DRAWN];
+        const shows = (colour: number, mask: number) =>
+          colour !== NOT_DRAWN && (objects & mask) !== 0;
+        if (shows(expected, ours) || shows(actual, theirs)) colour(name, line, expected, actual);
       });
       const [mode, held] = [this.modes[line] ?? NOT_DRAWN, seen.playfieldModes[line] ?? NOT_DRAWN];
       // Where the playfield itself is missing or extra, that has already been said.
@@ -309,11 +313,15 @@ export class Picture {
   }
 
   /**
-   * The objects on this line that cannot be told from the background behind them, in the
-   * lives' band of a picture that is over; none anywhere else. SPEC 4.3 allows a game over
-   * in the lives' own colour, where "the digit 0 cannot be seen": a ROM that draws it and
-   * one that does not show the same picture. Each side is judged by its own colours, so a
-   * digit drawn in a colour that does show is wrong.
+   * The objects on this line in the colour of the background behind them, in the lives' band
+   * of a picture that is over; none anywhere else. SPEC 4.3 allows a game over in the lives'
+   * own colour, where "the digit 0 cannot be seen": a ROM that draws it and one that does not
+   * show the same picture. Each side is judged by its own colours, so a digit drawn in a
+   * colour that does show is wrong.
+   *
+   * `compare` excuses a PIXEL, and only where such objects are all there is in both pictures.
+   * One that is over something that shows, or under it, is held to the pixel like any other,
+   * because which object is in front is not for this package to say.
    */
   private unseen(line: number, colours: Int16Array, background: Int16Array): number {
     if (this.shown === this.background || this.shown[line] === this.background[line]) return 0;

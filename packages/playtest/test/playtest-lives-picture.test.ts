@@ -198,8 +198,16 @@ describe('a digit 0 in the game over`s own colour', () => {
   });
 
   it('is wrong in any colour that can be seen', () => {
-    expect(wrong('green', band(ZERO, WHITE, GREEN))).toContain('P1 (lives frogs)');
+    expect(wrong('green', band(ZERO, WHITE, GREEN))).toEqual(Array(8).fill('COLUP1'));
     expect(wrong('green', band(ZERO, GREEN, 0))).toContain('COLUBK');
+  });
+
+  // The score's own 0, in white, is at x 63: on line 43, pixels 65 to 68.
+  it('is no excuse where something that shows is at the same pixel', () => {
+    const extra = (x: number) => ZERO.map((row, i) => (i === 0 ? [...row, x] : row));
+    expect(wrong('green', band(extra(80), GREEN, GREEN))).toEqual([]);
+    expect(wrong('green', band(extra(64), GREEN, GREEN))).toEqual([]);
+    expect(wrong('green', band(extra(65), GREEN, GREEN))).toEqual(['P1 (lives frogs)']);
   });
 
   it('may not be left out where it can be seen', () => {

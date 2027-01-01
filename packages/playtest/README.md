@@ -73,24 +73,26 @@ whichever side is wrong. Never tune the interpreter until the two agree.
 
 - **A game with lives**, the same every frame: its lives in RAM; an icon for each, 16 pixels apart,
   or their digit; and while the game is over, nothing in RAM changing and the game over's colour
-  behind the lives' band only. A digit 0 in that same colour cannot be seen (SPEC 4.3), so there a
-  ROM may draw it or not. Whether the ROM holds a game over, and whether it is armed, is the
+  behind the lives' band only. A digit 0 in that same colour cannot be seen (SPEC 4.3), so a
+  ROM may draw it or not, but only on pixels where neither picture has anything in another colour:
+  a copy of it over the score is wrong. Whether the ROM holds a game over, and whether it is armed, is the
   lowering's own state and is not compared: what the ROM does next shows it.
 
 ## A game with lives
 
 Three corpus games have lives, in `tests/fixtures/p1/lives/`. CI plays 2,000 frames of
 `frog-lives.p1` and 3,000 of `rally-lives.p1`, whose staged runs alone are about 2,000, and only the
-nine runs below of `frog-lives-digit.p1`. The interpreter, the picture and the plan were written
+ten runs below of `frog-lives-digit.p1`. The interpreter, the picture and the plan were written
 from SPEC before any ROM was compared with them, and the first comparison of each game agreed
 (2027-01-01).
 
 Each seed's plan for one, staged before open play:
 
-- **Eight ends.** The last life lost within three frames, with points on the board and the button, on
+- **Nine ends.** The last life lost within three frames, with points on the board and the button, on
   the joystick the rule names, idle; tapped on the last frame; held through the end and the
   restart; never let go; first pressed once it is over; or idle for a long wait while the sticks
-  move. In one the other joystick's button is pressed, and in one up is held through the restart.
+  move. In one the other joystick's button is pressed and let go, in one it is held down from before the
+  end to after the restart, and in one up is held through the restart.
   They end from different staged runs, chosen so that between them everything the game can end with
   different from what it was declared does, for the restart to put back.
 - **Two whole games from reset**, in one run: every life lost, the button held through both ends, and
@@ -99,7 +101,7 @@ Each seed's plan for one, staged before open play:
   life lost does not stop what they are for. Open play starts with one to all of them, and presses
   both buttons at random.
 
-**An agreement has to have been about that.** The nine runs carry how many games they end and start
+**An agreement has to have been about that.** The ten runs carry how many games they end and start
 again, found by stepping the interpreter alone, and `play` throws if a run that agreed did
 otherwise. `soak` throws if no game ended, or none was started again.
 

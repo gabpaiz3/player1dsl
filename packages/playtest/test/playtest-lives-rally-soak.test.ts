@@ -14,9 +14,9 @@ it(
     expect(result.failure ? formatFailure(result.failure) : 'agreed').toBe('agreed');
     expect(result.frames).toBe(FRAMES);
 
-    // All ten ends and nine restarts are planned: open play does not lose two tries here.
-    expect(result.events.get('game over: tries')).toBeGreaterThanOrEqual(10);
-    expect(result.events.get('restarted: tries')).toBeGreaterThanOrEqual(9);
+    // All eleven ends and ten restarts are planned: open play does not lose two tries here.
+    expect(result.events.get('game over: tries')).toBeGreaterThanOrEqual(11);
+    expect(result.events.get('restarted: tries')).toBeGreaterThanOrEqual(10);
     expect([...result.events.keys()].sort()).toEqual([
       'button not let go: tries',
       'ended: puck hits paddle0',
