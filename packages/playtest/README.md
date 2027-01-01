@@ -13,13 +13,13 @@ npm run variants                                  # variants of the lanes game, 
 
 CI plays 2,000 frames of each corpus game without lives (`examples/tank-arena/tank-arena.p1`,
 `tests/fixtures/p1/rally-surface.p1` and `tests/fixtures/p1/frog-crossing-surface.p1`, the
-lane-crossing design's example) from one fixed seed, the [games with lives](#a-game-with-lives), and
+lane-crossing design's listing, with two counters and no lives) from one fixed seed, the [games with lives](#a-game-with-lives), and
 2,000 of
 `tests/fixtures/p1/frog-crossing-reference.p1`, whose uneven heights, lane with no traffic in the
-middle and art that is not its own upside-down image the example lacks. `examples/rally` is left out
+middle and art that is not its own upside-down image the surface fixture lacks. `examples/rally` is left out
 because `rally-behaviour.test.ts` holds it to the same assembly as that fixture, so it is the same
-ROM. The lane-crossing example is left out because phase E's behaviour test holds it to the same
-assembly as the surface fixture.
+ROM. `examples/frog-crossing` is left out for the same reason: it is a game with lives, held to the
+same assembly as `tests/fixtures/p1/lives/frog-lives.p1`, which covers it.
 
 A failure prints the seed and the number of frames the plan was for (the last run's input depends
 on both), the frame, the staged start, the input so far, and what was expected against what was

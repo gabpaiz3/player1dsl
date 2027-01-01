@@ -9,9 +9,9 @@ export const FRAMES_A_SEED = 2000;
  */
 export const FRAMES_A_SEED_WITH_LIVES = 3000;
 /**
- * One fixture a game, the one that is that game's example's ROM: `examples/rally` and
- * `examples/frog-crossing` are held to the same assembly as their surface fixtures. Then the
- * three games with lives, which no example is.
+ * No example that is a fixture's ROM: `examples/rally` is held to the same assembly as
+ * `rally-surface.p1`, and `examples/frog-crossing` to the same as `lives/frog-lives.p1`.
+ * `frog-crossing-surface.p1` is the lanes game with two counters and no lives.
  */
 const CORPUS = [
   'examples/tank-arena/tank-arena.p1',
