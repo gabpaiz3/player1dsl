@@ -84,10 +84,12 @@ built. Until then the interpreter, the picture and the plan are tested on their 
 
 Each seed's plan for one, staged before open play:
 
-- **Eight ends.** The last life lost three frames in, with points on the board and the button, on
+- **Eight ends.** The last life lost within three frames, with points on the board and the button, on
   the joystick the rule names, idle; tapped on the last frame; held through the end and the
   restart; never let go; first pressed once it is over; or idle for a long wait while the sticks
   move. In one the other joystick's button is pressed, and in one up is held through the restart.
+  They end from different staged runs, chosen so that between them everything the game can end with
+  different from what it was declared does, for the restart to put back.
 - **Two whole games from reset**, in one run: every life lost, the button held through both ends, and
   each game started again.
 - **The other staged runs have at least two lives**, if the game starts with that many, so that a
@@ -148,6 +150,10 @@ An error in one of these is invisible to it.
   9 + 1 is 0 however the wrap is written; neither holds an edge contact for a second frame; and all
   of their art is its own mirror image. Tests cover each on an edited copy of one of them, for a
   few runs.
+- **Two frame rules of a game with lives, on its fixtures.** None of them can touch a car or a
+  paddle while the game is over, or in the restart frame. `hits-no-return` of `frog-lives.p1` shows
+  the first, and a rally whose puck is declared on a paddle the second
+  (`playtest-lives-input.test.ts`).
 - **Forms the corpus does not use.** It refuses, rather than guesses at, a `repeat` border, an add
   in `every frame`, or a move inside a `when`.
 - **That the game is any good.**

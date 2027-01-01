@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  edit,
   endedAsPlanned,
   gamesCompared,
   gamesEnded,
@@ -18,6 +19,7 @@ import {
   FROG_DIGIT,
   FROG_LIVES,
   RALLY_LIVES,
+  rallyTouchingAtStart,
   readFixture,
   readGame,
 } from './support/playtest-lives.ts';
@@ -45,6 +47,25 @@ function alone({ game, ledger }: Plannable, run: Run) {
     return { letter, values: state.moment().values };
   });
   return { state, frames, kinds: frames.map(({ letter }) => letter).join('') };
+}
+
+/** What each of the eight ends does after the game has ended, in frames. */
+const AFTER: Readonly<Record<string, number>> = {
+  'the button idle, then the earliest restart': 6,
+  'the button tapped on the last frame': 6,
+  'the button held through the end and the restart': 13,
+  'the button never let go': 12,
+  'the button first pressed when it is over': 8,
+  'a long wait with the sticks moving': 28,
+  'the other button': 12,
+  'up held through the restart': 10,
+};
+
+/** How many frames such a run plays before the game is over. */
+function leadOf({ name, input }: Run): number {
+  const after = AFTER[name.replace('the game ends: ', '')];
+  if (after === undefined) throw new Error(`"${name}" is not an end of a game`);
+  return input.length - after;
 }
 
 const GAMES = [
@@ -86,27 +107,61 @@ describe.each(GAMES)('the plan for %s', (_, file, button, most) => {
 
   /*
    * P is a frame played, O one that is over, R the one that restarts. Worked out by hand
-   * from SPEC 4.3, item 4, and the buttons each run names: the three frames before the end
-   * are played, whatever the button does.
+   * from SPEC 4.3, item 4, and the buttons each run names. Before them come up to three
+   * frames that are played, whatever the button does, and the last of them ends the game.
    */
   it.each([
-    ['the button idle, then the earliest restart', 'PPPORPPPP'],
-    ['the button tapped on the last frame', 'PPPORPPPP'],
-    ['the button held through the end and the restart', 'PPPOOOOOOORPPPPP'],
-    ['the button never let go', 'PPPOOOOOOOOOOOO'],
-    ['the button first pressed when it is over', 'PPPOOOORPPP'],
-    ['a long wait with the sticks moving', `PPP${'O'.repeat(24)}RPPP`],
-    ['the other button', 'PPPOOOOOOOORPPP'],
-    ['up held through the restart', 'PPPOORPPPPPPP'],
+    ['the button idle, then the earliest restart', 'ORPPPP'],
+    ['the button tapped on the last frame', 'ORPPPP'],
+    ['the button held through the end and the restart', 'OOOOOOORPPPPP'],
+    ['the button never let go', 'OOOOOOOOOOOO'],
+    ['the button first pressed when it is over', 'OOOORPPP'],
+    ['a long wait with the sticks moving', `${'O'.repeat(24)}RPPP`],
+    ['the other button', 'OOOOOOOORPPP'],
+    ['up held through the restart', 'OORPPPPPPP'],
   ])('ends a game with %s', (name, kinds) => {
     const run = named(`the game ends: ${name}`);
     const seen = alone(subject, run);
-    expect(seen.kinds).toBe(kinds);
+    const lead = leadOf(run);
+    expect([1, 2, 3]).toContain(lead);
+    expect(seen.kinds).toBe('P'.repeat(lead) + kinds);
     const restarted = kinds.includes('R') ? 1 : 0;
     expect(run.must).toEqual({ over: 1, restarted });
-    // The last life goes on the third frame, and there is a score for a restart to clear.
-    expect(seen.frames.map(({ values }) => values.get(variable)).slice(0, 3)).toEqual([1, 1, 0]);
-    expect(seen.frames[2]?.values.get('p0_score')).toBe(7);
+    // The last life goes on the last frame played, and there is a score for a restart to clear.
+    const lives = seen.frames.slice(0, lead).map(({ values }) => values.get(variable));
+    expect(lives).toEqual([...Array.from({ length: lead - 1 }, () => 1), 0]);
+    expect(seen.frames[lead - 1]?.values.get('p0_score')).toBe(7);
+  });
+
+  /*
+   * A restart that forgets a variable is caught only from a game that left it different from
+   * what it was declared. These are all of those a game can end with at their declared value
+   * only: a hit returns the frog to its own lane and x and leaves its contact clear; the
+   * paddles never move sideways; and a try is lost with the puck sent to y 45, going down,
+   * clear of both paddles and of the right edge.
+   */
+  it('leaves everything a game can for a restart to put back', () => {
+    const never = new Set(subject.game.variables.map(({ name }) => name));
+    for (const run of runs.filter(({ must }) => must)) {
+      const { frames, kinds } = alone(subject, run);
+      const before = frames[kinds.indexOf('R') - 1]?.values;
+      for (const { name, initial } of subject.game.variables) {
+        if (before && before.get(name) !== initial) never.delete(name);
+      }
+    }
+    expect([...never].sort()).toEqual(
+      file === RALLY_LIVES
+        ? [
+            'paddle0_x',
+            'paddle1_x',
+            'puck_paddle0_hit',
+            'puck_paddle1_hit',
+            'puck_right_touch',
+            'puck_vy',
+            'puck_y',
+          ]
+        : ['frog_lane', 'frog_traffic_hit', 'frog_x'],
+    );
   });
 
   it('presses only the button the rule names, but in the run about the other', () => {
@@ -119,13 +174,13 @@ describe.each(GAMES)('the plan for %s', (_, file, button, most) => {
     }
     // It presses the other one, and lets it go, while the game is over.
     const run = named('the game ends: the other button');
-    const over = run.input.slice(3, 11).map((sticks) => (sticks[other].fire ? 'D' : 'U'));
+    const over = run.input.slice(leadOf(run), -4).map((sticks) => (sticks[other].fire ? 'D' : 'U'));
     expect(over.join('')).toBe('UDUDDUDU');
   });
 
   it('moves the sticks through the long wait', () => {
-    const { input } = named('the game ends: a long wait with the sticks moving');
-    const moved = input.slice(3).filter(({ joystick1: a, joystick2: b }) => {
+    const run = named('the game ends: a long wait with the sticks moving');
+    const moved = run.input.slice(leadOf(run), -4).filter(({ joystick1: a, joystick2: b }) => {
       return [a, b].some((s) => s.up || s.down || s.left || s.right);
     });
     expect(moved.length).toBeGreaterThan(3);
@@ -197,7 +252,7 @@ describe('the lanes stages of a game with lives', () => {
     if (!run) throw new Error('no such run');
     const lanes = alone(subject, run).frames.map(({ values }) => values.get('frog_lane'));
     // Over, over, restart: lane 9. Up still held for two frames, centred, then up: lane 8.
-    expect(lanes.slice(5)).toEqual([9, 9, 9, 9, 8, 8, 8, 8]);
+    expect(lanes.slice(leadOf(run) + 2)).toEqual([9, 9, 9, 9, 8, 8, 8, 8]);
   });
 
   it('reads the joystick the rule names, not the one that hops', () => {
@@ -225,6 +280,48 @@ describe('the lanes stages of a game with lives', () => {
     };
     expect(at(76)).toEqual([true, true]);
     expect(at(100)).toEqual([false, false]);
+  });
+});
+
+/*
+ * Two things SPEC 4.3 says that the three fixtures cannot show, and two games that can: the
+ * plan for each has frames on which a ROM that gets it wrong would differ.
+ */
+describe('contacts the fixtures cannot end or begin with', () => {
+  /** How many frames of each kind have something a `hits` rule names overlapping. */
+  function contacts(subject: Plannable) {
+    const found = { over: 0, restart: 0, played: 0 };
+    for (const run of plan(subject, SOAK_SEED, 0).filter(({ must }) => must)) {
+      const state = new Interpreter(subject.game, subject.ledger.rows);
+      const step = (sticks: Sticks) => {
+        state.beforePicture(sticks);
+        const overlap = ownOverlap(state);
+        const touching = subject.game.collisions.some(({ a, b }) => overlap(a, b));
+        state.afterPicture(overlap);
+        return touching;
+      };
+      step(idle);
+      for (const [name, value] of run.start ?? []) state.set(name, value);
+      for (const sticks of run.input) if (step(sticks)) found[state.kind] += 1;
+    }
+    return found;
+  }
+
+  it('are not in the fixtures', () => {
+    for (const file of [FROG_LIVES, FROG_DIGIT, RALLY_LIVES]) {
+      expect(contacts(readFixture(file))).toMatchObject({ over: 0, restart: 0 });
+    }
+  });
+
+  // 3: "Contacts in these pictures are forgotten".
+  it('go on while the game is over, where a hit leaves the frog on the car', () => {
+    const text = edit.hitsNoReturn(readFileSync(FROG_LIVES, 'utf8'));
+    expect(contacts(readGame(text, 'no-return.p1')).over).toBeGreaterThan(20);
+  });
+
+  // 6: "Two things that touch in the restart frame's picture are a new contact".
+  it('are in the restart frame, where the puck is declared on a paddle', () => {
+    expect(contacts(readGame(rallyTouchingAtStart(), 'touching.p1')).restart).toBeGreaterThan(5);
   });
 });
 

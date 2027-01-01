@@ -365,7 +365,7 @@ export function plan(subject: Plannable, seed: number, frames: number): Run[] {
   }
 
   const played = (length: number) => together(holds(random, length), holds(random, length));
-  runs.push(...endings(subject, played, { seed, budget: frames }));
+  runs.push(...endings(subject, runs, played, { seed, budget: frames }));
 
   let planned = runs.reduce((n, run) => n + run.input.length, 0);
   for (let first = true; planned < frames; first = false) {
@@ -531,6 +531,64 @@ const HELD_AFTER = 6;
 /** Frames played after the second restart. */
 const PLAYED_ON = 12;
 
+/** The last frames of a game: the state before them, and the input that ends it. */
+interface Close {
+  readonly start: ReadonlyMap<string, number>;
+  readonly lead: readonly Sticks[];
+  /**
+   * The variables the end leaves different from what they were declared. A restart that
+   * forgets any other one cannot be told from one that does not.
+   */
+  readonly moved: ReadonlySet<string>;
+}
+
+/** What `input` does from `start` if it ends the game, cut to its last `LEAD` frames. */
+function closeOf(
+  { game, ledger }: Plannable,
+  start: ReadonlyMap<string, number>,
+  input: readonly Sticks[],
+): Close | null {
+  const state = new Interpreter(game, ledger.rows);
+  for (const [name, value] of start) state.set(name, value);
+  const moments: Moment[] = [];
+  for (const sticks of input) {
+    moments.push(state.moment());
+    stepAlone(state, sticks);
+    if (!state.isOver) continue;
+    const from = Math.max(0, moments.length - LEAD);
+    const moved = game.variables.filter(({ name, initial }) => state.get(name) !== initial);
+    return {
+      start: moments[from]?.values ?? start,
+      lead: input.slice(from, moments.length),
+      moved: new Set(moved.map(({ name }) => name)),
+    };
+  }
+  return null;
+}
+
+/**
+ * Ends of a game for the eight runs, by what they leave for the restart to put back: each
+ * in turn the one that leaves most that none before it did. Taken from `first`, and from
+ * every staged run that would end the game if it began on the last life.
+ */
+function closes(subject: Plannable, staged: readonly Run[], first: Close, count: number): Close[] {
+  const variable = subject.game.runOut?.variable ?? '';
+  const found = [first];
+  for (const { start, input } of staged) {
+    if (!start) continue;
+    const close = closeOf(subject, new Map(start).set(variable, 1), input);
+    if (close) found.push(close);
+  }
+
+  const left = new Set(found.flatMap(({ moved }) => [...moved]));
+  return Array.from({ length: count }, () => {
+    const news = ({ moved }: Close) => [...moved].filter((name) => left.has(name)).length;
+    const best = found.reduce((a, b) => (news(b) > news(a) ? b : a), first);
+    for (const name of best.moved) left.delete(name);
+    return best;
+  });
+}
+
 /**
  * The runs a game with lives has and no other does: its last life lost with the button in
  * each state, from `LEAD` frames before; and two whole games from reset, the button held
@@ -541,10 +599,12 @@ const PLAYED_ON = 12;
  * start again as it was staged to. What it did is the run's `must`.
  */
 function endings(
-  { game, ledger }: Plannable,
+  subject: Plannable,
+  staged: readonly Run[],
   played: (length: number) => Sticks[],
   from: Pick<Run, 'seed' | 'budget'>,
 ): Run[] {
+  const { game, ledger } = subject;
   const { runOut } = game;
   if (runOut === null) return [];
   const press = (sticks: Sticks, mine: boolean, other = false): Sticks => {
@@ -578,22 +638,23 @@ function endings(
     return { name, ...from, start, input, must };
   };
 
-  // The last life, and where the game was just before it went.
+  // The last life lost in open play from reset, for the ends no staged run has.
   const state = reset();
   state.set(runOut.variable, 1);
-  const first = state.moment();
-  const lost = loseLife(state, played);
-  const lead = lost.slice(-LEAD);
-  state.goBack(first);
-  for (const sticks of lost.slice(0, -LEAD)) stepAlone(state, sticks);
-  const close: Moment = state.moment();
-  // Points on the board, so that a restart has something to clear.
-  const start = new Map(close.values);
-  game.scene.scores.forEach((counter, i) => {
-    stageCounter(start, counter, (FINAL_SCORE + 10 - (i % 10)) % 10, 1);
-  });
+  const { values } = state.moment();
+  const first = closeOf(subject, values, loseLife(state, played));
+  if (first === null) throw new Error('the last life went and the game went on');
+  const chosen = closes(subject, staged, first, ENDINGS.length);
 
-  const runs = ENDINGS.map(({ name, lead: buttons, after, other = '', directions, restarts }) => {
+  const runs = ENDINGS.map((ending, k) => {
+    const { name, lead: buttons, after, other = '', directions, restarts } = ending;
+    const close = chosen[k] ?? first;
+    const { lead } = close;
+    // Points on the board, so that a restart has something to clear.
+    const start = new Map(close.start);
+    game.scene.scores.forEach((counter, i) => {
+      stageCounter(start, counter, (FINAL_SCORE + 10 - (i % 10)) % 10, 1);
+    });
     const mine = [...buttons.slice(-lead.length), ...after];
     const others = [...other.slice(LEAD - lead.length)];
     const moving = directions === 'moving' ? played(after.length) : [];
@@ -1246,7 +1307,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
         : { joystick1: other[i] ?? IDLE, joystick2: stick },
     );
   };
-  runs.push(...endings(subject, played, { seed, budget: frames }));
+  runs.push(...endings(subject, runs, played, { seed, budget: frames }));
 
   // Open play: from reset, then from random states anywhere within bounds.
   let planned = runs.reduce((n, run) => n + run.input.length, 0);
