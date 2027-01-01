@@ -132,6 +132,31 @@ function oneSided(text: string, sprite: string): string {
   return withLine(text, header + 2, flipped);
 }
 
+/** The line that declares the scene's lives, in a game that has them. */
+const LIVES = /^( {4}lives \w+ at \()(\d+)(, \d+\) start )(\d+)((?: icon \w+)?)( color )(\w+)$/m;
+const GAME_OVER = /^( {2}game over color )(\w+)( until )(joystick[12])( fires)$/m;
+
+const hasLives = (text: string) => LIVES.test(text);
+
+function livesLine(text: string): RegExpMatchArray {
+  const found = text.match(LIVES);
+  if (!found) throw new AnchorMissing('a line that declares lives');
+  return found;
+}
+
+function gameOver(text: string): RegExpMatchArray {
+  const found = text.match(GAME_OVER);
+  if (!found) throw new AnchorMissing('a game over');
+  return found;
+}
+
+/** The last score declared, for a rule to add to: `p1` in the design's example. */
+function lastScore(text: string): string {
+  const name = [...text.matchAll(/^ {4}score (\w+) at /gm)].at(-1)?.[1];
+  if (!name) throw new AnchorMissing('a score');
+  return name;
+}
+
 export const edit = {
   fewerLanes: (text: string, index: number) => withLine(text, trafficLane(text, index).at, null),
   /** `k` traffic lanes more, copies of one, just above the starting lane. */
@@ -168,6 +193,8 @@ export const edit = {
     return text.replace(actor, `$1${x}$2`);
   },
   noCounters: (text: string) => {
+    // Its lives would be left behind with no band, and refused for that.
+    if (hasLives(text)) throw new AnchorMissing('a band of nothing but scores');
     const hud = /\n {2}band \w+ height \d+:\n(?: {4}score .*\n)+/;
     if (!hud.test(text)) throw new AnchorMissing('a band of scores');
     const adds = /^ {2}score \w+ \+= \d+\n/gm;
@@ -219,6 +246,26 @@ export const edit = {
     const rule = /(when \w+ reaches \w+:\n(?: {2}.*\n)*?) {2}\w+ returns to \w+\n/;
     if (!rule.test(text)) throw new AnchorMissing('a return in a reaches rule');
     return text.replace(rule, '$1');
+  },
+  livesStart: (text: string, start: number) => {
+    livesLine(text);
+    return text.replace(LIVES, `$1$2$3${start}$5$6$7`);
+  },
+  livesX: (text: string, x: number) => {
+    livesLine(text);
+    return text.replace(LIVES, `$1${x}$3$4$5$6$7`);
+  },
+  livesDigit: (text: string) => {
+    if (livesLine(text)[5] === '') throw new AnchorMissing('an icon');
+    return text.replace(LIVES, '$1$2$3$4$6$7');
+  },
+  overColour: (text: string, colour: string) => {
+    gameOver(text);
+    return text.replace(GAME_OVER, `$1${colour}$3$4$5`);
+  },
+  overButton: (text: string, button: 'joystick1' | 'joystick2') => {
+    gameOver(text);
+    return text.replace(GAME_OVER, `$1$2$3${button}$5`);
   },
   addRule: (text: string, rule: string) => {
     if (!/\nwhen \w+ reaches /.test(text)) throw new AnchorMissing('a reaches rule');
@@ -292,11 +339,43 @@ export const lanesEdits: readonly LanesEdit[] = [
   { name: 'reaches-no-return', apply: (t) => edit.reachesNoReturn(t) },
   {
     name: 'reaches-start',
-    apply: (t) => edit.addRule(t, 'when frog reaches start:\n  score p1 += 1'),
+    apply: (t) => edit.addRule(t, `when frog reaches start:\n  score ${lastScore(t)} += 1`),
   },
   {
     name: 'two-reaches-goal',
-    apply: (t) => edit.addRule(t, 'when frog reaches goal:\n  score p1 += 1'),
+    apply: (t) => edit.addRule(t, `when frog reaches goal:\n  score ${lastScore(t)} += 1`),
+  },
+];
+
+/** The same for a game with lives, beside those above. */
+export const livesEdits: readonly LanesEdit[] = [
+  {
+    // Another number than the game has. Four icons are refused, and four as a digit are not.
+    name: 'lives-start',
+    apply: (t, r) => {
+      const now = Number(livesLine(t)[4]);
+      return edit.livesStart(
+        t,
+        pick(
+          r,
+          [1, 2, 3, 4, 9].filter((n) => n !== now),
+        ),
+      );
+    },
+  },
+  { name: 'lives-digit', apply: (t) => edit.livesDigit(t) },
+  { name: 'lives-x', apply: (t, r) => edit.livesX(t, pick(r, [84, 101, 117, 118])) },
+  {
+    name: 'over-colour',
+    apply: (t, r) => {
+      const now = gameOver(t)[2];
+      const colours = ['yellow', 'blue', 'green', 'night'].filter((c) => c !== now);
+      return edit.overColour(t, pick(r, colours));
+    },
+  },
+  {
+    name: 'over-button',
+    apply: (t) => edit.overButton(t, gameOver(t)[4] === 'joystick1' ? 'joystick2' : 'joystick1'),
   },
 ];
 
@@ -333,6 +412,33 @@ export const REFUSED_VARIANTS: readonly {
   { name: 'more-lanes (8): 18 lanes', code: 'E515', make: (t) => edit.moreLanes(t, 8) },
 ];
 
+/**
+ * And of a game with lives: how many, how they are shown, and how the game ends. Written for
+ * `tests/fixtures/p1/lives/frog-lives.p1`. Each must agree with a game ended and started again.
+ */
+export const LIVES_VARIANTS: readonly { readonly name: string; make(text: string): string }[] = [
+  { name: 'lives-start (1)', make: (t) => edit.livesStart(t, 1) },
+  { name: 'lives-start (2)', make: (t) => edit.livesStart(t, 2) },
+  { name: 'lives-digit', make: (t) => edit.livesDigit(t) },
+  { name: 'lives-digit (9)', make: (t) => edit.livesStart(edit.livesDigit(t), 9) },
+  { name: 'lives-x (117)', make: (t) => edit.livesX(t, 117) },
+  { name: 'over-colour (blue)', make: (t) => edit.overColour(t, 'blue') },
+  { name: 'over-button (joystick2)', make: (t) => edit.overButton(t, 'joystick2') },
+  {
+    name: 'joystick2, hop and button',
+    make: (t) => edit.overButton(edit.joystick2(t), 'joystick2'),
+  },
+];
+
+/** Each refused with the code SPEC 4.3 or 4.4 gives it. */
+export const REFUSED_LIVES_VARIANTS: typeof REFUSED_VARIANTS = [
+  { name: 'lives-start (0)', code: 'E243', make: (t) => edit.livesStart(t, 0) },
+  { name: 'lives-start (4 icons)', code: 'E243', make: (t) => edit.livesStart(t, 4) },
+  { name: 'lives-x (118)', code: 'E244', make: (t) => edit.livesX(t, 118) },
+  { name: 'over-colour (night)', code: 'E252', make: (t) => edit.overColour(t, 'night') },
+  { name: 'over-colour (hud)', code: 'E252', make: (t) => edit.overColour(t, 'hud') },
+];
+
 /** How many times a pair is drawn again when one of its edits finds nothing to edit. */
 const DRAWS = 20;
 
@@ -346,7 +452,7 @@ const DRAWS = 20;
  * again when one of its edits finds nothing to edit after the other (no counters, then
  * one counter), or changes nothing, or the two together give the base game back (the
  * same art flipped twice): a variant that is the base game would be judged as if it
- * were one.
+ * were one. A game with lives has the lives variants and edits beside the others.
  */
 export function lanesVariants(
   text: string,
@@ -355,7 +461,13 @@ export function lanesVariants(
   skipped: (name: string, reason: string) => void = () => {},
 ): Variant[] {
   const named: Variant[] = [];
-  for (const { name, make } of [...CI_VARIANTS, ...REFUSED_VARIANTS]) {
+  const lives = hasLives(text);
+  const edits = lives ? [...lanesEdits, ...livesEdits] : lanesEdits;
+  for (const { name, make } of [
+    ...CI_VARIANTS,
+    ...REFUSED_VARIANTS,
+    ...(lives ? [...LIVES_VARIANTS, ...REFUSED_LIVES_VARIANTS] : []),
+  ]) {
     try {
       named.push({ name, text: make(text) });
     } catch (error) {
@@ -367,7 +479,7 @@ export function lanesVariants(
   const pairs: Variant[] = [];
   for (let i = 0; i < count; i += 1) {
     for (let draw = 0; ; draw += 1) {
-      const [first, second] = [random.pick(lanesEdits), random.pick(lanesEdits)];
+      const [first, second] = [random.pick(edits), random.pick(edits)];
       try {
         const once = first.apply(text, random);
         const twice = second.apply(once, random);
@@ -395,7 +507,8 @@ export type VariantVerdict =
  * interpreter disagree. `frames` 0 plays the staged runs only: a plan always holds
  * every staged run, and adds open play only while fewer than `frames` are planned.
  * `played` says a rule that scores, hits or reaches fired, so the agreement was about
- * a game in which something happened.
+ * a game in which something happened. In a game with lives, agreeing also takes a game that
+ * ended and one started after it: `soak` throws without them.
  */
 export function judgeVariant(
   variant: Variant,

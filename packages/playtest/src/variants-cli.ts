@@ -13,7 +13,7 @@ const LEAST_PLAYED = 3;
  * over its seed's staged runs and `frames` frames in all (0, the default: the staged
  * runs only, as CI does). Exits 0 only if none failed and at least three agreed with
  * a rule that scores, hits or reaches firing; 1 otherwise; 2 for a flag it cannot
- * read. `judge` is for tests, which hand it a stand-in.
+ * read. A game with lives is played with the lives variants too. `judge` is for tests, which hand it a stand-in.
  */
 export function variants(
   args: readonly string[],
