@@ -178,6 +178,8 @@ class Pair {
 
   /** Write the same state into the ROM's RAM and the interpreter. */
   stage(start: ReadonlyMap<string, number>): void {
+    // That a game is over is the lowering's own state, which cannot be staged away.
+    if (this.interpreter.isOver) throw new Error('the game ended before it could be staged');
     for (const [name, value] of start) {
       const slot = this.slots.find((s) => s.name === name);
       if (!slot) throw new Error(`"${name}" is not in this game's RAM`);

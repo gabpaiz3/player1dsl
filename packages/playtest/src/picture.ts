@@ -270,9 +270,12 @@ export class Picture {
       }
       const start = line * SCREEN_WIDTH;
       const end = start + SCREEN_WIDTH;
+      // What of each picture can be told from its background: see `unseen`.
+      const ours = ~this.unseen(line, sheet.colours, this.shown);
+      const theirs = ~this.unseen(line, seen.colours, seen.background);
       let wrong = 0;
       for (let i = start; i < end; i += 1) {
-        wrong |= (sheet.presence[i] ?? 0) ^ (seen.presence[i] ?? 0);
+        wrong |= ((sheet.presence[i] ?? 0) & ours) ^ ((seen.presence[i] ?? 0) & theirs);
       }
       for (const [object, name] of OBJECT_NAMES) {
         if ((wrong & object) === 0) continue;
@@ -280,8 +283,8 @@ export class Picture {
           kind: 'picture',
           what: this.label(object, name, line),
           line,
-          expected: showPixels(sheet.presence, start, object),
-          actual: showPixels(seen.presence, start, object),
+          expected: showPixels(sheet.presence, start, object & ours),
+          actual: showPixels(seen.presence, start, object & theirs),
         });
       }
 
@@ -289,7 +292,9 @@ export class Picture {
         // Where the object itself is wrong, that has already been said.
         if ((wrong & objects) !== 0) return;
         const at = line * COLOURS.length + i;
-        colour(name, line, sheet.colours[at] ?? NOT_DRAWN, seen.colours[at] ?? NOT_DRAWN);
+        const expected = (objects & ours) === 0 ? NOT_DRAWN : (sheet.colours[at] ?? NOT_DRAWN);
+        const actual = (objects & theirs) === 0 ? NOT_DRAWN : (seen.colours[at] ?? NOT_DRAWN);
+        colour(name, line, expected, actual);
       });
       const [mode, held] = [this.modes[line] ?? NOT_DRAWN, seen.playfieldModes[line] ?? NOT_DRAWN];
       // Where the playfield itself is missing or extra, that has already been said.
@@ -301,6 +306,22 @@ export class Picture {
       colour('COLUBK', line, this.shown[line] ?? NOT_DRAWN, seen.background[line] ?? NOT_DRAWN);
     }
     return found;
+  }
+
+  /**
+   * The objects on this line that cannot be told from the background behind them, in the
+   * lives' band of a picture that is over; none anywhere else. SPEC 4.3 allows a game over
+   * in the lives' own colour, where "the digit 0 cannot be seen": a ROM that draws it and
+   * one that does not show the same picture. Each side is judged by its own colours, so a
+   * digit drawn in a colour that does show is wrong.
+   */
+  private unseen(line: number, colours: Int16Array, background: Int16Array): number {
+    if (this.shown === this.background || this.shown[line] === this.background[line]) return 0;
+    return COLOURS.reduce(
+      (mask, { objects }, i) =>
+        colours[line * COLOURS.length + i] === background[line] ? mask | objects : mask,
+      0,
+    );
   }
 
   /** "P0 (tank0)": who the object stands for in this line's band. */

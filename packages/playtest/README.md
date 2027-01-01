@@ -32,11 +32,11 @@ rather than whether its ROM is right.
 | File | Does |
 |---|---|
 | `geometry.ts` | Where things are drawn, and so how far they may move. `topLine` is the one mapping from a `.p1` y to a screen line. |
-| `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. For a lanes game, traffic, hops, `reaches`, `returns` and `CROSSER hits traffic`, read from the lane-crossing design and SPEC 4.4, never from the lowering. |
+| `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. For a game with lives, what SPEC 4.3 says happens on which frame: a life taken, the end, the frozen game, the button and the restart. For a lanes game, traffic, hops, `reaches`, `returns` and `CROSSER hits traffic`, read from the lane-crossing design and SPEC 4.4, never from the lowering. |
 | `lanes-geometry.ts` | Where a lanes block draws: each lane's lines from the ledger, the sizes the `.p1` gives them, art centred in its lane, each copy of a car wrapping at 160, every line's background, and whether the crosser touches a car by the interpreter's own pixels. |
 | `picture.ts` | Lays out the picture a state should give, and compares it with the one drawn. |
 | `observe.ts` | Reads one frame out of the emulator, and documents the observation point. |
-| `input.ts` | Seeded input. For a lanes game, hops: a press, then the stick centred, and runs staged on every wrap, hop bound, lane bound and combination of stick bits, and into every car. Otherwise directions held for long runs, and runs staged on and beside every bound, in every corner; every pair of actors that can set the collision latch a `hits` rule reads, in whichever band; and each `hits` pair meeting on the very frame an edge rule fires. |
+| `input.ts` | Seeded input. For a lanes game, hops: a press, then the stick centred, and runs staged on every wrap, hop bound, lane bound and combination of stick bits, and into every car. Otherwise directions held for long runs, and runs staged on and beside every bound, in every corner; every pair of actors that can set the collision latch a `hits` rule reads, in whichever band; and each `hits` pair meeting on the very frame an edge rule fires. For a game with lives, [its ends and restarts](#a-game-with-lives) too. |
 | `play.ts` | Steps the two together and reports the first frame they disagree. |
 | `cli.ts` | The command above. |
 | `variants*.ts` | Variants of a lanes game, each agreeing or refused with a `P1Error`: [below](#variants-of-a-lanes-game). |
@@ -71,6 +71,36 @@ whichever side is wrong. Never tune the interpreter until the two agree.
   else, authored heights, the spare lines on the last unsized lane, and the lanes in order from
   the top.
 
+- **A game with lives**, the same every frame: its lives in RAM; an icon for each, 16 pixels apart,
+  or their digit; and while the game is over, nothing in RAM changing and the game over's colour
+  behind the lives' band only. A digit 0 in that same colour cannot be seen (SPEC 4.3), so there a
+  ROM may draw it or not. Whether the ROM holds a game over, and whether it is armed, is the
+  lowering's own state and is not compared: what the ROM does next shows it.
+
+## A game with lives
+
+**Not compared with a ROM yet:** `p1 build` refuses a game with lives (`E708`) until its lowering is
+built. Until then the interpreter, the picture and the plan are tested on their own, against SPEC.
+
+Each seed's plan for one, staged before open play:
+
+- **Eight ends.** The last life lost three frames in, with points on the board and the button, on
+  the joystick the rule names, idle; tapped on the last frame; held through the end and the
+  restart; never let go; first pressed once it is over; or idle for a long wait while the sticks
+  move. In one the other joystick's button is pressed, and in one up is held through the restart.
+- **Two whole games from reset**, in one run: every life lost, the button held through both ends, and
+  each game started again.
+- **The other staged runs have at least two lives**, if the game starts with that many, so that a
+  life lost does not stop what they are for. Open play starts with one to all of them, and presses
+  both buttons at random.
+
+**An agreement has to have been about that.** The nine runs carry how many games they end and start
+again, found by stepping the interpreter alone, and `play` throws if a run that agreed did
+otherwise. `soak` throws if no game ended, or none was started again.
+
+Staged lives are never 0: no frame that is played begins with none. A game whose first frame ends
+it cannot be staged, because a run's start is written after that frame.
+
 ## Inputs it shares with what it checks
 
 An error in one of these is invisible to it.
@@ -103,7 +133,7 @@ An error in one of these is invisible to it.
   frame later.
 - **The kernel's timing margins:** late writes, cycle counts, page crossings. A late write shows
   up only if it changes what is drawn.
-- **Sound, console switches, and fire buttons.**
+- **Sound and console switches.** The fire buttons are pressed, but only a game over reads one.
 - **States a game cannot reach:** nothing is staged outside its bounds, and two opposite
   directions are never held by a `move`. A hop is the exception: SPEC 4.4 says how it resolves
   opposite bits, up over down and left over right, so the lanes plan stages them, though no
@@ -229,6 +259,10 @@ nothing to edit (lane 4's traffic, say, where lane 4 has none) is left out and n
 that changes nothing, or gives the base game back, is drawn again. It exits 0 only if none failed and at least three agreed with a rule that scores, hits or
 reaches firing. CI plays twelve named variants and the five refusals
 (`playtest-lanes-variants.test.ts`).
+
+A game with lives has nine more named variants and five more refusals, and five more edits in its
+pairs: how many lives, icons or a digit, where they are, and the game over's colour and joystick.
+`no-counters` is left out of it, because it would leave the lives with no band.
 
 ## Games the compiler once got wrong
 

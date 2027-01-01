@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { GameIr } from '@player1dsl/compiler';
+import { Present } from '@player1dsl/emulator';
 import { describe, expect, it } from 'vitest';
 import {
   type Disagreement,
@@ -95,8 +96,8 @@ describe('lives as icons', () => {
     expect(drawn(wanted(frog, lives(frog, 0)), WHO)).toEqual([]);
   });
 
-  // SPEC 4.4, as PR 69 is to have it: an icon shorter than 8 rows has its first row on the
-  // line of a digit's first row, with the missing rows blank below it.
+  // SPEC 4.4: "The sprite's first row is on the line of a digit's first row, and where it
+  // has fewer than 8 rows, the missing ones are blank lines below it."
   it('starts a short icon on a digit`s first line', () => {
     const text = edited(
       edited(readFileSync(FROG_LIVES, 'utf8'), 'icon frog', 'icon dot'),
@@ -134,6 +135,103 @@ describe('lives as a digit', () => {
       ]);
       expect(digit).toEqual(moved);
     }
+  });
+});
+
+/*
+ * SPEC 4.3: "The lives' own colour is allowed...without [icons], the digit 0 cannot be
+ * seen." So while the game is over in that colour, a ROM that draws the 0 and one that
+ * draws nothing show the same picture, and both are right.
+ */
+describe('a digit 0 in the game over`s own colour', () => {
+  const P1 = 0x02; // Present.P1, held to the emulator's own below
+  const GREEN = 0xc8;
+  const WHITE = 0x0e;
+  /** The font's 0, at x 95, on lines 43 to 50. */
+  const ZERO = Array.from({ length: 8 }, (_, row) =>
+    (row === 0 || row === 7 ? [2, 3, 4, 5] : [1, 2, 5, 6]).map((x) => 95 + x),
+  );
+
+  /** The lives' band as a ROM might draw it: P1's pixels, their colour, and the background. */
+  function band(pixels: readonly (readonly number[])[], colour: number, background: number) {
+    const seen = {
+      ...NOTHING,
+      presence: new Uint8Array(LINES * 160),
+      colours: new Int16Array(LINES * 3).fill(-1),
+      background: new Int16Array(LINES).fill(-1),
+    };
+    seen.background.fill(background, 40, 52);
+    pixels.forEach((row, i) => {
+      for (const x of row) seen.presence[(43 + i) * 160 + x] = P1;
+      if (row.length > 0) seen.colours[(43 + i) * 3 + 1] = colour;
+    });
+    return seen;
+  }
+
+  /** What is wrong with the lives in that band, when the game is over in `over`. */
+  function wrong(
+    over: 'green' | 'red',
+    seen: Observed,
+    left = 0,
+    digit: 'green' | 'night' = 'green',
+  ): string[] {
+    const red = edited(readFileSync(FROG_DIGIT, 'utf8'), 'over color red', `over color ${over}`);
+    const text = edited(red, 'start 5 color green', `start 5 color ${digit}`);
+    const game = readGame(text, 'over.p1');
+    const state = lives(game, left);
+    state.afterPicture(() => false); // at 0, the game is over
+    state.beforePicture(still);
+    expect(state.kind).toBe(left === 0 ? 'over' : 'played');
+    const picture = pictureOf(game);
+    picture.expect(state);
+    return picture
+      .compare(seen)
+      .filter(({ line = -1 }) => line >= 40 && line <= 51)
+      .map(({ what }) => what)
+      .filter((what) => ['P1 (lives frogs)', 'COLUP1', 'COLUBK'].includes(what));
+  }
+
+  it('is right drawn, and right left out', () => {
+    expect(P1).toBe(Present.P1);
+    expect(wrong('green', band(ZERO, GREEN, GREEN))).toEqual([]);
+    expect(wrong('green', band([], GREEN, GREEN))).toEqual([]);
+  });
+
+  it('is wrong in any colour that can be seen', () => {
+    expect(wrong('green', band(ZERO, WHITE, GREEN))).toContain('P1 (lives frogs)');
+    expect(wrong('green', band(ZERO, GREEN, 0))).toContain('COLUBK');
+  });
+
+  it('may not be left out where it can be seen', () => {
+    expect(wrong('red', band(ZERO, GREEN, 0x46))).toEqual([]);
+    expect(wrong('red', band([], GREEN, 0x46))).toHaveLength(8);
+    // Nor drawn in the bar's colour, where the author's was another.
+    expect(wrong('red', band(ZERO, 0x46, 0x46))).toHaveLength(8);
+  });
+
+  it('is an exception for a game that is over, and no other', () => {
+    // A life left, on a green background that should be black: the digit is still asked for.
+    expect(wrong('green', band([], GREEN, GREEN), 5)).toContain('P1 (lives frogs)');
+    // A digit in the scene's own black, while a game is played: still held to the pixel.
+    expect(wrong('green', band([], 0, 0), 5, 'night')).toContain('P1 (lives frogs)');
+  });
+
+  it('is an exception for the lives` band, and no other', () => {
+    // A frog in its lane's own colour, in a game that is over: still held to the pixel.
+    const text = edited(
+      readFileSync(FROG_LIVES, 'utf8'),
+      'in start color green',
+      'in start color grass',
+    );
+    const game = readGame(text, 'grass.p1');
+    const state = lives(game, 0);
+    state.afterPicture(() => false);
+    state.beforePicture(still);
+    expect(state.kind).toBe('over');
+    const seen = { ...NOTHING, background: new Int16Array(LINES).fill(0xd2) };
+    const picture = pictureOf(game);
+    picture.expect(state);
+    expect(drawn(picture.compare(seen), 'P0 (frog)')).toHaveLength(7);
   });
 });
 

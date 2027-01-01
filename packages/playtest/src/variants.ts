@@ -421,6 +421,11 @@ export const LIVES_VARIANTS: readonly { readonly name: string; make(text: string
   { name: 'lives-start (2)', make: (t) => edit.livesStart(t, 2) },
   { name: 'lives-digit', make: (t) => edit.livesDigit(t) },
   { name: 'lives-digit (9)', make: (t) => edit.livesStart(edit.livesDigit(t), 9) },
+  {
+    // The digit 0 is green on a green bar, and cannot be seen.
+    name: 'lives-digit, over-colour (green)',
+    make: (t) => edit.overColour(edit.livesDigit(t), 'green'),
+  },
   { name: 'lives-x (117)', make: (t) => edit.livesX(t, 117) },
   { name: 'over-colour (blue)', make: (t) => edit.overColour(t, 'blue') },
   { name: 'over-button (joystick2)', make: (t) => edit.overButton(t, 'joystick2') },

@@ -117,7 +117,12 @@ describe('the variants of a game with lives', () => {
   it('leave out the icon`s own for lives already a digit', () => {
     const skipped: string[] = [];
     lanesVariants(readFileSync(FROG_DIGIT, 'utf8'), 1, 0, (name) => skipped.push(name));
-    expect(skipped).toEqual(['no-counters', 'lives-digit', 'lives-digit (9)']);
+    expect(skipped).toEqual([
+      'no-counters',
+      'lives-digit',
+      'lives-digit (9)',
+      'lives-digit, over-colour (green)',
+    ]);
   });
 
   it('draw the lives edits into pairs', () => {

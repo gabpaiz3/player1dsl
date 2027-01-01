@@ -153,8 +153,8 @@ The conventional contract is to read latches after the visible region and clear 
 **Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then `reaches` rules, then the picture, then `hits` rules, then the `run out` rule (not built yet: below). In a lanes game whose `every frame` rule moves the traffic before the hop, as the design's example writes it, that is the lane-crossing design's frame order (2026-12-21, phase D): traffic, then hops, then `reaches`, then the picture, then `hits`, so a hop into a car is seen for one frame, then scored.
 
 **Lives and the end of a game (2026-12-31).** *Read and checked, not built yet: `p1 check` accepts
-these forms, `p1 build` refuses a game that has them (`E708`), `--static` included, and the
-playtester refuses to play one. The rest of this section is what they will do.* The design is
+these forms, and `p1 build` refuses a game that has them (`E708`), `--static` included. The
+playtester's interpreter plays one by the rules below, and has no ROM to compare yet. The rest of this section is what they will do.* The design is
 [`docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md`](superpowers/specs/2026-12-31-lives-and-game-over-design.md);
 how lives are declared and shown is in §4.4.
 
