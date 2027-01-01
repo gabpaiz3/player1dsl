@@ -4,7 +4,7 @@
  * drawn where nothing should be is caught as well as one missing.
  */
 
-import type { GameIr, LedgerRow, PlayfieldIr, Spacing } from '@player1dsl/compiler';
+import type { GameIr, LedgerRow, PlayfieldIr, ScoreIr, Spacing } from '@player1dsl/compiler';
 import { Present } from '@player1dsl/emulator';
 import { DIGIT_FONT } from '@player1dsl/runtime/font';
 import {
@@ -15,7 +15,7 @@ import {
   topLine,
   wallPixels,
 } from './geometry.ts';
-import type { Interpreter } from './interpreter.ts';
+import { type Interpreter, livesVariable } from './interpreter.ts';
 import {
   laneArtTop as artTopIn,
   backgroundOf,
@@ -33,6 +33,13 @@ import {
   NOT_DRAWN,
   type Observed,
 } from './observe.ts';
+
+/**
+ * SPEC 4.4, "Lives": with `icon`, "the sprite is drawn once for each life left, 16 pixels
+ * apart, the first where a score at `X` would be". Written here from that sentence, and
+ * not taken from the compiler's own constant.
+ */
+const ICON_GAP = 16;
 
 /** One way a frame was wrong. */
 export interface Disagreement {
@@ -108,6 +115,10 @@ export class Picture {
   private readonly sizes: readonly Disagreement[];
   /** COLUBK on every line: the scene's background, and in a lanes block each line's own. */
   private readonly background: Int16Array;
+  /** The same while the game is over, or null for a game that cannot end. */
+  private readonly overBackground: Int16Array | null;
+  /** The one the picture last laid out should have. */
+  private shown: Int16Array;
 
   constructor(
     private readonly game: GameIr,
@@ -116,6 +127,8 @@ export class Picture {
   ) {
     this.sizes = [...wrongSizes(game, rows), ...wrongLaneSizes(game, rows)];
     this.background = backgroundOf(game, rows);
+    this.overBackground = overBackgroundOf(game, rows, this.background);
+    this.shown = this.background;
     for (const playfield of game.scene.playfields) {
       const side = wallPixels(game, playfield.band);
       const own = rows.filter((r) => r.band === playfield.band && r.kind !== 'transition');
@@ -144,6 +157,7 @@ export class Picture {
   expect(state: Interpreter): void {
     const { game, rows } = this;
     const sheet = this.sheet;
+    this.shown = this.backgroundIn(state);
     sheet.presence.set(this.walls.presence);
     sheet.colours.set(this.walls.colours);
     for (const actor of game.scene.actors) {
@@ -154,12 +168,39 @@ export class Picture {
       sheet.draw(shape.rows, shape.width, x, top, this.objectOf(actor.name), actor.color);
     }
     for (const score of game.scene.scores) {
-      const glyph = DIGIT_FONT[state.get(`${score.name}_score`)];
-      if (!glyph) throw new Error(`score "${score.name}" is not one digit`);
       const top = topLine(rows, { band: score.band, is: 'score' }, score.y);
-      sheet.draw(glyph, 8, scoreX(score), top, this.objectOf(`score ${score.name}`), score.color);
+      const object = this.objectOf(`score ${score.name}`);
+      const variable = score.lives ? livesVariable(score.name) : `${score.name}_score`;
+      const value = state.get(variable);
+      if (score.lives?.icon) {
+        const sprite = game.sprites.find((s) => s.name === score.lives?.icon);
+        if (!sprite) throw new Error(`no sprite "${score.lives.icon}" in the IR`);
+        // From the line a digit's first row is on; the rows a short icon lacks are blank
+        // below it (SPEC 4.4).
+        for (const x of this.iconStarts(score, value)) {
+          sheet.draw(sprite.rows, sprite.width, x, top, object, score.color);
+        }
+        continue;
+      }
+      const glyph = DIGIT_FONT[value];
+      if (!glyph) throw new Error(`"${variable}" is ${value}, which is not one digit`);
+      sheet.draw(glyph, 8, scoreX(score), top, object, score.color);
     }
     this.expectLanes(state);
+  }
+
+  /** The first pixel of each life's icon; none at 0. A seam, so a test can plant a mutant. */
+  protected iconStarts(lives: ScoreIr, left: number): number[] {
+    return Array.from({ length: left }, (_, i) => scoreX(lives) + i * ICON_GAP);
+  }
+
+  /**
+   * The background of this frame's picture: the game over's on a frame that is over, and
+   * the ordinary one on every other, the frame that lost the last life and the one that
+   * restarts the game included (SPEC 4.3, items 2, 3 and 5). A seam, as above.
+   */
+  protected backgroundIn(state: Interpreter): Int16Array {
+    return (state.kind === 'over' ? this.overBackground : null) ?? this.background;
   }
 
   /**
@@ -229,9 +270,15 @@ export class Picture {
       }
       const start = line * SCREEN_WIDTH;
       const end = start + SCREEN_WIDTH;
+      // What of each picture can be told from its background: see `unseen`.
+      const ours = ~this.unseen(line, sheet.colours, this.shown);
+      const theirs = ~this.unseen(line, seen.colours, seen.background);
       let wrong = 0;
       for (let i = start; i < end; i += 1) {
-        wrong |= (sheet.presence[i] ?? 0) ^ (seen.presence[i] ?? 0);
+        const [mine, its] = [sheet.presence[i] ?? 0, seen.presence[i] ?? 0];
+        // Nothing but the background shows here in either picture.
+        if ((mine & ours) === 0 && (its & theirs) === 0) continue;
+        wrong |= mine ^ its;
       }
       for (const [object, name] of OBJECT_NAMES) {
         if ((wrong & object) === 0) continue;
@@ -248,7 +295,10 @@ export class Picture {
         // Where the object itself is wrong, that has already been said.
         if ((wrong & objects) !== 0) return;
         const at = line * COLOURS.length + i;
-        colour(name, line, sheet.colours[at] ?? NOT_DRAWN, seen.colours[at] ?? NOT_DRAWN);
+        const [expected, actual] = [sheet.colours[at] ?? NOT_DRAWN, seen.colours[at] ?? NOT_DRAWN];
+        const shows = (colour: number, mask: number) =>
+          colour !== NOT_DRAWN && (objects & mask) !== 0;
+        if (shows(expected, ours) || shows(actual, theirs)) colour(name, line, expected, actual);
       });
       const [mode, held] = [this.modes[line] ?? NOT_DRAWN, seen.playfieldModes[line] ?? NOT_DRAWN];
       // Where the playfield itself is missing or extra, that has already been said.
@@ -257,14 +307,29 @@ export class Picture {
         found.push({ kind: 'picture', what: 'playfield mode', line, ...pair });
       }
       if (!visible) continue;
-      colour(
-        'COLUBK',
-        line,
-        this.background[line] ?? NOT_DRAWN,
-        seen.background[line] ?? NOT_DRAWN,
-      );
+      colour('COLUBK', line, this.shown[line] ?? NOT_DRAWN, seen.background[line] ?? NOT_DRAWN);
     }
     return found;
+  }
+
+  /**
+   * The objects on this line in the colour of the background behind them, in the lives' band
+   * of a picture that is over; none anywhere else. SPEC 4.3 allows a game over in the lives'
+   * own colour, where "the digit 0 cannot be seen": a ROM that draws it and one that does not
+   * show the same picture. Each side is judged by its own colours, so a digit drawn in a
+   * colour that does show is wrong.
+   *
+   * `compare` excuses a PIXEL, and only where such objects are all there is in both pictures.
+   * One that is over something that shows, or under it, is held to the pixel like any other,
+   * because which object is in front is not for this package to say.
+   */
+  private unseen(line: number, colours: Int16Array, background: Int16Array): number {
+    if (this.shown === this.background || this.shown[line] === this.background[line]) return 0;
+    return COLOURS.reduce(
+      (mask, { objects }, i) =>
+        colours[line * COLOURS.length + i] === background[line] ? mask | objects : mask,
+      0,
+    );
   }
 
   /** "P0 (tank0)": who the object stands for in this line's band. */
@@ -276,8 +341,31 @@ export class Picture {
       ...scores.filter((s) => s.band === band).map((s) => `score ${s.name}`),
       ...(lanes !== null && lanes.name === band ? [lanes.crosser.name, 'traffic'] : []),
     ].find((h) => this.bindings.get(h) === object);
-    return holder ? `${name} (${holder})` : name;
+    if (!holder) return name;
+    const lives = scores.some((s) => s.lives && holder === `score ${s.name}`);
+    return `${name} (${lives ? holder.replace('score', 'lives') : holder})`;
   }
+}
+
+/**
+ * COLUBK on every line while the game is over: "The background of the band that holds the
+ * lives is `C` on every line of that band, and on no other line" (SPEC 4.3, item 3).
+ *
+ * SHARED INPUT: which lines are the band's is the ledger's, as everywhere. The lines
+ * between that band and the next are the next one's there, and so keep their own colour.
+ */
+function overBackgroundOf(
+  { scene, runOut }: GameIr,
+  rows: readonly LedgerRow[],
+  background: Int16Array,
+): Int16Array | null {
+  if (runOut === null) return null;
+  const band = scene.scores.find((score) => score.lives !== null)?.band;
+  const own = rows.filter((row) => row.band === band);
+  if (own.length === 0) throw new Error(`the ledger has no row for the lives' band "${band}"`);
+  const lines = new Int16Array(background);
+  for (const row of own) lines.fill(runOut.color & COLOUR_BITS, row.firstLine, row.lastLine + 1);
+  return lines;
 }
 
 /**

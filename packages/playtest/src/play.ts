@@ -15,7 +15,7 @@ import {
 import { type FrameResult, Machine, Present } from '@player1dsl/emulator';
 import { parse } from '@player1dsl/parser';
 import { drawableLines } from './geometry.ts';
-import { plan, type Run, swcha } from './input.ts';
+import { controls, gamesEnded, plan, type Run } from './input.ts';
 import { IDLE, Interpreter, type Stick, type Sticks } from './interpreter.ts';
 import { lanesBlockLines } from './lanes-geometry.ts';
 import { FRAME_LINES, type Observed, overlaps, Recorder } from './observe.ts';
@@ -41,6 +41,17 @@ const OBJECT_BITS: ReadonlyMap<string, number> = new Map([
   ['ball', Present.BL],
 ]);
 
+/** Which TIA object the compiler says draws whom. See `Bindings`: a claim, not an answer. */
+export function bindingsOf(game: GameIr): Bindings {
+  return new Map(
+    layout(game.scene, game.sprites).bindings.map(({ holder, object }) => {
+      const bit = OBJECT_BITS.get(object);
+      if (bit === undefined) throw new Error(`unknown TIA object "${object}"`);
+      return [holder, bit] as const;
+    }),
+  );
+}
+
 /**
  * Compile a `.p1`. `mutate`, for known-positives, edits the emitted assembly
  * before it is assembled; nothing else about the subject changes, so the
@@ -55,13 +66,7 @@ export function compile(
   const built = build(game);
   const source = mutate(built.source);
   const { rom, symbols } = assembleSource(source, `${game.title}.asm`);
-  const bindings = new Map(
-    layout(game.scene, game.sprites).bindings.map(({ holder, object }) => {
-      const bit = OBJECT_BITS.get(object);
-      if (bit === undefined) throw new Error(`unknown TIA object "${object}"`);
-      return [holder, bit] as const;
-    }),
-  );
+  const bindings = bindingsOf(game);
   return { title: game.title, game, ledger: built.ledger, bindings, rom, source, symbols };
 }
 
@@ -162,12 +167,19 @@ class Pair {
     );
     this.recorder = new Recorder(new Machine(subject.rom));
     this.slots = slotsOf(subject);
-    this.recorder.frame(swcha(powerOn)); // frame 0: reset. No rule runs.
+    this.frame(powerOn); // frame 0: reset. No rule runs.
     this.step(powerOn); // frame 1: played by both, not compared.
+  }
+
+  private frame(sticks: Sticks): Observed {
+    const held = controls(sticks);
+    return this.recorder.frame(held.swcha, held);
   }
 
   /** Write the same state into the ROM's RAM and the interpreter. */
   stage(start: ReadonlyMap<string, number>): void {
+    // That a game is over is the lowering's own state, which cannot be staged away.
+    if (this.interpreter.isOver) throw new Error('the game ended before it could be staged');
     for (const [name, value] of start) {
       const slot = this.slots.find((s) => s.name === name);
       if (!slot) throw new Error(`"${name}" is not in this game's RAM`);
@@ -181,7 +193,7 @@ class Pair {
     const { game, ledger } = this.subject;
     interpreter.beforePicture(sticks);
     picture.expect(interpreter);
-    const seen = this.recorder.frame(swcha(sticks));
+    const seen = this.frame(sticks);
     // SHARED INPUT: the overlap is the emulator's. INTERPRETATION: it counts only
     // on the lines of the actors' own band, which is one band: the interpreter asks
     // about no other pair. The same two TIA objects also draw the
@@ -238,7 +250,32 @@ export function play(subject: Subject, run: Run, options: PlayOptions = {}): Run
     const failure = { title: subject.title, run, frame, input, disagreements };
     return { frames: i + 1, failure, events };
   }
+  endedAsPlanned(run, events);
   return { frames: run.input.length, failure: null, events };
+}
+
+/**
+ * Throws if a run staged to end a game, or to start the next, agreed without doing so:
+ * both sides played on, and neither end nor restart was compared.
+ */
+export function endedAsPlanned({ name, must }: Run, events: ReadonlyMap<string, number>): void {
+  if (!must) return;
+  const { over, restarted } = gamesEnded(events);
+  if (over === must.over && restarted === must.restarted) return;
+  throw new Error(
+    `"${name}" agreed, but ${over} games ended and ${restarted} started again, where it was ` +
+      `staged for ${must.over} and ${must.restarted}`,
+  );
+}
+
+/** Throws if a game that can end was compared without a game ending and starting again. */
+export function gamesCompared(game: GameIr, events: ReadonlyMap<string, number>): void {
+  if (game.runOut === null) return;
+  const { over, restarted } = gamesEnded(events);
+  if (over > 0 && restarted > 0) return;
+  throw new Error(
+    `${game.title} has lives, and agreed over ${over} ends and ${restarted} restarts`,
+  );
 }
 
 export interface SoakResult extends RunResult {
@@ -262,6 +299,7 @@ export function soak(
     for (const [name, count] of result.events) events.set(name, (events.get(name) ?? 0) + count);
     if (result.failure) return { frames: played, runs, failure: result.failure, events };
   }
+  gamesCompared(subject.game, events);
   return { frames: played, runs, failure: null, events };
 }
 
@@ -290,10 +328,10 @@ export function formatFailure(failure: Failure): string {
   ].join('\n');
 }
 
-/** Both sticks of one frame: "[1:up 2:-]". */
+/** Both sticks of one frame: "[1:up 2:-]", or "[1:up+fire 2:-]" with a button down. */
 function formatSticks({ joystick1, joystick2 }: Sticks): string {
   const stick = (s: Stick) =>
-    (['up', 'down', 'left', 'right'] as const).filter((d) => s[d]).join('+') || '-';
+    (['up', 'down', 'left', 'right', 'fire'] as const).filter((d) => s[d]).join('+') || '-';
   return `[1:${stick(joystick1)} 2:${stick(joystick2)}]`;
 }
 

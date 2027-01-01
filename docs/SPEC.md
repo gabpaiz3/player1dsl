@@ -152,8 +152,8 @@ The conventional contract is to read latches after the visible region and clear 
 
 **Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then `reaches` rules, then the picture, then `hits` rules, then the `run out` rule (below). In a lanes game whose `every frame` rule moves the traffic before the hop, as the design's example writes it, that is the lane-crossing design's frame order (2026-12-21, phase D): traffic, then hops, then `reaches`, then the picture, then `hits`, so a hop into a car is seen for one frame, then scored.
 
-**Lives and the end of a game (2026-12-31).** *Built since 2027-01-01. The
-playtester still refuses to play a game that has them.* The design is
+**Lives and the end of a game (2026-12-31).** *Built since 2027-01-01, and held to this section by the
+playtester.* The design is
 [`docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md`](superpowers/specs/2026-12-31-lives-and-game-over-design.md);
 how lives are declared and shown is in §4.4.
 
@@ -196,7 +196,8 @@ the other one does nothing.
    game (4 and 5), runs no rule of any kind, and changes
    no state: no score, life, position, speed, contact or held stick. It draws what the last frame played
    left, no lives shown or the digit 0, with the final score. The background of the band that holds the
-   lives is `C` on every line of that band, and on no other line. Contacts in these pictures are forgotten:
+   lives is `C` on every line of that band, and on no other line. The band's lines are the ones its `height`
+   gives it: the lines between it and the field or lanes below keep their ordinary colours. Contacts in these pictures are forgotten:
    none of them can fire a `hits` rule later.
 4. **The button.** Each frame that begins with the game over reads the button once, before its picture.
    Every game over starts by waiting for a release: the first such frame that finds the button up **arms**

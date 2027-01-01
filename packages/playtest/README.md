@@ -11,14 +11,14 @@ npm run playtest -- path/to/game.p1               # any game
 npm run variants                                  # variants of the lanes game, below
 ```
 
-CI plays 2,000 frames of each corpus game (`examples/tank-arena/tank-arena.p1`,
+CI plays 2,000 frames of each corpus game without lives (`examples/tank-arena/tank-arena.p1`,
 `tests/fixtures/p1/rally-surface.p1` and `tests/fixtures/p1/frog-crossing-surface.p1`, the
-lane-crossing design's example) from one fixed seed, and 2,000 of
-`tests/fixtures/p1/frog-crossing-reference.p1`, whose uneven heights, lane with no traffic in the
-middle and art that is not its own upside-down image the example lacks. `examples/rally` is left out
-because `rally-behaviour.test.ts` holds it to the same assembly as that fixture, so it is the same
-ROM. The lane-crossing example is left out because phase E's behaviour test holds it to the same
-assembly as the surface fixture.
+lane-crossing design's listing, with two counters and no lives) from one fixed seed, the
+[games with lives](#a-game-with-lives), and 2,000 of `tests/fixtures/p1/frog-crossing-reference.p1`,
+whose uneven heights, lane with no traffic in the middle and art that is not its own upside-down
+image the surface fixture lacks. `examples/rally` is left out because `rally-behaviour.test.ts` holds
+it to the same assembly as that fixture, so it is the same ROM. `examples/frog-crossing` is left out for the same reason: it is a game with lives, held to the
+same assembly as `tests/fixtures/p1/lives/frog-lives.p1`, which covers it.
 
 A failure prints the seed and the number of frames the plan was for (the last run's input depends
 on both), the frame, the staged start, the input so far, and what was expected against what was
@@ -32,11 +32,11 @@ rather than whether its ROM is right.
 | File | Does |
 |---|---|
 | `geometry.ts` | Where things are drawn, and so how far they may move. `topLine` is the one mapping from a `.p1` y to a screen line. |
-| `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. For a lanes game, traffic, hops, `reaches`, `returns` and `CROSSER hits traffic`, read from the lane-crossing design and SPEC 4.4, never from the lowering. |
+| `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. For a game with lives, what SPEC 4.3 says happens on which frame: a life taken, the end, the frozen game, the button and the restart. For a lanes game, traffic, hops, `reaches`, `returns` and `CROSSER hits traffic`, read from the lane-crossing design and SPEC 4.4, never from the lowering. |
 | `lanes-geometry.ts` | Where a lanes block draws: each lane's lines from the ledger, the sizes the `.p1` gives them, art centred in its lane, each copy of a car wrapping at 160, every line's background, and whether the crosser touches a car by the interpreter's own pixels. |
 | `picture.ts` | Lays out the picture a state should give, and compares it with the one drawn. |
 | `observe.ts` | Reads one frame out of the emulator, and documents the observation point. |
-| `input.ts` | Seeded input. For a lanes game, hops: a press, then the stick centred, and runs staged on every wrap, hop bound, lane bound and combination of stick bits, and into every car. Otherwise directions held for long runs, and runs staged on and beside every bound, in every corner; every pair of actors that can set the collision latch a `hits` rule reads, in whichever band; and each `hits` pair meeting on the very frame an edge rule fires. |
+| `input.ts` | Seeded input. For a lanes game, hops: a press, then the stick centred, and runs staged on every wrap, hop bound, lane bound and combination of stick bits, and into every car. Otherwise directions held for long runs, and runs staged on and beside every bound, in every corner; every pair of actors that can set the collision latch a `hits` rule reads, in whichever band; and each `hits` pair meeting on the very frame an edge rule fires. For a game with lives, [its ends and restarts](#a-game-with-lives) too. |
 | `play.ts` | Steps the two together and reports the first frame they disagree. |
 | `cli.ts` | The command above. |
 | `variants*.ts` | Variants of a lanes game, each agreeing or refused with a `P1Error`: [below](#variants-of-a-lanes-game). |
@@ -71,6 +71,46 @@ whichever side is wrong. Never tune the interpreter until the two agree.
   else, authored heights, the spare lines on the last unsized lane, and the lanes in order from
   the top.
 
+- **A game with lives**, the same every frame: its lives in RAM; an icon for each, 16 pixels apart,
+  or their digit; and while the game is over, nothing in RAM changing and the game over's colour
+  behind the lives' band only. A digit 0 in that same colour cannot be seen (SPEC 4.3), so a
+  ROM may draw it or not, but only on pixels where neither picture has anything in another colour:
+  a copy of it over the score is wrong. Whether the ROM holds a game over, and whether it is armed, is the
+  lowering's own state and is not compared: what the ROM does next shows it.
+
+## A game with lives
+
+Three corpus games have lives, in `tests/fixtures/p1/lives/`. CI plays 2,000 frames of
+`frog-lives.p1` and 3,000 of `rally-lives.p1`, whose staged runs alone are about 2,000, and only the
+ten runs below of `frog-lives-digit.p1`. The interpreter, the picture and the plan were written
+from SPEC before any ROM was compared with them, and the first comparison of each game agreed
+(2027-01-01).
+
+Each seed's plan for one, staged before open play:
+
+- **Nine ends.** The last life lost within three frames, with points on the board and the button, on
+  the joystick the rule names, idle; tapped on the last frame; held through the end and the
+  restart; never let go; first pressed once it is over; or idle for a long wait while the sticks
+  move. In one the other joystick's button is pressed and let go, in one it is held down from before the
+  end to after the restart, and in one up is held through the restart.
+  They end from different staged runs, chosen so that between them everything the game can end with
+  different from what it was declared does, for the restart to put back.
+- **Two whole games from reset**, in one run: every life lost, the button held through both ends, and
+  each game started again.
+- **The other staged runs have at least two lives**, if the game starts with that many, so that a
+  life lost does not stop what they are for. Open play starts with one to all of them, and presses
+  both buttons at random.
+
+**An agreement has to have been about that.** The ten runs carry how many games they end and start
+again, found by stepping the interpreter alone, and `play` throws if a run that agreed did
+otherwise. `soak` throws if no game ended, or none was started again.
+
+A game in which a life is only ever lost by a long climb, such as one taken by `reaches` and by
+nothing else, cannot be planned: the search for a play that loses one gives up, and `plan` throws.
+
+Staged lives are never 0: no frame that is played begins with none. A game whose first frame ends
+it cannot be staged, because a run's start is written after that frame.
+
 ## Inputs it shares with what it checks
 
 An error in one of these is invisible to it.
@@ -103,7 +143,7 @@ An error in one of these is invisible to it.
   frame later.
 - **The kernel's timing margins:** late writes, cycle counts, page crossings. A late write shows
   up only if it changes what is drawn.
-- **Sound, console switches, and fire buttons.**
+- **Sound and console switches.** The fire buttons are pressed, but only a game over reads one.
 - **States a game cannot reach:** nothing is staged outside its bounds, and two opposite
   directions are never held by a `move`. A hop is the exception: SPEC 4.4 says how it resolves
   opposite bits, up over down and left over right, so the lanes plan stages them, though no
@@ -118,6 +158,10 @@ An error in one of these is invisible to it.
   9 + 1 is 0 however the wrap is written; neither holds an edge contact for a second frame; and all
   of their art is its own mirror image. Tests cover each on an edited copy of one of them, for a
   few runs.
+- **Two frame rules of a game with lives, on its fixtures.** None of them can touch a car or a
+  paddle while the game is over, or in the restart frame. `hits-no-return` of `frog-lives.p1` shows
+  the first, and a rally whose puck is declared on a paddle the second. CI plays both on their
+  ROMs, in the runs that end a game (`playtest-lives-rom.test.ts`).
 - **Forms the corpus does not use.** It refuses, rather than guesses at, a `repeat` border, an add
   in `every frame`, or a move inside a `when`.
 - **That the game is any good.**
@@ -229,6 +273,10 @@ nothing to edit (lane 4's traffic, say, where lane 4 has none) is left out and n
 that changes nothing, or gives the base game back, is drawn again. It exits 0 only if none failed and at least three agreed with a rule that scores, hits or
 reaches firing. CI plays twelve named variants and the five refusals
 (`playtest-lanes-variants.test.ts`).
+
+A game with lives has nine more named variants and five more refusals, and five more edits in its
+pairs: how many lives, icons or a digit, where they are, and the game over's colour and joystick.
+`no-counters` is left out of it, because it would leave the lives with no band.
 
 ## Games the compiler once got wrong
 
