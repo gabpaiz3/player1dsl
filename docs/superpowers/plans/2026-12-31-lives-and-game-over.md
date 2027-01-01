@@ -227,7 +227,7 @@ runOutCheck(rule: WhenRunOutIr, label: string): string[]     // one fragment, en
 - [ ] **Step 4: Keep the long tests on the long game.** The 500-frame script cannot run on a game that ends after three squashes (*review:* hopping every other frame ended it at frame 31). Those tests move to `frog-crossing-surface.p1`, assertions unchanged, and new short ones cover the example. `lanes-shown.ts` learns icons beside digits, and still throws on anything else. List each test that changed, and why, in the pull request.
 - [ ] **Step 5: README:** the rules, the restart, and one mistake worth making: `start 4` with an icon is E243.
 - [ ] **Step 6:** `npm run rom-manifest -- --write`, and review that exactly two lines changed. Run `npm run check`. Commit `feat(examples): three lives and a game over in frog-crossing`.
-- [ ] **Step 7: Stella.** The coordinator takes stills. The user plays from this checklist:
+- [x] **Step 7: Stella** (2027-01-01; the session log says what was tried). The coordinator takes stills. The user plays from this checklist:
   - Three frogs at the top right, one fewer after each squash.
   - At the third, the top bar turns red, everything stops and the crossings stay on screen.
   - Holding Space through the last squash does not restart. Releasing and pressing it does.

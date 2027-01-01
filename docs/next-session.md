@@ -57,10 +57,11 @@ wants more detail than the prompt carries.
 > beside the others): `examples/frog-crossing` has three lives in place of its squash counter, and a
 > red bar and a stopped picture when they are gone, until fire is pressed. The two-counter game is
 > `tests/fixtures/p1/frog-crossing-surface.p1`, which the long tests play because it never ends. What is
-> left is phase 4, the playtester, which refuses a game with lives until then.
+> left is phase 4, the playtester, which refuses a game with lives until then. The user played the new
+> `frog-crossing` in Stella on 2027-01-01.
 >
-> **Open with the user:** whether to turn on branch protection for `main` (require the CI checks
-> and a pull request) and CodeQL. Ask; do not change repository settings without a yes.
+> **Open with the user:** whether to turn on CodeQL. Ask; do not change repository settings without a
+> yes. Branch protection for `main` is on: a pull request and the three CI checks.
 >
 > Read these first, in order:
 > - `docs/roadmap.md` — the three foundation steps and what closed each
