@@ -162,6 +162,14 @@ export function overscanStart(): string[] {
 }
 
 /**
+ * The lines of overscan its rules do not spend. Exported because a game that can
+ * end finishes its rules with a jump, which shares a line with the start of this.
+ */
+export function overscanEnd(overscanRemaining: number): string[] {
+  return wsyncLoop(overscanRemaining, '.overscan');
+}
+
+/**
  * Wrap a visible-region kernel in a complete NTSC frame loop.
  *
  * Returns a whole assembler source: equates, reset, the frame loop, the
@@ -237,7 +245,7 @@ export function emitFrame(options: FrameOptions): string[] {
     `; --- overscan: ${NTSC_OVERSCAN_LINES} lines ---`,
     ...overscanStart(),
     ...overscan,
-    ...wsyncLoop(overscanRemaining, '.overscan'),
+    ...overscanEnd(overscanRemaining),
     '    jmp MainLoop',
     '',
     ...data,

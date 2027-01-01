@@ -150,11 +150,10 @@ The conventional contract is to read latches after the visible region and clear 
 
 **Every band reuses the same objects, so the latch is only as good as the rest of the frame** (2026-12-19). Read once a frame, it also reports two digits of a HUD touching, or two actors of another band. Until latches are read band by band, a `hits` rule is refused (`E514`) if any other band draws both of its TIA objects, unless that band holds only scores whose digits can share no pixel. Two actors of different bands share no scanline, so a rule about them is refused too (`E223`). A lanes block is checked the same way (lane crossing phase C): its crosser is bound to P0 and `traffic` to P1, with the lanes block as their band, even in a block with no traffic lane, so `when frog hits traffic` is refused only if another band, in practice the HUD, could light both. A HUD of scores whose digits share no pixel, or of one score, cannot.
 
-**Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then `reaches` rules, then the picture, then `hits` rules, then the `run out` rule (not built yet: below). In a lanes game whose `every frame` rule moves the traffic before the hop, as the design's example writes it, that is the lane-crossing design's frame order (2026-12-21, phase D): traffic, then hops, then `reaches`, then the picture, then `hits`, so a hop into a car is seen for one frame, then scored.
+**Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then `reaches` rules, then the picture, then `hits` rules, then the `run out` rule (below). In a lanes game whose `every frame` rule moves the traffic before the hop, as the design's example writes it, that is the lane-crossing design's frame order (2026-12-21, phase D): traffic, then hops, then `reaches`, then the picture, then `hits`, so a hop into a car is seen for one frame, then scored.
 
-**Lives and the end of a game (2026-12-31).** *Read and checked, not built yet: `p1 check` accepts
-these forms, and `p1 build` refuses a game that has them (`E708`), `--static` included. The
-playtester's interpreter plays one by the rules below, and has no ROM to compare yet. The rest of this section is what they will do.* The design is
+**Lives and the end of a game (2026-12-31).** *Built since 2027-01-01, and held to this section by the
+playtester.* The design is
 [`docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md`](superpowers/specs/2026-12-31-lives-and-game-over-design.md);
 how lives are declared and shown is in §4.4.
 
@@ -224,7 +223,7 @@ A `--static` build runs no rules, so its game never ends: it draws the lives a g
 
 A scene is a complete rendering/update policy. A scene contains one or more vertical `band`s. Bands express areas whose display behavior is stable, such as a score row, play area, river, or ground.
 
-*A sketch of where the language is going, not what `p1 check` reads today: `style bcd`, `from 12 to 180`, `resolution` and `swarm` are not built, `lives` is read but not built (below), and the nameless `score at (124, 2)` is refused (`E108`): a score needs a NAME, `score NAME at (X, Y) … color C`. Every actor and score still carries its `color`, which the parser requires (`E116`).*
+*A sketch of where the language is going, not what `p1 check` reads today: `style bcd`, `from 12 to 180`, `resolution` and `swarm` are not built, and the nameless `score at (124, 2)` is refused (`E108`): a score needs a NAME, `score NAME at (X, Y) … color C`. Every actor and score still carries its `color`, which the parser requires (`E116`).*
 
 ```p1
 scene play:
@@ -287,8 +286,7 @@ scene play:
 > entry row and a loop, with no wall runs. Before phase C, such a band was decomposed as a
 > glyph band.
 
-**Lives (2026-12-31).** *Read and checked, not built yet: see §4.3, which says how they are taken and what
-happens when they run out.* The scene's lives are declared in a band, as a score is:
+**Lives (2026-12-31).** §4.3 says how they are taken and what happens when they run out. The scene's lives are declared in a band, as a score is:
 
 ```p1
   band hud height 12:
@@ -889,9 +887,11 @@ also covers a hop on a control that is not a joystick.
 The checker raises `E231` to `E242` before either, and the playtester throws for the three new
 rule kinds until phase F.
 
-Lives and game over's phase 2 (2026-12-31) uses `E708` once more: `build()` refuses any game with
-lives, `--static` too, pointing at the `lives` line, until phase 3 lowers them. Their other
-refusals are raised where the source line is known, by `p1 check` as well as `p1 build`.
+Lives and game over's phase 2 (2026-12-31) used `E708` once more: `build()` refused any game with
+lives until phase 3 lowered them (2027-01-01). What is left is for a game IR made by hand: lives with
+no `run out` rule, a `run out` rule with no lives, and a life taken from anything else or in
+`every frame`. Their other refusals are raised where the source line is known, by `p1 check` as well
+as `p1 build`.
 
 `E704` ("rules exceed vertical blank's cycles") was deleted on 2026-12-14 because no scene can
 reach it, and the code is not to be reused. `E705` holds positioning and rule lines to at most
@@ -918,6 +918,19 @@ are over 76 cycles it puts a `WSYNC` between them and counts that line under `E7
 overscan to 29 such lines of its 30. The choice is made from the worst case when compiling, so a
 frame's length never depends on a contact. Before 2026-12-31 nothing costed the two together, and
 rally with six more assignments in its first `hits` rule ran 263 lines on each contact.
+
+Vertical blank opens the same way (2027-01-01). The end of the `VSYNC` loop and the write that ends it,
+9 cycles charged as 11, share a line with whatever comes first: the lanes' clean-up, the first rule or
+the glyph pointers. The compiler costs the two together and spends a line when they do not fit, under
+`E705`, which holds vertical blank to 36 charged lines of its 37. No game an author could write before
+that date overran: the longest first rule left 2 cycles.
+
+A game with a `run out` rule has two arms in each region, one for play and one for while it is over, and
+a test of `gameOver` before them. The arm that is short is padded with `WSYNC`s, so both take the same
+lines whatever happens. An arm whose first line does not fit beside the opening and the test takes the
+extra line inside itself, so the test never causes a refusal. The `run out` rule's own check is one line
+of overscan, and the HUD's background and icon copies are set on one line after the rules
+(`FRAME-4`), from the state they left.
 
 ### Decisions
 

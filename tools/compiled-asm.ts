@@ -83,6 +83,25 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
     p1: 'tests/fixtures/p1/frog-crossing-reference.p1',
     static: true,
   },
+  // Lives and game over, phase 3: a two-armed blank and overscan, and the icon tables.
+  { name: 'compiled-frog-lives', p1: 'tests/fixtures/p1/lives/frog-lives.p1', static: false },
+  { name: 'compiled-frog-lives.static', p1: 'tests/fixtures/p1/lives/frog-lives.p1', static: true },
+  {
+    name: 'compiled-frog-lives-digit',
+    p1: 'tests/fixtures/p1/lives/frog-lives-digit.p1',
+    static: false,
+  },
+  {
+    name: 'compiled-frog-lives-digit.static',
+    p1: 'tests/fixtures/p1/lives/frog-lives-digit.p1',
+    static: true,
+  },
+  { name: 'compiled-rally-lives', p1: 'tests/fixtures/p1/lives/rally-lives.p1', static: false },
+  {
+    name: 'compiled-rally-lives.static',
+    p1: 'tests/fixtures/p1/lives/rally-lives.p1',
+    static: true,
+  },
   { name: 'compiled-hits-only', p1: 'tests/fixtures/p1/lanes/hits-only.p1', static: false },
   {
     name: 'compiled-uneven.static',
@@ -123,10 +142,6 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
  */
 export const REFUSED_SCENES: readonly RefusedScene[] = [
   { p1: 'tests/fixtures/p1/lanes/one-lane.p1', code: 'E517' },
-  // Lives parse and check, and are not lowered until phase 3 of lives and game over.
-  { p1: 'tests/fixtures/p1/lives/frog-lives.p1', code: 'E708' },
-  { p1: 'tests/fixtures/p1/lives/frog-lives-digit.p1', code: 'E708' },
-  { p1: 'tests/fixtures/p1/lives/rally-lives.p1', code: 'E708' },
 ];
 
 /** One scene, built as `p1 build` builds it. */
