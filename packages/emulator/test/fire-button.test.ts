@@ -193,7 +193,11 @@ describe('an input script that presses fire', () => {
     const left = { swcha: SWCHA_IDLE & ~0x80, fire0: true, fire1: false };
     const right = { swcha: SWCHA_IDLE, fire0: false, fire1: true };
     expect(expandInputs(script)).toEqual([idle, idle, left, left, left, right, idle, idle]);
-    expect(expandInputs(script).map((input) => input.swcha)).toEqual(expandScript(script));
+
+    const unpressed = script.phases.map((phase) => ({ ...phase, fire0: false, fire1: false }));
+    expect(expandInputs(script).map((input) => input.swcha)).toEqual(
+      expandScript({ ...script, phases: unpressed }),
+    );
   });
 
   it('reaches the ROM and the trace on the frames of its phase, and no others', () => {
@@ -221,5 +225,44 @@ describe('an input script that presses fire', () => {
       `frame 7 swcha=$ff swchb=$3f ${rest}`,
     ]);
     expect(parseGolden(serialiseGolden(frames, HEADER))).toStrictEqual(frames);
+  });
+});
+
+/**
+ * A press that never reaches the ROM looks like a game that ignores it. Until
+ * 2026-12-31 `"fire0": true` in rally's script was dropped, and every golden
+ * test still passed. Scripts are cast from JSON, so the type does not help.
+ */
+describe('a press that would be lost', () => {
+  const scriptOf = (phase: object): InputScript => ({
+    rom: 'reads-buttons',
+    settleFrames: 2,
+    phases: [
+      { frames: 1, note: 'idle' },
+      { frames: 2, p0: ['right'], note: 'the phase under test', ...phase },
+    ],
+  });
+
+  it.each(['fire0', 'fire1'])('is refused by expandScript, for %s', (button) => {
+    expect(() => expandScript(scriptOf({ [button]: true }))).toThrow(/expandInputs/);
+    // Even in a phase of no frames, whose press expands to nothing.
+    expect(() => expandScript(scriptOf({ [button]: true, frames: 0 }))).toThrow(/expandInputs/);
+  });
+
+  it.each([
+    ['names neither button', {}],
+    ['sets both to false', { fire0: false, fire1: false }],
+  ])('is not one when the script %s', (_which, phase) => {
+    const right = SWCHA_IDLE & ~0x80;
+    expect(expandScript(scriptOf(phase))).toEqual([SWCHA_IDLE, right, right]);
+  });
+
+  it.each([
+    ['a button that is not true or false', { fire0: 'true' }, /fire0.*"true"/],
+    ['a button set to null', { fire1: null }, /fire1.*null/],
+    ['a key no phase has', { fire: true }, /unknown key "fire"/],
+  ])('is refused by both expanders, for %s', (_what, phase, message) => {
+    expect(() => expandInputs(scriptOf(phase))).toThrow(message);
+    expect(() => expandScript(scriptOf(phase))).toThrow(message);
   });
 });

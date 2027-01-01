@@ -352,6 +352,23 @@ function maskFor(
   return mask;
 }
 
+const PHASE_KEYS: readonly string[] = ['frames', 'p0', 'p1', 'fire0', 'fire1', 'note'];
+
+/** Scripts are cast from JSON, so a mistyped button would otherwise never be pressed. */
+function checkPhase(phase: ScriptPhase): void {
+  for (const key of Object.keys(phase)) {
+    if (PHASE_KEYS.includes(key)) continue;
+    throw new Error(
+      `input script phase has an unknown key "${key}"; it takes ${PHASE_KEYS.join(', ')}`,
+    );
+  }
+  for (const button of ['fire0', 'fire1'] as const) {
+    const value: unknown = phase[button];
+    if (value === undefined || typeof value === 'boolean') continue;
+    throw new Error(`input script ${button} must be true or false, not ${JSON.stringify(value)}`);
+  }
+}
+
 /** One frame's controllers, as `Machine.runFrame` takes them. */
 export interface FrameInput {
   readonly swcha: number;
@@ -363,6 +380,7 @@ export interface FrameInput {
 export function expandInputs(script: InputScript): FrameInput[] {
   const inputs: FrameInput[] = [];
   for (const phase of script.phases) {
+    checkPhase(phase);
     const pressed = maskFor(phase.p0, P0_BITS) | maskFor(phase.p1, P1_BITS);
     const input = {
       swcha: SWCHA_IDLE & ~pressed & 0xff,
@@ -374,9 +392,18 @@ export function expandInputs(script: InputScript): FrameInput[] {
   return inputs;
 }
 
-/** Only the SWCHA bytes: for a game without fire buttons, whose script has none to lose. */
+/**
+ * Only the SWCHA bytes, for a script that presses no fire button. One that does is
+ * refused: the press would never reach the ROM, and a test of it would pass anyway.
+ */
 export function expandScript(script: InputScript): number[] {
-  return expandInputs(script).map((input) => input.swcha);
+  const bytes = expandInputs(script).map((input) => input.swcha);
+  if (script.phases.some((phase) => phase.fire0 || phase.fire1)) {
+    throw new Error(
+      'this script presses a fire button, which expandScript drops: use expandInputs',
+    );
+  }
+  return bytes;
 }
 
 export interface GoldenMismatch {
