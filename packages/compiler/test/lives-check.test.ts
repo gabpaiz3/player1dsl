@@ -807,18 +807,15 @@ describe('E514: a score the lives can touch', () => {
   });
 });
 
-describe('until they are lowered', () => {
+describe('lowered', () => {
   it.each([
-    ['frog-lives', FROG, ICONS],
-    ['frog-lives-digit', DIGIT, 'lives frogs at (92, 2) start 5 color green'],
-    ['rally-lives', RALLY, TRIES],
-  ])('E708: build refuses %s, --static too, at the lives', (_, text, line) => {
+    ['frog-lives', FROG],
+    ['frog-lives-digit', DIGIT],
+    ['rally-lives', RALLY],
+  ])('build accepts %s, --static too', (_, text) => {
     const game = checked(text);
     for (const options of [{}, { static: true }]) {
-      const found = refusals(() => build(game, options));
-      expect(found.map((d) => d.code)).toEqual(['E708']);
-      expect(text.split('\n')[(found[0]?.span.line ?? 0) - 1]?.trim()).toBe(line);
-      expect(found[0]?.hint).toContain('`p1 check`');
+      expect(refusals(() => build(game, options))).toEqual([]);
     }
   });
 
@@ -835,5 +832,65 @@ describe('until they are lowered', () => {
     ]);
     const touches = plain.touches.map((rule) => ({ ...rule, actions: [taken] }));
     expect(refusals(() => build({ ...plain, touches })).map((d) => d.code)).toEqual(['E708']);
+  });
+
+  it.each([
+    ['a full build', {}],
+    ['--static', { static: true }],
+  ])('E708: %s refuses lives with no `run out`, and a `run out` with no lives', (_, options) => {
+    const lives = checked(RALLY);
+    const found = refusals(() => build({ ...lives, runOut: null }, options));
+    expect(found.map((d) => [d.code, d.message])).toEqual([
+      ['E708', 'lives "tries" have no `run out` rule to lower'],
+    ]);
+    expect(RALLY.split('\n')[(found[0]?.span.line ?? 0) - 1]?.trim()).toBe(TRIES);
+
+    const plain = checked(read('examples/rally/rally.p1'));
+    const ended = refusals(() => build({ ...plain, runOut: lives.runOut }, options));
+    expect(ended.map((d) => [d.code, d.message])).toEqual([
+      ['E708', '"when tries run out" has no lives to read'],
+    ]);
+  });
+
+  /** What `check` refuses before `build` sees it, so each of these IRs is made by hand. */
+  describe('an IR that got past the checker stops with an internal error, not a wrong picture', () => {
+    const withIcon = (game: GameIr, icon: string): GameIr => ({
+      ...game,
+      scene: {
+        ...game.scene,
+        scores: game.scene.scores.map((s) => (s.lives ? { ...s, lives: { ...s.lives, icon } } : s)),
+      },
+    });
+    const reversed = (game: GameIr, key: 'bands' | 'scores'): GameIr => ({
+      ...game,
+      scene: { ...game.scene, [key]: game.scene[key].toReversed() },
+    });
+
+    it.each([
+      [
+        'lives below the first band',
+        () => reversed(checked(RALLY), 'bands'),
+        'E251 should have refused lives in band "hud"',
+      ],
+      [
+        'an icon in a game without lanes',
+        () => withIcon(checked(RALLY), 'paddle'),
+        'E244 or E245 should have refused the icon "paddle"',
+      ],
+      [
+        'an icon that is no sprite',
+        () => withIcon(checked(FROG), 'nothing'),
+        'E244 or E245 should have refused the icon "nothing"',
+      ],
+      [
+        'an icon drawn by player 0',
+        () => reversed(checked(FROG), 'scores'),
+        'E244 or E245 should have refused the icon "frog"',
+      ],
+    ])('%s', (_, game, message) => {
+      for (const options of [{}, { static: true }]) {
+        expect(() => build(game(), options)).toThrow(`internal error: ${message}`);
+      }
+    });
   });
 });

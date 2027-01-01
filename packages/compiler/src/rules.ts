@@ -19,6 +19,7 @@ import type {
   Edge,
   HopRule,
   LanesIr,
+  LoseLifeRule,
   MoveRule,
   ReturnRule,
   WhenHitsIr,
@@ -292,6 +293,20 @@ export function lowerAdd(rule: AddRule, wrapAt: number, label: string): string[]
     `    sbc #${wrapAt}                ; carry is set here: wraps 9 + k to k - 1`,
     `${label}Ok`,
     `    sta ${rule.variable}`,
+  ];
+}
+
+/**
+ * `lives NAME -= 1`: one life fewer, and nothing at 0, so two in one frame never
+ * wrap the count to 255. An ACTION, with no WSYNC of its own, like `lowerAdd`.
+ * 12 worst-case cycles, pinned in `gameover.test.ts`.
+ */
+export function lowerLoseLife(rule: LoseLifeRule, label: string): string[] {
+  return [
+    `    lda ${rule.variable}`,
+    `    beq ${label}None            ; none left to take`,
+    `    dec ${rule.variable}`,
+    `${label}None`,
   ];
 }
 

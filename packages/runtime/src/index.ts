@@ -7,5 +7,6 @@ export * from './entries.ts';
 export * from './font.ts';
 export * from './frame.ts';
 export * from './lanes.ts';
+export * from './lives.ts';
 export * from './registers.ts';
 export * from './select.ts';

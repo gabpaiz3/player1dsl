@@ -1835,6 +1835,80 @@ is 262 lines, 3/37/192/30, and the car is drawn at pixel 3, where x 0 draws it: 
 lands where it does at 0. So no picture shows this fault, and only the RAM check against the model
 names it (frames 160 and 320; the plan predicted 160 alone, forgetting the second lap).
 
+### Lives, the freeze and the restart
+
+Lives and game over, phase 3. **Predicted on 2027-01-01, before any of its code**, by hand from the
+pinned costs of the rules and the text the plan describes. The plan's review had measured some of them
+on hand-patched output.
+
+A game with a `run out` rule has its rules in two arms, live and frozen, in vertical blank and again in
+overscan. An arm's first line also holds what runs before it: the region's opening (11 cycles in
+vertical blank without lanes, 0 with them, because the lanes' clean-up ends that line; 5 in overscan
+after lanes, 16 after rally's field), then the test and the branch, 7 cycles to the live arm and 10 to
+the frozen one. "Path" is the test, the arm and the live arm's closing `jmp`.
+
+| Scene, region | Arm | Lines of its own | Lines, padded | First line, worst | Longest line, worst | Path, cycles |
+|---|---|---|---|---|---|---|
+| `frog-lives`, and `-digit`, blank | live | 12 | 12 | 28 | 60 | 369 |
+| | frozen | 3 (button, 13 stores, 1 store) | 12 | 36 | 75 | 153 |
+| `frog-lives`, and `-digit`, overscan | live | 2 | 2 | 62 | 62 | 75 |
+| | frozen | 1 | 2 | 21 | 21 | 19 |
+| `rally-lives`, blank | live | 9 | 9 | 45 | 68 | 386 |
+| | frozen | 3 (button, 14 stores, 1 store) | 9 | 47 | 74 | 143 |
+| `rally-lives`, overscan | live | 3 | 3 | 65 | 65 | 112 |
+| | frozen | 1 | 3 | 32 | 32 | 22 |
+| one `hits` rule and nothing else, blank | live | 0 | 2 | 21 | 21 | |
+| | frozen | 2, both from the restart | 2 | | | |
+
+No scene needs the extra line an opening can cost.
+
+| Quantity | Predicted |
+|---|---|
+| The HUD's line of set-up, with the live arm's `jmp`: icons | 31 cycles, one line |
+| The same, a digit: the background alone | 20 cycles, one line |
+| Vertical blank's lines: `frog-lives`; `rally-lives` | 19 (1 + 5 + 12 + 1); 18 (8 + 9 + 1) |
+| The background's restore, one line under the glyphs (both fixtures) | clock 12 of the first line below the HUD |
+| The same, two or more lines under them (a 24-line HUD): after `dex` and `bne` | clock 24 |
+| The same, none under them (y 3 in 12 lines): after the two GRP clears | clock 36 |
+| The lanes' entry line, with the restore | 27 cycles |
+| Red lines | exactly the HUD's: 12, or 24 |
+| The frog | placed as today at every x from 0 to 149 |
+
+**Measured on 2027-01-01, after it was built. Every prediction held.** "Charged" is what the compiler
+costs, read from the emitted arms, and equals the prediction in each row. "Ran" is the latest cycle any
+line's `WSYNC` completed on, over 1,500 frames of play, staged losses and restarts in each scene. It is at
+most the charge, because the charge takes every branch the long way.
+
+| Scene, region | Arm | First line, charged / ran | Longest line, charged / ran | Path, charged |
+|---|---|---|---|---|
+| `frog-lives`, blank | live | 28 / 24 | 60 / 35 | 369 |
+| | frozen | 36 / 30 | 75 / 73 | 153 |
+| `frog-lives`, overscan | live | 62 / 50 | 62 / 50 | 75 |
+| | frozen | 21 / 19 | 21 / 19 | 19 |
+| `rally-lives`, blank | live | 45 / 38 | 68 / 54 | 386 |
+| | frozen | 47 / 39 | 74 / 72 | 143 |
+| `rally-lives`, overscan | live | 65 / 55 | 65 / 55 | 112 |
+| | frozen | 32 / 30 | 32 / 30 | 22 |
+
+The restart's stores run within 2 cycles of their charge: they have no branch to overstate.
+The HUD's line is charged 31 cycles and runs 27 with icons, 20 and 17 with a digit. The background's
+restore lands on clocks 12, 24 and 36, the lanes' entry line is 27 cycles, the red lines are exactly the
+HUD's 12 or 24, and the frog is placed at x + 3 for every x from 0 to 149.
+
+**With the restore left out**, red runs 14 lines in `frog-lives`, where the lanes' own black line ends it,
+and down all 192 in `rally-lives`.
+
+**The first whole frame after power-on can read 263 lines.** The reset clears memory through `WSYNC`, so
+the first `sta VSYNC` lands at a cycle that depends only on the length of the set-up code, 5 cycles for
+each non-zero start value. The first `sta WSYNC` completes 5 cycles after it. When the `VSYNC` write
+completes on cycles 72 to 75, that `WSYNC` falls on the next line, and the frame, counted in lines begun,
+is one longer. Measured by padding `rally-lives`' reset with `nop`s: 33 give 262, 34 and 35 give 263, 36
+give 262 again. From `VSYNC` on to `VSYNC` on that frame is 262 lines and 13 to 16 cycles. At any other
+landing it is between 59 cycles short of 262 lines and 12 over, because the first `WSYNC` ends a line
+already begun. So the power-on frame is uneven in every build, by less than a line. No committed ROM does it,
+but an ordinary game can: `frog-crossing` with the cars at 20, 40 and 60 moved to 0 stores three values
+fewer, its first `WSYNC` lands on cycle 4, and that frame reads 263. Every later frame is 262.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.

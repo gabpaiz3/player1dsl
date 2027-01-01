@@ -29,16 +29,18 @@ describe('p1, on a game with lives', () => {
     expect(out).not.toContain('score frogs');
   });
 
-  it('build refuses it at the lives, and writes no ROM', async () => {
+  it('build writes its 4 KiB ROM, with rules and --static', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'p1-lives-'));
     try {
-      for (const flags of [[], ['--static']]) {
-        const { code, errors } = await p1('build', FROG, ...flags, '-o', join(dir, 'rom.bin'));
-        expect(code).toBe(1);
-        expect(errors).toContain('E708 lives "frogs" are not built yet');
-        expect(errors).toContain('    lives frogs at (92, 2) start 3 icon frog color green');
+      const roms: Buffer[] = [];
+      for (const [name, ...flags] of [['rom.bin'], ['static.bin', '--static']] as const) {
+        const { code, errors } = await p1('build', FROG, ...flags, '-o', join(dir, name));
+        expect([code, errors]).toEqual([0, '']);
+        roms.push(readFileSync(join(dir, name)));
       }
-      expect(readdirSync(dir)).toEqual([]);
+      expect(readdirSync(dir).sort()).toEqual(['rom.bin', 'static.bin']);
+      expect(roms.map((rom) => rom.length)).toEqual([4096, 4096]);
+      expect(roms[0]?.equals(roms[1] ?? Buffer.alloc(0))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
