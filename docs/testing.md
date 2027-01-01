@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-2186 tests across 98 files (47 of them skipped where DASM has not been run), regenerated from
+2381 tests across 106 files (59 of them skipped where DASM has not been run), regenerated from
 the suite's JSON report on 2027-01-01, at phase 4 of lives and game over. It had said 2174 across 98
 at phase 3, and 2023 across 94 and 1838 across 90 earlier the same day, 1775 across 89
 on 2026-12-31, when the emulator learned the fire buttons, 1753 across 88 on 2026-12-22, at lane
