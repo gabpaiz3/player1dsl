@@ -72,6 +72,7 @@ import { sharedLatches } from './latches.ts';
 import { type LayoutIr, laneSprites, layout, type RowGroup, undrawableLives } from './layout.ts';
 import { buildLedger, type Ledger, type LedgerRow } from './ledger.ts';
 import { allocateRam, kernelScratch, type RamMap } from './ram.ts';
+import { openingLineBreak, ruleLines } from './rule-lines.ts';
 import {
   lowerAdd,
   lowerAssign,
@@ -133,61 +134,6 @@ export interface CycleBudget {
    * counting WSYNCs in the emitted text.
    */
   readonly lines: number;
-}
-
-/**
- * Scanlines a block of emitted rule code spends -- and the gate that makes the
- * question answerable at all.
- *
- * A WSYNC aligns the END of a fragment to a line boundary. It does NOT fix how
- * many boundaries the code crossed getting there: a fragment whose worst path
- * is 84 cycles and whose best is 30 spends two lines on one branch and one on
- * the other. So "one fragment, one line" -- which the frame driver's whole
- * WSYNC count rests on -- is true only while every fragment fits inside 76
- * cycles, and E706 is what makes it true rather than hoped for.
- *
- * MEASURED, and the first attempt was wrong. Charging `ceil(worst / 76)` lines
- * instead of refusing was tried first, on the theory that a long rule simply
- * costs more lines. It produced 261-line frames: the short branch really did
- * take one line, so the frame came out a line SHORT wherever contact did not
- * happen. A cost that depends on the input cannot be charged, only refused.
- *
- * The remainder is asserted rather than ignored. Rule blocks end on a WSYNC by
- * construction, so a non-zero remainder means the lowerer emitted a trailing
- * fragment whose cycles land on a line this function cannot see -- and silently
- * dropping them is the assumed zero the ledger exists to prevent.
- */
-function ruleLines(rules: readonly string[], ram: RamMap, region: string): number {
-  const costs = fragmentCosts(rules, { zeroPage: new Set(ram.slots.keys()) });
-  if (costs.remainder !== 0) {
-    throw new Error(
-      `${region} rules end with ${costs.remainder} cycles after the last WSYNC. Every ` +
-        'rule fragment must end on one, or its cost lands on a line nothing charged.',
-    );
-  }
-
-  const over = costs.fragments.filter((f) => f.cycles > CPU_CYCLES_PER_SCANLINE);
-  if (over.length > 0) {
-    const worst = Math.max(...over.map((f) => f.cycles));
-    throw new P1Error([
-      {
-        code: 'E706',
-        message:
-          `a ${region} rule runs ${worst} cycles between WSYNCs, and a scanline is only ` +
-          `${CPU_CYCLES_PER_SCANLINE} -- so it spends two lines when its branch is taken ` +
-          'and one when it is not',
-        span: { file: '<budget>', offset: 0, length: 0, line: 1, column: 1 },
-        hint:
-          'a frame whose length depends on the input is what the line ledger exists to ' +
-          'prevent. Split the rule: each `when` and each movement rule gets its own ' +
-          'scanline, so fewer actions in one of them is the fix.',
-      } satisfies Diagnostic,
-    ]);
-  }
-
-  // Provably the line count now: every fragment fits in one line, on every
-  // branch, so the count IS the number of WSYNCs the frame driver will see.
-  return costs.fragments.length;
 }
 
 /**
@@ -401,33 +347,6 @@ export function beforeOverscanRules(kernel: readonly string[]): string[] {
   const end = kernel.map((l) => l.split(';')[0]?.trim()).lastIndexOf('sta WSYNC');
   if (end < 0) throw new Error('the kernel has no WSYNC, so nothing says where its picture ends');
   return [...kernel.slice(end + 1), ...overscanStart()];
-}
-
-/**
- * The WSYNC that gives overscan's rules a fresh line, or nothing when the first
- * fits on the line `before` is already on.
- *
- * Until 2026-12-31 nothing costed the two together. Rally's first rule could be
- * 76 cycles long after 16 cycles of `before`, and the frame was 263 lines each
- * time the puck met paddle 0. A second line is always enough for a game that
- * builds: `build` calls `ruleLines` after this, and it refuses a rule that does
- * not fit a line by itself (E706). Chosen here from the worst case, so the
- * frame's length cannot depend on a contact. The caller charges the line.
- */
-function overscanLineBreak(
-  before: readonly string[],
-  rules: readonly string[],
-  zeroPage: ReadonlySet<string>,
-): string[] {
-  const first = (code: readonly string[]) =>
-    fragmentCosts(code, { zeroPage }).fragments[0]?.cycles ?? 0;
-  if (first([...before, ...rules]) <= CPU_CYCLES_PER_SCANLINE) return [];
-  const wsync = '    sta WSYNC               ; the first rule would overrun this line';
-  const cycles = first([...before, wsync]);
-  if (cycles > CPU_CYCLES_PER_SCANLINE) {
-    throw new Error(`the picture's closing code runs ${cycles} cycles, more than a line holds`);
-  }
-  return [wsync];
 }
 
 /** No source span: the composer's own refusals are not about one token. */
@@ -1441,18 +1360,20 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // fragment happened to fit inside one line, and a collision rule with three
   // actions produced a 263-line frame the moment one did not.
   const positioning = positionLines(vblankBindings.length);
-  const blankRuleLines = ruleLines(rules.blank, ram, 'vertical-blank');
-  const overscanBreak = overscanLineBreak(
-    beforeOverscanRules(kernel),
-    rules.overscan,
-    new Set(ram.slots.keys()),
-  );
+  const zeroPage = new Set(ram.slots.keys());
+  const overscanBreak = openingLineBreak(beforeOverscanRules(kernel), rules.overscan, zeroPage);
   const overscanLines = ruleLines(rules.overscan, ram, 'overscan') + overscanBreak.length;
 
   // A lanes block's leftovers are undone first, on vertical blank's first
   // line, which the clean-up ends and is charged (decision 3).
   const cleanup = scene.lanes ? laneCleanup(scene.background) : [];
   const cleanupLines = cleanup.length > 0 ? 1 : 0;
+
+  // Whatever comes first in vertical blank shares its line with the end of
+  // vertical sync. With neither a clean-up nor a rule that is the glyph
+  // pointers, and `lineGlyphPointers` costs the two.
+  const blankBreak = openingLineBreak(vblankFirstLine(), [...cleanup, ...rules.blank], zeroPage);
+  const blankRuleLines = ruleLines(rules.blank, ram, 'vertical-blank') + blankBreak.length;
 
   // A movement rule ends on a WSYNC, so with any of them the block starts on a
   // fresh line; without them it shares the line the VSYNC write is on. So
@@ -1461,7 +1382,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     pointerBlocks,
     rules.blank.length > 0 || cleanupLines > 0 ? [] : vblankFirstLine(),
     afterGlyphPointers(setup),
-    new Set(ram.slots.keys()),
+    zeroPage,
   );
   const setupLines = cleanupLines + positioning + blankRuleLines + glyphs.lines;
 
@@ -1469,14 +1390,14 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // charging their cycles against vertical blank reported a region's pressure
   // using another region's code.
   const budget = checkBudget(
-    [...cleanup, ...rules.blank, ...glyphs.code, ...lead],
+    [...blankBreak, ...cleanup, ...rules.blank, ...glyphs.code, ...lead],
     cleanupLines + positioning,
     ram,
     blankRuleLines,
     glyphs.lines,
   );
   if (vblankBindings.length > 0) {
-    vblankHmoveLine(lead, NTSC_VBLANK_LINES - setupLines, new Set(ram.slots.keys()));
+    vblankHmoveLine(lead, NTSC_VBLANK_LINES - setupLines, zeroPage);
   }
 
   if (overscanLines >= NTSC_OVERSCAN_LINES) {
@@ -1498,7 +1419,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const source = emitFrame({
     ram: ramEquates(ram),
     init,
-    setup: [...cleanup, ...rules.blank, ...glyphs.code, ...setup],
+    setup: [...blankBreak, ...cleanup, ...rules.blank, ...glyphs.code, ...setup],
     setupLines,
     overscan: [...overscanBreak, ...rules.overscan],
     overscanLines,
