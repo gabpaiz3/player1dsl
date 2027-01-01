@@ -1887,7 +1887,7 @@ most the charge, because the charge takes every branch the long way.
 | | frozen | 21 / 19 | 21 / 19 | 19 |
 | `rally-lives`, blank | live | 45 / 38 | 68 / 54 | 386 |
 | | frozen | 47 / 39 | 74 / 72 | 143 |
-| `rally-lives`, overscan | live | 65 / 36 | 65 / 36 | 112 |
+| `rally-lives`, overscan | live | 65 / 55 | 65 / 55 | 112 |
 | | frozen | 32 / 30 | 32 / 30 | 22 |
 
 The restart's stores run within 2 cycles of their charge: they have no branch to overstate.
@@ -1901,13 +1901,13 @@ and down all 192 in `rally-lives`.
 **The first whole frame after power-on can read 263 lines.** The reset clears memory through `WSYNC`, so
 the first `sta VSYNC` lands at a cycle that depends only on the length of the set-up code, 5 cycles for
 each non-zero start value. The first `sta WSYNC` completes 5 cycles after it. When the `VSYNC` write
-completes on cycles 72 to 76, that `WSYNC` falls on the next line, and the frame, counted in lines begun,
+completes on cycles 72 to 75, that `WSYNC` falls on the next line, and the frame, counted in lines begun,
 is one longer. Measured by padding `rally-lives`' reset with `nop`s: 33 give 262, 34 and 35 give 263, 36
-give 262 again. From `VSYNC` on to `VSYNC` on that frame is 262 lines and 12 to 16 cycles. At any other
-landing it is between 59 cycles short of 262 lines and 11 over, because the first `WSYNC` ends a line
-already begun. So the power-on frame is uneven in every build, by less than a line. No committed ROM does it:
-`tank-arena`'s `WSYNC`, on cycle 71, is the nearest, and two more non-zero start values would put it there.
-Every later frame is 262.
+give 262 again. From `VSYNC` on to `VSYNC` on that frame is 262 lines and 13 to 16 cycles. At any other
+landing it is between 59 cycles short of 262 lines and 12 over, because the first `WSYNC` ends a line
+already begun. So the power-on frame is uneven in every build, by less than a line. No committed ROM does it,
+but an ordinary game can: `frog-crossing` with the cars at 20, 40 and 60 moved to 0 stores three values
+fewer, its first `WSYNC` lands on cycle 4, and that frame reads 263. Every later frame is 262.
 
 ## What is still unmeasured
 

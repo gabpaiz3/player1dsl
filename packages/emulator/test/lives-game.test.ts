@@ -16,7 +16,9 @@ import {
   FROG,
   FROG_DIGIT,
   LASTING,
+  LOW_FROG,
   LOW_GLYPHS,
+  LOW_TANKS,
   longHits,
   longTouches,
   ONE_RULE,
@@ -69,6 +71,8 @@ const SCENES: readonly Scene[] = [
   scene('a 24-line HUD', TALL_HUD, 'fire2', 24),
   scene('a HUD with no line under its glyphs', LOW_GLYPHS, 'fire2'),
   scene('a walled field', TANKS, 'fire'),
+  scene('glyphs as low as they go, over lanes', LOW_FROG, 'fire'),
+  scene('glyphs as low as they go, over a wall', LOW_TANKS, 'fire'),
 ];
 
 type Patch = (source: string) => string;
@@ -650,20 +654,25 @@ describe('FRAME-1: frame length', () => {
       expect([broken(0), broken(n)]).toEqual([false, true]);
 
       const play = new LivesPlay(scene(n));
-      let [restarts, before] = [0, play.over];
+      let [restarts, contacts, before] = [0, 0, play.over];
       for (let i = 0; i < 400; i += 1) {
         if (play.over === 0) {
           // Against the left edge and off it; and on paddle 0, for the `hits` rule.
           const at = i % 4;
           play.write(
-            at < 2 ? { puck_x: at === 0 ? 0 : 60, puck_vx: 255 } : { puck_x: 8, puck_y: 92 },
+            at < 2 ? { puck_x: at === 0 ? 0 : 60, puck_vx: 255 } : { puck_x: 12, puck_y: 92 },
           );
         }
+        const hit = () => play.has('puck_paddle0_hit') && play.read('puck_paddle0_hit') === 1;
+        const apart = !hit();
         play.frame({ fire2: i % 5 === 0 });
+        if (apart && hit()) contacts += 1;
         if (before === 2 && play.over === 0) restarts += 1;
         before = play.over;
       }
       expect(restarts).toBeGreaterThan(20);
+      // The long `hits` rule really ran: its scene has the rule, the other has none.
+      if (scene === longHits) expect(contacts).toBeGreaterThan(20);
       expect(play.long()).toEqual([]);
     },
   );

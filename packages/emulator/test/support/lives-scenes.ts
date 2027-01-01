@@ -68,6 +68,13 @@ export const LOW_GLYPHS = edit(
   'at (92, 3) start',
 );
 
+/** The same under lanes, whose first line has more to do. */
+export const LOW_FROG = edit(
+  edit(FROG, 'at (60, 2) digits', 'at (60, 3) digits'),
+  'at (92, 2) start',
+  'at (92, 3) start',
+);
+
 /** tank-arena with lives, its tanks level and near: a wall under the HUD, and eight moves. */
 export const TANKS = edit(
   edit(
@@ -89,4 +96,11 @@ export const SHORT_ICON = edit(
   ),
   'icon frog',
   'icon heart',
+);
+
+/** And under a wall. */
+export const LOW_TANKS = edit(
+  edit(TANKS, 'at (60, 2) digits', 'at (60, 3) digits'),
+  'at (92, 2) start',
+  'at (92, 3) start',
 );
