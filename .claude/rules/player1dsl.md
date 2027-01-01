@@ -86,5 +86,5 @@ Remove a line when it is fixed. Do not add to them.
 
 - FRAME-2: overscan's opening writes are not charged. The fix is being built.
 - LANG-2: refusals raised after checking, for rules and budgets (most of E701 to E708), point at no line.
-- TRUTH-3: the emulator reads the fire buttons backwards, which is being fixed, and paddles always read 0.
+- TRUTH-3: the emulator reads paddles as 0 instead of refusing.
 - PUB-1: twelve committed files name a personal folder, mostly as default tool paths in `tools/` and `scripts/`.
