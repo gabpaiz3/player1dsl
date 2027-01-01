@@ -929,10 +929,10 @@ whose first rule is long can now take one line more, because the charge is a rul
 what it runs. It is still 262 lines, unless it already used all 36 lines: then it is now refused (`E705`),
 and fewer actions in its first rule give the line back.
 
-The reset ends on a `WSYNC` (2027-01-01), so the first vertical sync starts at the same cycle of a line in
-every game and the first whole frame after power-on is 262 lines like the rest. Before that it was 263 when
-the set-up code happened to end a few cycles before the end of a line. The line belongs to the power-on
-frame, which is as long as the set-up needs and is charged to no region.
+The reset turns `VBLANK` on once it has cleared the TIA, and ends on a `WSYNC` (2027-01-01). So the first whole
+frame after power-on is like the rest, 262 lines split 3/37/192/30. Before that its blank lines were shown, and
+it was 263 lines when the set-up code happened to end a few cycles before the end of a line. The reset's own
+lines belong to the power-on frame, which is as long as the set-up needs and is charged to no region.
 
 A game with a `run out` rule has two arms in each region, one for play and one for while it is over, and
 a test of `gameOver` before them. The arm that is short is padded with `WSYNC`s, so both take the same

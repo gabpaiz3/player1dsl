@@ -90,10 +90,11 @@ export interface RunResult {
 }
 
 /**
- * The first frame compared. Frame 0 is cut short by reset and frame 1 starts
- * with VBLANK never having been set (`frame-timing.test.ts`). The interpreter
- * starts from the game's declared initial values and plays frame 1 as well, so
- * what reset stores is checked too, one frame later.
+ * The first frame compared. Frame 0 is cut short by reset. Frame 1 started with
+ * VBLANK off until 2027-01-01 and is still left out; its length and split are
+ * held by `power-on-frame.test.ts`. The interpreter starts from the game's
+ * declared initial values and plays frame 1 as well, so what reset stores is
+ * checked too, one frame later.
  */
 export const FIRST_COMPARED_FRAME = 2;
 

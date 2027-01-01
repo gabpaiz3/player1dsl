@@ -197,7 +197,7 @@ describe('the example and its fixtures', () => {
     const lines = compile(EXAMPLE_TEXT.replace('speed 3', 'speed 2')).source.split('\n');
     const ours = compile(EXAMPLE_TEXT).source.split('\n');
     const at = lines.findIndex((line, i) => line !== ours[i]);
-    expect(at).toBe(185);
+    expect(at).toBe(187);
     expect([ours[at], lines[at]]).toEqual([
       "; lane 5's traffic, right at speed 3",
       "; lane 5's traffic, right at speed 2",

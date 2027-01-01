@@ -53,8 +53,9 @@ export interface FrameOptions {
    */
   readonly ram: readonly string[];
   /**
-   * Assembly lines run once at reset, after RAM and the TIA are cleared. Any
-   * length: the driver ends their last line before the first vertical sync.
+   * Assembly lines run once at reset, after RAM and the TIA are cleared and with
+   * blanking on. Any length: the driver ends their last line before the first
+   * vertical sync.
    */
   readonly init: readonly string[];
   /** Assembly lines for per-frame setup, run inside vertical blank. */
@@ -228,6 +229,12 @@ export function emitFrame(options: FrameOptions): string[] {
     '    dex',
     '    bne .clearMem',
     '    sta $00                 ; x wrapped past 0; clear location $00 too',
+    // The clear turned VBLANK off, and the frame loop turns it on only in
+    // overscan, so without this the first whole frame shows its 37 blank lines.
+    // 2 is overscan's value: bits 6 and 7, the buttons' latch and the paddles'
+    // dump, stay off as the clear left them.
+    '    lda #2',
+    '    sta VBLANK              ; blanking on, as overscan leaves it for every later frame',
     '',
     ...init,
     // `init` is as long as the game has values to set, so it ends at any cycle.
