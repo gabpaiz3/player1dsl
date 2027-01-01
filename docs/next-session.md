@@ -57,10 +57,11 @@ wants more detail than the prompt carries.
 > beside the others): `examples/frog-crossing` has three lives in place of its squash counter, and a
 > red bar and a stopped picture when they are gone, until fire is pressed. The two-counter game is
 > `tests/fixtures/p1/frog-crossing-surface.p1`, which the long tests play because it never ends. What is
-> left is phase 4, the playtester, which refuses a game with lives until then.
+> left is phase 4, the playtester, which refuses a game with lives until then. The user played the new
+> `frog-crossing` in Stella on 2027-01-01.
 >
-> **Open with the user:** whether to turn on branch protection for `main` (require the CI checks
-> and a pull request) and CodeQL. Ask; do not change repository settings without a yes.
+> **Open with the user:** whether to turn on CodeQL. Ask; do not change repository settings without a
+> yes. Branch protection for `main` is on: a pull request and the three CI checks.
 >
 > Read these first, in order:
 > - `docs/roadmap.md` — the three foundation steps and what closed each
@@ -233,10 +234,7 @@ wants more detail than the prompt carries.
 >   `p1 build --static` builds, a program that `p1 build` refuses. No route to a 263-line ROM
 >   was found, since a static build runs no assignment, but `check` gives a false green.
 > - **E203 has no source span** (`<build>:1:1`): `AssignRule` carries none.
-> - **The 9-cycle vsync tail is not charged** to the first vertical-blank fragment, which a
->   `touches` rule or an assignment can now be. A rule charged at 76 still ran at 262 lines,
->   because the contact path skips about 10 cycles, so the margin is about one cycle. Charge
->   the tail, or comment why not.
+> - ~~**The 9-cycle vsync tail is not charged**~~ It is, with the first rule, since #70 (2027-01-01).
 > - **`rally-rules.test.ts` reads its bounds from the emitted clamps**, so on its own it moves
 >   with a wrong constant. The absolute values are pinned elsewhere: rally's in
 >   `rally-field-emitted.test.ts` (paddle 0/149/17/173, puck 0/149/5/173, plus whole-at-the-bound
