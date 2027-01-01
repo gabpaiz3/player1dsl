@@ -116,7 +116,7 @@ describe('formatter: the lanes block', () => {
     expect(round(round(text))).toBe(round(text));
   });
 
-  /** The same program as the fixture, with its own header: examples/frog-crossing (phase E). */
+  /** The fixture's game with three lives in place of its second counter (lives, phase 5). */
   it('reproduces the frog-crossing example byte for byte', () => {
     const text = readFileSync(
       fileURLToPath(new URL('../../../examples/frog-crossing/frog-crossing.p1', import.meta.url)),

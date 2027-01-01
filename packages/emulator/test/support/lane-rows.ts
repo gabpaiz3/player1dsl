@@ -15,6 +15,11 @@ import { registerName } from '../../src/trace.ts';
  * only at reset, or only on an earlier frame, would otherwise be read here as
  * whatever the replay started from, and a test of "the HUD undoes the lanes'
  * leftovers" would pass on a frame that never undid them.
+ *
+ * The one exception is asked for by name. A register in `late` reads -1, which is
+ * no colour and no graphics byte, until its first write, so a caller that compares
+ * it still fails on a line that draws with it. The game with lives needs it for
+ * COLUP1, which is written inside visible line 0, three lines above the icons.
  */
 export interface LaneRow {
   /** Visible line, 0 to 191. */
@@ -37,7 +42,7 @@ const REGISTERS = {
 } as const;
 type Held = keyof typeof REGISTERS;
 
-export function laneRows(frame: FrameResult): LaneRow[] {
+export function laneRows(frame: FrameResult, late: readonly Held[] = []): LaneRow[] {
   const writes = frame.writes ?? [];
   if (writes.length === 0) throw new Error('the frame was not traced');
   const first = frame.vsyncLines + frame.vblankLines;
@@ -49,7 +54,7 @@ export function laneRows(frame: FrameResult): LaneRow[] {
     if (name in REGISTERS) held.set(name as Held, value);
   };
   const read = (name: Held, line: number): number => {
-    const value = held.get(name);
+    const value = held.get(name) ?? (late.includes(name) ? -1 : undefined);
     if (value === undefined) throw new Error(`visible line ${line} shows ${name}, never written`);
     return value;
   };

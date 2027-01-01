@@ -5,6 +5,11 @@ then chose: the frog **hops**, lanes are written as a **`lanes` block**, and the
 **counts crossings and squashes with no ending** for now. On 2026-12-20 the user approved the
 whole document, including the calls this document made. Building follows its plan, phase by phase.
 
+**Since 2027-01-01 the game has an ending.** `examples/frog-crossing` has three lives and a game over
+in place of its squash counter, as [the lives design](2026-12-31-lives-and-game-over-design.md)
+approved on 2026-12-31 says. The game described here, with two counters and no end, is kept as
+`tests/fixtures/p1/frog-crossing-surface.p1`.
+
 Numbers marked *spike* were measured on 2026-12-19 with a throwaway ROM that is not in the
 repository. Numbers marked *derived* are arithmetic. Numbers marked *review* were measured by an
 independent check of the first draft, with its own extended copy of that ROM. Phase B measures all
@@ -305,9 +310,9 @@ Each phase is one branch with an independent review, and updates `SPEC.md` for w
 | B | Fixtures with written predictions: positioning at x 0 to 159, and a hand-written lane kernel as the reference, checked in Stella | Beside A. The spike says what to expect, and is not the evidence. Use art that is not the same upside down, two lane heights, a drawn HUD, and a lane without traffic. The spike centres an odd height the other way round: follow [The picture](#the-picture) |
 | C | Catalog entries, the line ledger, and the emitted lane kernel, held to B's reference | After A and B |
 | D | Rules: wrapping traffic, hops, `reaches`, `returns` | The lowering and its cycle tests can run beside C. Its behaviour tests need C |
-| E | `examples/frog-crossing`, behaviour tests from the trace, and a Stella review with the user | After C and D. **Done 2026-12-31:** the user played it in Stella and said it looks good |
+| E | `examples/frog-crossing`, behaviour tests from the trace, and a Stella review with the user | After C and D. **Done 2026-12-31:** the user played it in Stella and said it looks good. **Changed 2027-01-01:** the example has three lives and a game over, and its long behaviour tests play the two-counter fixture |
 | F | The playtester's interpreter, its input plans and the variants | Written from this document and not from the compiler, by someone other than C's and D's builder. Today's plans hold a direction for long runs, which is one hop each. **Done 2026-12-21:** the interpreter, the lane geometry and the hop plans were built by a builder who saw neither the compiler's lanes code nor its emitted assembly, and agree with the ROM on every frame of the surface and reference fixtures and every named variant; 17 ROM edits and 9 interpreter mutants are each caught. `npm run variants` plays edited games |
-| G | The golden, and a simulated player for the fifth check | After E and F |
+| G | The golden, and a simulated player for the fifth check | After E and F, and after the lives work, so that both are made from the finished game |
 
 **`tank-arena` and `rally` must stay byte-identical throughout.**
 
@@ -324,7 +329,7 @@ traffic one way, taller art, other speeds and copies, and no counters.
 
 ## Open risks
 
-- **The game has no ending**, so "play it to a score" is the bar for now.
+- **The game has no ending**, so "play it to a score" is the bar for now. *Settled 2027-01-01: three lives, then a game over.*
 - **Wide traffic may be unfair.** Three medium copies at speed 3 may leave gaps nobody can cross. The
   simulated player can measure that.
 - **Coordinate semantics.** The plan was to fix them before a third game. This one states no `y`, so I
@@ -334,7 +339,7 @@ traffic one way, taller art, other speeds and copies, and no counters.
 
 1. The frog hops, one lane for each press. It does not walk.
 2. Lanes are written as a `lanes` block, not as ordinary bands.
-3. The game counts crossings and squashes. An ending waits for the fixed shooter.
+3. The game counts crossings and squashes. An ending waits for the fixed shooter. *Replaced by the user on 2026-12-31: three lives and a game over, without waiting.*
 
 Approved with this document on 2026-12-20: the change to the fifth check for one-player games, and
 the calls listed under [What the new forms mean](#what-the-new-forms-mean) and

@@ -657,7 +657,7 @@ The repository supplies original, pedagogical examples—not recreated commercia
 | `tank-arena` | two players, projectiles, mirrored arena, compact score kernel | Combat |
 | `brick-breaker` | playfield bricks, ball physics, HUD | Breakout / Super Breakout |
 | `space-swarm` | copies/multiplexing, rows, shots | Space Invaders-like fixed shooter |
-| `frog-crossing` | lane bands, a `lanes` block, one player object reused for all traffic, hops | Freeway-like crossing game |
+| `frog-crossing` | lane bands, a `lanes` block, one player object reused for all traffic, hops, lives and a game over | Freeway-like crossing game |
 | `river-runner` | scrolling playfield/kernel, fuel and hazards | River Raid-like scrolling game |
 | `rope-run` | room scenes, object scheduling, terrain | Pitfall-like platform exploration |
 
@@ -703,7 +703,7 @@ player1dsl/
 │   ├── brick-breaker/
 │   ├── space-swarm/
 │   ├── frog-crossing/
-│   │   ├── frog-crossing.p1      # (exists) the lane-crossing design's whole example
+│   │   ├── frog-crossing.p1      # (exists) the lane-crossing design's example, with three lives
 │   │   ├── README.md             # (exists) its design note
 │   │   └── reference/            # (exists) hand-written lane kernels, with and without a HUD
 │   ├── river-runner/
