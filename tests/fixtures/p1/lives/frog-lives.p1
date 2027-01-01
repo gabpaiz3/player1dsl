@@ -1,6 +1,6 @@
 # frog-crossing with three lives and a game over: the design's whole example
-# (docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md). It is
-# examples/frog-crossing/frog-crossing.p1 with the design's three edits.
+# (docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md), and the same
+# program as examples/frog-crossing/frog-crossing.p1: change both together.
 game "Frog Crossing"
 target ntsc
 cartridge 4k

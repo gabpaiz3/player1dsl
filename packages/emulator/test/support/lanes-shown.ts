@@ -1,16 +1,22 @@
 import { DIGIT_FONT, DIGIT_HEIGHT } from '@player1dsl/runtime';
 import type { FrameResult } from '../../src/index.ts';
+import { registerName } from '../../src/trace.ts';
 import { type Drawn, type DrawnRow, drawn } from './drawn.ts';
 import { type LaneRow, laneRows } from './lane-rows.ts';
 
 /**
- * What one frame of `examples/frog-crossing` shows, read from its TIA writes
- * and nothing else: where the frog is drawn, where each lane's car is drawn,
- * the two digits, and whether the frog and a car lit the same pixel.
+ * What one frame of `examples/frog-crossing`, or of its two-counter fixture,
+ * shows, read from its TIA writes and nothing else: where the frog is drawn,
+ * where each lane's car is drawn, what the HUD holds, and whether the frog and a
+ * car lit the same pixel.
  *
  * No RAM is read (docs/testing.md, discipline 7). `frog-crossing-behaviour.test.ts`
- * plays the example through this, as `rally-behaviour.test.ts` plays rally
+ * plays both through this, as `rally-behaviour.test.ts` plays rally
  * through `rally-shown.ts`.
+ *
+ * THE CALLER SAYS WHICH HUD IT EXPECTS: `shownLanes` two digits, `shownLives` a
+ * digit and icons. It is never guessed from the picture, because no lives left and
+ * a right digit that went missing look the same.
  *
  * THE GEOMETRY IS THIS EXAMPLE'S, written here as literals from the design
  * (docs/superpowers/specs/2026-12-19-lane-crossing-design.md, "The picture" and
@@ -27,10 +33,11 @@ import { type LaneRow, laneRows } from './lane-rows.ts';
  * It REFUSES, by throwing with `what` in the message, every picture the
  * design calls wrong: a frog in two lanes or on a boundary, a car off its lane,
  * a torn or broken object, a traffic lane with no car, and a digit no glyph
- * spells. The design records boundary smear as a real failure, "102 wrong
- * frames in 600", so a frame that shows one is never silently decoded.
+ * spells, or icons that are not the example's. The design records boundary
+ * smear as a real failure, "102 wrong frames in 600", so a frame that shows one
+ * is never silently decoded.
  */
-export interface LanesShown {
+export interface RoadShown {
   /** The frog: its lane (0 the goal, 9 the start), leftmost pixel, top frame line and lit rows. */
   readonly frog: {
     readonly lane: number;
@@ -49,10 +56,24 @@ export interface LanesShown {
       readonly rows: number;
     }
   >;
-  /** The left digit (crossings, drawn by P0) and the right one (squashes, by P1). */
-  readonly score: readonly [number, number];
   /** P0 and P1 lit the same pixel of the same line, copies included. */
   readonly contact: boolean;
+}
+
+/** The two-counter game, `tests/fixtures/p1/frog-crossing-surface.p1`. */
+export interface LanesShown extends RoadShown {
+  /** The left digit (crossings, drawn by P0) and the right one (squashes, by P1). */
+  readonly score: readonly [number, number];
+}
+
+/** The game with lives, `examples/frog-crossing/frog-crossing.p1`. */
+export interface LivesShown extends RoadShown {
+  /** The one digit: crossings, drawn by P0. */
+  readonly score: readonly [number];
+  /** The frogs at the top right: 3, 2, 1 or 0. */
+  readonly lives: number;
+  /** The HUD is the game over's red, on all of its lines and no other. */
+  readonly over: boolean;
 }
 
 /** The HUD's last frame line is 51: "band hud height 12" from frame line 40. */
@@ -157,10 +178,10 @@ function contactOn(
   });
 }
 
-export function shownLanes(frame: FrameResult, what: string): LanesShown {
+/** A frame's road and HUD rows, which both games read the same way. `rows` is its `laneRows`. */
+function shownRoad(frame: FrameResult, rows: readonly LaneRow[], what: string) {
   const seen = drawn(frame);
   const first = frame.vsyncLines + frame.vblankLines;
-  const rows = laneRows(frame);
   const hud = (r: DrawnRow) => r.line < HUD_END;
 
   // The frog: every P0 row below the HUD, in one lane and never between lanes.
@@ -211,16 +232,7 @@ export function shownLanes(frame: FrameResult, what: string): LanesShown {
     });
   }
 
-  // The digits: P0 draws the left one, `score p0 at (60, 2)`, and P1 the right,
-  // `score p1 at (92, 2)`, inside the HUD.
-  const left = seen.p0.filter(hud);
-  const right = seen.p1.filter(hud);
-  const score = [
-    digit(left, `${what}, the left digit`),
-    digit(right, `${what}, the right digit`),
-  ] as const;
-
-  return {
+  const road: RoadShown = {
     frog: {
       lane: frogLane,
       pixel: frog[0]?.pixel ?? -1,
@@ -228,8 +240,82 @@ export function shownLanes(frame: FrameResult, what: string): LanesShown {
       rows: frog.length,
     },
     cars,
-    score,
     contact: contactOn(frame, seen, rows, what, true),
+  };
+  return { road, left: seen.p0.filter(hud), right: seen.p1.filter(hud) };
+}
+
+export function shownLanes(frame: FrameResult, what: string): LanesShown {
+  // The digits: P0 draws the left one, `score p0 at (60, 2)`, and P1 the right,
+  // `score p1 at (92, 2)`, inside the HUD.
+  const { road, left, right } = shownRoad(frame, laneRows(frame), what);
+  const score = [
+    digit(left, `${what}, the left digit`),
+    digit(right, `${what}, the right digit`),
+  ] as const;
+  return { ...road, score };
+}
+
+/** `sprite frog 8x8`, by its rows that draw something. The eighth is blank. */
+const ICON = [0b10000001, 0b01011010, 0b00111100, 0b01111110, 0b00111100, 0b01011010, 0b10000001];
+/** "`at (92, 2)`": drawn 3 pixels right of it, its top on the line a digit's is. */
+const ICON_PIXEL = 95;
+const ICON_TOP = 43;
+/** `color green`, `color red` and the scene's `background night`, from the palette. */
+const GREEN = 0xc8;
+const RED = 0x46;
+const NIGHT = 0x00;
+/** "One picture for each life left, 16 pixels apart": `NUSIZ1`'s close copies. */
+const ICONS: ReadonlyMap<number, number> = new Map([
+  [0, 1],
+  [1, 2],
+  [3, 3],
+]);
+
+/** How many whole icons the HUD's P1 rows draw. Throws on a picture that is not the example's. */
+function icons(right: readonly DrawnRow[], rows: readonly LaneRow[], first: number, what: string) {
+  if (right.length === 0) return 0;
+  const art = whole(right, `${what}: the icon`);
+  const at = `${art[0]?.pixel} on line ${art[0]?.line}`;
+  if (at !== `${ICON_PIXEL} on line ${ICON_TOP}`) throw new Error(`${what}: the icon is at ${at}`);
+  const values = art.map((r) => r.value).join();
+  if (values !== ICON.join()) throw new Error(`${what}: the icon is not the frog: ${values}`);
+  const looks = new Set(
+    art.map(
+      (r) => `NUSIZ1 ${rows[r.line - first]?.nusiz1}, COLUP1 ${rows[r.line - first]?.colup1}`,
+    ),
+  );
+  for (const [nusiz, count] of ICONS) {
+    if ([...looks].join(' / ') === `NUSIZ1 ${nusiz}, COLUP1 ${GREEN}`) return count;
+  }
+  throw new Error(`${what}: no number of green icons has ${[...looks].join(' / ')}`);
+}
+
+/** Whether the HUD is red: all of it and nothing below it, or none of the screen. */
+function redBar(frame: FrameResult, rows: readonly LaneRow[], first: number, what: string) {
+  // A row holds a line's first pixel. A write further along would tear it.
+  for (const w of frame.writes ?? []) {
+    if (registerName(w.register) === 'COLUBK' && w.line >= first && w.line <= HUD_END) {
+      if (w.pixel >= 0) throw new Error(`${what}: the background changes inside line ${w.line}`);
+    }
+  }
+  const red = rows.flatMap((r) => (r.colubk === RED ? [r.line + first] : []));
+  const hud = rows.filter((r) => r.line + first < HUD_END);
+  if (red.length === 0 && hud.every((r) => r.colubk === NIGHT)) return false;
+  if (red.length > 0 && red.join() === hud.map((r) => r.line + first).join()) return true;
+  const shades = [...new Set(hud.map((r) => r.colubk))].join(', ');
+  throw new Error(`${what}: the HUD's background is ${shades}, and ${red.length} lines are red`);
+}
+
+export function shownLives(frame: FrameResult, what: string): LivesShown {
+  const rows = laneRows(frame, ['COLUP1']);
+  const { road, left, right } = shownRoad(frame, rows, what);
+  const first = frame.vsyncLines + frame.vblankLines;
+  return {
+    ...road,
+    score: [digit(left, `${what}, the left digit`)],
+    lives: icons(right, rows, first, what),
+    over: redBar(frame, rows, first, what),
   };
 }
 

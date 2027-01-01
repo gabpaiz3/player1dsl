@@ -51,6 +51,13 @@ wants more detail than the prompt carries.
 > and was opened as #53 at the end of 2026-12-20, for review and a Stella check. C2 (no HUD) is
 > planned and must land before G. D (movement and hops), E, F (the playtester for lanes) and G
 > (SPEC) follow. `docs/session-logs/2026-12-20.md` has phase A's shared-state names.
+> *Since then:* C to F are merged, and the user played E in Stella. G waits for the lives work below.
+>
+> **Lives and a game over** (`docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md`, plan
+> beside the others): `examples/frog-crossing` has three lives in place of its squash counter, and a
+> red bar and a stopped picture when they are gone, until fire is pressed. The two-counter game is
+> `tests/fixtures/p1/frog-crossing-surface.p1`, which the long tests play because it never ends. What is
+> left is phase 4, the playtester, which refuses a game with lives until then.
 >
 > **Open with the user:** whether to turn on branch protection for `main` (require the CI checks
 > and a pull request) and CodeQL. Ask; do not change repository settings without a yes.

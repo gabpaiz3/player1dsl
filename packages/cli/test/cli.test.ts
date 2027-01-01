@@ -349,8 +349,8 @@ describe('p1 check, p1 build --static and p1 build accept a lanes block and its 
     expect(createHash('sha256').update(rom).digest('hex')).toBe(recorded);
   });
 
-  // Phase E: examples/frog-crossing's README gives these two commands. The
-  // example is the fixture's program, so its full build is the same bytes; the
+  // Phase E: examples/frog-crossing's README gives these two commands. Since it
+  // has lives, its bytes are frog-lives.bin's and not the fixture's above; the
   // manifest's frog-crossing.bin line is what CI holds the example to.
   it("the README's commands: p1 check examples/frog-crossing, and p1 build examples/frog-crossing writes the manifest's frog-crossing.bin", async () => {
     const io = capture();
@@ -380,6 +380,34 @@ describe('p1 check, p1 build --static and p1 build accept a lanes block and its 
     expect(hash).toBe(recorded('frog-crossing.bin'));
     // Known-positive: the comparison can fail. The reference .p1 is another game.
     expect(hash).not.toBe(recorded('frog-crossing-reference.bin'));
+  });
+
+  // The README quotes what `p1 check` says of two mistakes. Each block is held to
+  // what it really says, after the file, line and column that open its first line.
+  it.each([
+    ['E243', 'start 3 icon frog', 'start 4 icon frog'],
+    [
+      'E515',
+      '    lane start color grass\n',
+      `${'    lane color asphalt with car at 0 color red moving right speed 1\n'.repeat(7)}    lane start color grass\n`,
+    ],
+  ])("the README's mistakes: %s is quoted as p1 check prints it", async (code, from, to) => {
+    const readme = readFileSync('examples/frog-crossing/README.md', 'utf8');
+    const quoted = readme
+      .split(/^ *```.*$/m)
+      .filter((_, i) => i % 2 === 1)
+      .filter((block) => block.trim().startsWith(code));
+    expect(quoted).toHaveLength(1);
+    const text = readFileSync('examples/frog-crossing/frog-crossing.p1', 'utf8');
+    expect(text.split(from)).toHaveLength(2);
+    const file = join(mkdtempSync(join(tmpdir(), 'p1-')), 'mistake.p1');
+    writeFileSync(file, text.replace(from, to), 'utf8');
+    const io = capture();
+    const exit = await run(['check', file]);
+    const errors = io.errors();
+    io.restore();
+    expect(exit).toBe(1);
+    expect(errors).toContain(quoted[0]?.trim());
   });
 
   it("p1 check's RAM map lists hopArrived for the example's reaches rule", async () => {

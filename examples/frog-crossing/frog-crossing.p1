@@ -1,10 +1,10 @@
-# frog-crossing -- one frog, eight lanes of traffic.
+# frog-crossing -- one frog, eight lanes of traffic, three lives.
 #
-# The third Player1DSL program, and the lane-crossing design's whole example
-# (docs/superpowers/specs/2026-12-19-lane-crossing-design.md). README.md beside this
-# file says what the hardware makes of it.
+# The third Player1DSL program: the lane-crossing design's example with the lives and
+# game over of docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md. README.md
+# beside this file gives the rules, and says what the hardware makes of them.
 #
-# tests/fixtures/p1/frog-crossing-surface.p1 is the same program, kept as a fixture.
+# tests/fixtures/p1/lives/frog-lives.p1 is the same program, kept as a fixture.
 # frog-crossing-behaviour.test.ts holds the two to the same generated assembly, so what
 # is measured on one is true of the other: change both together.
 game "Frog Crossing"
@@ -44,7 +44,7 @@ scene crossing:
 
   band hud height 12:
     score p0 at (60, 2) digits 1 start 0 color hud
-    score p1 at (92, 2) digits 1 start 0 color hud
+    lives frogs at (92, 2) start 3 icon frog color green
 
   # Top to bottom, as they are drawn. No heights: the lanes share what the HUD leaves.
   lanes road:
@@ -65,8 +65,11 @@ every frame:
   frog hops with joystick1 within road
 
 when frog hits traffic:
-  score p1 += 1
+  lives frogs -= 1
   frog returns to start
+
+when frogs run out:
+  game over color red until joystick1 fires
 
 when frog reaches goal:
   score p0 += 1

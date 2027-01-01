@@ -21,6 +21,8 @@ import { edit, read, resize } from './support/lane-scenes.ts';
 const FROG = read('tests/fixtures/p1/lives/frog-lives.p1');
 const DIGIT = read('tests/fixtures/p1/lives/frog-lives-digit.p1');
 const RALLY = read('tests/fixtures/p1/lives/rally-lives.p1');
+/** frog-crossing as it was before it had lives: two counters, and no end. */
+const NO_LIVES = 'tests/fixtures/p1/frog-crossing-surface.p1';
 
 /** What `p1 check` runs: the checker, the layout, the ledger and the layout's refusals. */
 function checked(text: string): GameIr {
@@ -144,8 +146,8 @@ describe('lives in the game IR', () => {
   });
 
   it('leaves every game without lives as it was', () => {
-    for (const path of ['tank-arena/tank-arena', 'rally/rally', 'frog-crossing/frog-crossing']) {
-      const game = checked(read(`examples/${path}.p1`));
+    for (const path of ['examples/tank-arena/tank-arena.p1', 'examples/rally/rally.p1', NO_LIVES]) {
+      const game = checked(read(path));
       expect(game.scene.scores.length).toBeGreaterThan(0);
       expect(game.scene.scores.map((s) => s.lives)).toEqual(game.scene.scores.map(() => null));
       expect(game.runOut).toBeNull();
@@ -308,7 +310,7 @@ describe('E208 and E204: names that are not the lives they seem', () => {
   );
 
   it('says how to declare lives in a scene that has none', () => {
-    const plain = read('examples/frog-crossing/frog-crossing.p1');
+    const plain = read(NO_LIVES);
     const taken = edit(plain, '  score p1 += 1\n', TAKE);
     expectRefused(taken, ['E208', 'lives frogs -= 1', 'lives frogs at (X, Y) start N color C']);
     expectRefused(`${plain}\n${RUN_OUT}`, [
