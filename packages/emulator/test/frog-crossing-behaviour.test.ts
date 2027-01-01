@@ -800,6 +800,34 @@ describe('L1: three lives', () => {
     expect(takenProblems(two().shown.slice(0, 32))).toEqual([]);
   });
 
+  /**
+   * T4 has this on the long game. The `hits` rule is where the two games differ, so
+   * the example needs its own: 20 idle frames first put contacts on 27 and 28.
+   */
+  const IN_A_ROW: readonly ScriptPhase[] = [
+    { frames: 20, note: 'the traffic moves on' },
+    ...ALT.slice(0, 12),
+  ];
+
+  it('two squashes on frames in a row take two frogs', () => {
+    const { shown } = playExample(IN_A_ROW);
+    expect(shown.flatMap((s, i) => (s.contact ? [i] : []))).toEqual([24, 27, 28]);
+    expect([24, 25, 27, 28, 29].map((i) => shown[i]?.lives)).toEqual([3, 2, 2, 1, 0]);
+    expect([28, 29].map((i) => shown[i]?.over)).toEqual([false, true]);
+    expect(takenProblems(shown)).toEqual([]);
+  });
+
+  it('known-positive: the flag set after the return, the second of two in a row is named on frame 29', () => {
+    const run = playExample(IN_A_ROW, (source) =>
+      patchOnce(
+        source,
+        '    sta frog_lane\n    jmp .hit0Done',
+        '    sta frog_lane\n    lda #1\n    sta frog_traffic_hit\n    jmp .hit0Done',
+      ),
+    );
+    expect(takenProblems(run.shown)[0]).toBe('frame 29: 1 frogs, expected 0');
+  });
+
   it('known-positive: the life not taken, 3 frogs are named on frame 23', () => {
     const run = playExample(LOSING, (source) => patchOnce(source, '    dec frogs_lives\n', ''));
     expect(takenProblems(run.shown)[0]).toBe('frame 23: 3 frogs, expected 2');
