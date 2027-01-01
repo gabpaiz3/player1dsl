@@ -43,6 +43,14 @@ const PLAYFIELD_MODE_BITS = 0x07;
 /** D0 of a colour register is not connected. */
 export const COLOUR_BITS = 0xfe;
 
+/** The two fire buttons, as the emulator's `runFrame` names them: left, then right. */
+export interface Buttons {
+  readonly fire0: boolean;
+  readonly fire1: boolean;
+}
+
+const RELEASED: Buttons = { fire0: false, fire1: false };
+
 export interface Observed {
   /** The frame's line counts, or why the emulator could not finish it. */
   readonly result: FrameResult | string;
@@ -109,10 +117,10 @@ export class Recorder {
    * that went wrong, not a crash of the playtester: the report has to carry the
    * seed and the input like any other.
    */
-  private run(swcha: number): FrameResult | string {
+  private run(swcha: number, { fire0, fire1 }: Buttons): FrameResult | string {
     if (this.stopped !== null) return this.stopped;
     try {
-      return this.machine.runFrame({ swcha });
+      return this.machine.runFrame({ swcha, fire0, fire1 });
     } catch (error) {
       this.stopped = error instanceof Error ? error.message : String(error);
       return this.stopped;
@@ -120,7 +128,8 @@ export class Recorder {
   }
 
   /**
-   * Run one frame. The arrays returned are REUSED by the next call.
+   * Run one frame with both controllers held as given, for all of it. The arrays
+   * returned are REUSED by the next call.
    *
    * THE OBSERVATION POINT. `runFrame` returns on the instruction that raises
    * VSYNC, so one call is: VSYNC, vertical blank (moves, then edge events), the
@@ -130,7 +139,7 @@ export class Recorder {
    * collision rules. Comparing either against the other's state is wrong only
    * on the frames where a collision rule fires, which makes it easy to miss.
    */
-  frame(swcha: number): Observed {
+  frame(swcha: number, buttons: Buttons = RELEASED): Observed {
     this.presence.fill(0);
     this.colours.fill(NOT_DRAWN);
     this.background.fill(NOT_DRAWN);
@@ -138,7 +147,7 @@ export class Recorder {
     this.unblanked.fill(0);
     this.asked = 0;
     this.firstLine = this.machine.tia.scanline;
-    const result = this.run(swcha);
+    const result = this.run(swcha, buttons);
     if (this.asked === 0 && typeof result !== 'string') {
       throw new Error('the emulator drew no pixel through objects.presenceAt');
     }

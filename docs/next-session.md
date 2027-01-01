@@ -56,9 +56,9 @@ wants more detail than the prompt carries.
 > **Lives and a game over** (`docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md`, plan
 > beside the others): `examples/frog-crossing` has three lives in place of its squash counter, and a
 > red bar and a stopped picture when they are gone, until fire is pressed. The two-counter game is
-> `tests/fixtures/p1/frog-crossing-surface.p1`, which the long tests play because it never ends. What is
-> left is phase 4, the playtester, which refuses a game with lives until then. The user played the new
-> `frog-crossing` in Stella on 2027-01-01.
+> `tests/fixtures/p1/frog-crossing-surface.p1`, which the long tests play because it never ends. The
+> playtester plays games with lives to their end and through a restart. All five phases are done, and the
+> user played the new `frog-crossing` in Stella on 2027-01-01. Lane crossing's phase G is next.
 >
 > **Open with the user:** whether to turn on CodeQL. Ask; do not change repository settings without a
 > yes. Branch protection for `main` is on: a pull request and the three CI checks.
