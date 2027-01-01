@@ -305,7 +305,7 @@ Each phase is one branch with an independent review, and updates `SPEC.md` for w
 | B | Fixtures with written predictions: positioning at x 0 to 159, and a hand-written lane kernel as the reference, checked in Stella | Beside A. The spike says what to expect, and is not the evidence. Use art that is not the same upside down, two lane heights, a drawn HUD, and a lane without traffic. The spike centres an odd height the other way round: follow [The picture](#the-picture) |
 | C | Catalog entries, the line ledger, and the emitted lane kernel, held to B's reference | After A and B |
 | D | Rules: wrapping traffic, hops, `reaches`, `returns` | The lowering and its cycle tests can run beside C. Its behaviour tests need C |
-| E | `examples/frog-crossing`, behaviour tests from the trace, and a Stella review with the user | After C and D |
+| E | `examples/frog-crossing`, behaviour tests from the trace, and a Stella review with the user | After C and D. **Done 2026-12-31:** the user played it in Stella and said it looks good |
 | F | The playtester's interpreter, its input plans and the variants | Written from this document and not from the compiler, by someone other than C's and D's builder. Today's plans hold a direction for long runs, which is one hop each. **Done 2026-12-21:** the interpreter, the lane geometry and the hop plans were built by a builder who saw neither the compiler's lanes code nor its emitted assembly, and agree with the ROM on every frame of the surface and reference fixtures and every named variant; 17 ROM edits and 9 interpreter mutants are each caught. `npm run variants` plays edited games |
 | G | The golden, and a simulated player for the fifth check | After E and F |
 
