@@ -3,7 +3,7 @@ import { cycleCost, vblankFirstLine } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import { build, check } from '../src/index.ts';
 import { atTheLimit, BLANK_OPENING, TOUCH_RULE, touching } from './support/blank-openings.ts';
-import { REFERENCE, read } from './support/lane-scenes.ts';
+import { REFERENCE, read, rules } from './support/lane-scenes.ts';
 
 /**
  * Vertical blank's first rule shares its line with the end of vertical sync.
@@ -75,6 +75,49 @@ describe("FRAME-2: vertical blank's first rule and the end of vertical sync", ()
     };
     expect([last(touching(6), 31), last(touching(6), 32)]).toEqual([36, 'E705']);
     expect([last(touching(7), 30), last(touching(7), 31)]).toEqual([36, 'E705']);
+  });
+
+  /**
+   * LANG-2: the count is one line a rule and then some, so the hint says what the
+   * rest is, and only when it is there. Positioning is 8 lines for rally's objects.
+   */
+  describe('E705 says what the count holds besides the rules', () => {
+    const OPENING = 'end of vertical sync';
+    const HUD = 'sets up the HUD';
+    const touches = (source: string, count: number) => {
+      const game = ir(source);
+      const [first] = game.touches;
+      if (!first) throw new Error('the scene should have a touches rule');
+      const refused = { ...game, touches: Array.from({ length: count }, () => first) };
+      try {
+        build(refused);
+      } catch (error) {
+        if (!(error instanceof P1Error)) throw error;
+        const [found] = error.diagnostics;
+        return {
+          code: found?.code,
+          needs: Number(found?.message.match(/rules need (\d+) scanlines/)?.[1]),
+          opening: found?.hint?.includes(OPENING),
+          hud: found?.hint?.includes(HUD),
+        };
+      }
+      throw new Error('should have been refused');
+    };
+    const lives = (stores: number): string =>
+      rules(
+        read('tests/fixtures/p1/lives/rally-lives.p1'),
+        `when puck touches field left:\n  lives tries -= 1\n${'  paddle1.y = 90\n'.repeat(stores)}\n` +
+          'when tries run out:\n  game over color red until joystick2 fires\n',
+      );
+
+    it.each([
+      ['rules alone', touching(1), 32, 32, false, false],
+      ['a first rule on a line of its own', touching(7), 31, 32, true, false],
+      ['a game with lives', lives(0), 30, 31, false, true],
+      ['both', lives(5), 30, 32, true, true],
+    ])('%s', (_, source, count, needs, opening, hud) => {
+      expect(touches(source, count)).toEqual({ code: 'E705', needs, opening, hud });
+    });
   });
 
   it("a lanes game's first line is its clean-up's, which always fits", () => {
