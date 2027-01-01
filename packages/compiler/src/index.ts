@@ -1,5 +1,6 @@
 export * from './build.ts';
 export { check } from './check.ts';
+export * from './gameover.ts';
 export * from './ir.ts';
 export * from './lanes.ts';
 export * from './latches.ts';

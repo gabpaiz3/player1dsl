@@ -2,6 +2,9 @@ import { type Diagnostic, P1Error } from '@player1dsl/parser';
 import { CPU_CYCLES_PER_SCANLINE, fragmentCosts } from '@player1dsl/runtime';
 import type { RamMap } from './ram.ts';
 
+/** The two blanked regions rules run in, as diagnostics name them. */
+export type Region = 'vertical-blank' | 'overscan';
+
 /**
  * Scanlines a block of emitted rule code spends -- and the gate that makes the
  * question answerable at all.
@@ -24,7 +27,7 @@ import type { RamMap } from './ram.ts';
  * fragment whose cycles land on a line this function cannot see -- and silently
  * dropping them is the assumed zero the ledger exists to prevent.
  */
-export function ruleLines(rules: readonly string[], ram: RamMap, region: string): number {
+export function ruleLines(rules: readonly string[], ram: RamMap, region: Region): number {
   const costs = fragmentCosts(rules, { zeroPage: new Set(ram.slots.keys()) });
   if (costs.remainder !== 0) {
     throw new Error(

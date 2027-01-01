@@ -18,6 +18,7 @@ import { type Diagnostic, P1Error } from '@player1dsl/parser';
 import {
   BALL_POSITIONING_OFFSET,
   ballLoopLabels,
+  belowHud,
   CPU_CYCLES_PER_SCANLINE,
   collisionLatch,
   cycleCost,
@@ -30,15 +31,19 @@ import {
   emitTransition,
   entryById,
   fragmentCosts,
+  hudSetup,
   laneArtPage,
   laneCleanup,
   laneLinesRoutine,
+  livesPointer,
+  livesTables,
   type MovementBounds,
   movementBounds,
   NTSC_OVERSCAN_LINES,
   NTSC_VBLANK_LINES,
   type ObjectBinding,
   type ObjectDraw,
+  overscanEnd,
   overscanStart,
   PLAYFIELD_BIT_PIXELS,
   POSITIONABLE_X_MAX,
@@ -54,6 +59,14 @@ import {
   vblankFirstLine,
   vblankTail,
 } from '@player1dsl/runtime';
+import {
+  frozenBlank,
+  frozenOverscan,
+  GAME_OVER,
+  gameOverByte,
+  linedRules,
+  runOutCheck,
+} from './gameover.ts';
 import {
   type ActorIr,
   type AssignRule,
@@ -72,12 +85,12 @@ import { sharedLatches } from './latches.ts';
 import { type LayoutIr, laneSprites, layout, type RowGroup, undrawableLives } from './layout.ts';
 import { buildLedger, type Ledger, type LedgerRow } from './ledger.ts';
 import { allocateRam, kernelScratch, type RamMap } from './ram.ts';
-import { openingLineBreak, ruleLines } from './rule-lines.ts';
 import {
   lowerAdd,
   lowerAssign,
   lowerCollision,
   lowerHop,
+  lowerLoseLife,
   lowerMove,
   lowerReaches,
   lowerReturn,
@@ -95,7 +108,8 @@ export interface BuildResult {
   readonly budget: CycleBudget;
   /**
    * Overscan's lines, as charged: one per collision rule's fragment (Decision 8),
-   * and one for the picture's closing code when the first does not fit beside it.
+   * one for a `run out` rule, and one for the picture's closing code when the first
+   * does not fit beside it. A game that can end spends the same while it is over.
    */
   readonly overscanLines: number;
 }
@@ -303,25 +317,29 @@ function lineGlyphPointers(
   return { code, lines };
 }
 
+/** An emitted line without its comment. */
+const bare = (line: string): string => line.split(';')[0]?.trim() ?? '';
+
 /**
- * What runs on the line the glyph-pointer block ends on: from the end of the
- * block through the first WSYNC after it.
+ * What runs of `code` before the line it starts on ends: through its first WSYNC.
  *
- * READ from what the emitters produce rather than restated. With objects to
- * position, that is the first positioning call's preamble and the routine up
- * to its own first WSYNC -- the `jsr` does not show the routine's text, so it
- * is spliced in. With nothing to position it is the frame's own tail, costed
- * at its longest form (the counted loop's `ldx`); a shorter form only spends
- * fewer cycles.
+ * READ from what the emitters produce rather than restated. Where that WSYNC is
+ * the positioning routine's, the `jsr` does not show the routine's text, so it
+ * is spliced in. After the glyph pointers of a scene with nothing to position it
+ * is the frame's own tail, which the caller gives at its longest form (the
+ * counted loop's `ldx`); a shorter form only spends fewer cycles.
+ *
+ * An `align` is dropped: the ball kernel jumps over its padding.
  */
-function afterGlyphPointers(setup: readonly string[]): string[] {
-  const throughWsync = (lines: readonly string[]): string[] => {
-    const end = lines.findIndex((l) => (l.split(';')[0]?.trim() ?? '') === 'sta WSYNC');
-    return end < 0 ? [...lines] : lines.slice(0, end + 1);
+function throughNextWsync(code: readonly string[]): string[] {
+  const lines = code.filter((l) => !bare(l).startsWith('align '));
+  const throughWsync = (text: readonly string[]): string[] => {
+    const end = text.findIndex((l) => bare(l) === 'sta WSYNC');
+    return end < 0 ? [...text] : text.slice(0, end + 1);
   };
 
-  const call = setup.findIndex((l) => (l.split(';')[0]?.trim() ?? '') === 'jsr PosObjectX');
-  if (call < 0) return throughWsync([...setup, ...vblankTail(NTSC_VBLANK_LINES)]);
+  const call = lines.findIndex((l) => bare(l) === 'jsr PosObjectX');
+  if (call < 0) return throughWsync(lines);
 
   // The routine opens with `align 16` (since 2026-12-14, to keep its divide
   // loop off a page edge). Padding is never executed, so what runs after the
@@ -331,7 +349,23 @@ function afterGlyphPointers(setup: readonly string[]): string[] {
   if (label < 0) {
     throw new Error('the positioning routine no longer carries its PosObjectX label');
   }
-  return throughWsync([...setup.slice(0, call + 1), ...routine.slice(label + 1)]);
+  return throughWsync([...lines.slice(0, call + 1), ...routine.slice(label + 1)]);
+}
+
+/** The code that runs after a block's last WSYNC, on the line of whatever follows. */
+function afterLastWsync(code: readonly string[]): string[] {
+  return code.slice(code.map(bare).lastIndexOf('sta WSYNC') + 1);
+}
+
+/**
+ * Throw unless `code` reaches its first WSYNC within a line. For a line nothing a
+ * game writes can lengthen, so it is an internal error and not a diagnostic.
+ */
+function holdToOneLine(what: string, code: readonly string[], zeroPage: ReadonlySet<string>): void {
+  const cycles = cycleCost(throughNextWsync(code), { zeroPage });
+  if (cycles > CPU_CYCLES_PER_SCANLINE) {
+    throw new Error(`${what} runs ${cycles} cycles of ${CPU_CYCLES_PER_SCANLINE}`);
+  }
 }
 
 /**
@@ -455,6 +489,8 @@ export function allocateGameRam(game: GameIr, objects: number, scores: number): 
     // APPENDED, so no existing address moves (lane crossing phase D,
     // Decision 3): the byte `reaches` reads, if the game has a `reaches` rule.
     ...arrivalByte(game),
+    // And after it, the byte that says the game is over, if it can be.
+    ...gameOverByte(game),
   ]);
 }
 
@@ -810,9 +846,9 @@ function lowerRules(
   bindingFor: (actor: string) => TiaObject,
 ): { readonly blank: string[]; readonly overscan: string[] } {
   refuseLanesForms(game);
-  const scoreVariables = new Set(
-    game.scene.scores.filter((score) => !score.lives).map(scoreVariable),
-  );
+  const counters = (lives: boolean) =>
+    new Set(game.scene.scores.filter((s) => (s.lives !== null) === lives).map(scoreVariable));
+  const [scoreVariables, livesVariables] = [counters(false), counters(true)];
   const assign = (action: AssignRule) => {
     checkAssignedPosition(action, game.scene, boundsFor);
     return lowerAssign(action);
@@ -837,7 +873,7 @@ function lowerRules(
         throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
       case 'loseLife':
         // The checker refuses it here (E246), so only a hand-built IR arrives.
-        throw unlowered(`${describe(action)} in "every frame"`, LIVES_UNLOWERED);
+        throw unlowered(`${describe(action)} in "every frame"`, LIVES_HINT);
       case 'return':
         // Refused for good (Decision 5), not waiting on a lowering.
         throw refused(
@@ -861,8 +897,9 @@ function lowerRules(
         if (scoreVariables.has(action.variable)) return lowerAdd(action, SCORE_WRAP, label);
         throw unlowered(`${describe(action)} in ${rule}`, unloweredHint(action));
       case 'loseLife':
-        // `refuseLives` has refused the game, unless its IR was built by hand.
-        throw unlowered(`${describe(action)} in ${rule}`, LIVES_UNLOWERED);
+        // The checker holds it to lives (E246), so only a hand-built IR is refused.
+        if (livesVariables.has(action.variable)) return lowerLoseLife(action, label);
+        throw unlowered(`${describe(action)} in ${rule}`, LIVES_HINT);
       case 'assign':
         return assign(action);
       case 'return':
@@ -948,27 +985,51 @@ export function hopArrived(game: GameIr): string | null {
 
 const HOP_ARRIVED = 'hopArrived';
 
-const LIVES_UNLOWERED =
-  'lives, `run out` and `game over` are read and checked, and cannot be built yet: `p1 check` ' +
-  'accepts this game. To build it today, show a score instead';
+const LIVES_HINT = "a life is taken from the scene's lives, in a `when` rule: `lives NAME -= 1`";
 
 /**
- * E708 for a game with lives, `--static` or not, until they are lowered (lives and game
- * over, phase 3). Without it a static build, which lowers no rules, would draw the count
- * through the score kernel: right for a digit, and a digit where icons were asked for.
+ * E708 for lives with no end, or an end with no lives. The checker holds the two together
+ * (E247), so this is an IR made by hand: half of it would be dropped without a word.
  */
-function refuseLives(game: GameIr): void {
+function refuseUnendingLives(game: GameIr): void {
   const lives = game.scene.scores.find((score) => score.lives);
-  const span = lives?.span ?? game.runOut?.span;
-  if (!span) return;
+  const ends = game.runOut?.variable;
+  if (ends === (lives ? scoreVariable(lives) : undefined)) return;
   throw new P1Error([
     {
       code: 'E708',
-      message: `lives "${lives?.name ?? game.runOut?.lives}" are not built yet`,
-      span,
-      hint: LIVES_UNLOWERED,
+      message: lives
+        ? `lives "${lives.name}" have no \`run out\` rule to lower`
+        : `"when ${game.runOut?.lives} run out" has no lives to read`,
+      span: lives?.span ?? game.runOut?.span ?? NO_SPAN,
+      hint:
+        'lives and their `run out` rule come together: the checker refuses one without the ' +
+        'other (E247), so this game IR was not made by `check`',
     } satisfies Diagnostic,
   ]);
+}
+
+/**
+ * Whether the scene's lives are drawn as icons, after checking they can be.
+ *
+ * Icons are copies of player 1, and the HUD's background is the first band's, so
+ * the checker refuses icons anywhere else (E245) and lives below the first band
+ * (E251). Neither would show in a ledger or a frame's length, only in the
+ * picture, so an IR that got past it stops here.
+ */
+function livesIcon(game: GameIr, ir: LayoutIr): SpriteIr | null {
+  const lives = game.scene.scores.find((score) => score.lives);
+  if (!lives) return null;
+  if (ir.rowGroups[0]?.band !== lives.band) {
+    throw new Error(`internal error: E251 should have refused lives in band "${lives.band}"`);
+  }
+  const name = lives.lives?.icon;
+  if (!name) return null;
+  const icon = game.sprites.find((sprite) => sprite.name === name);
+  if (!icon || !game.scene.lanes || objectFor(ir.bindings, `score ${lives.name}`) !== 'p1') {
+    throw new Error(`internal error: E244 or E245 should have refused the icon "${name}"`);
+  }
+  return icon;
 }
 
 /** Is this action one of the lanes forms? */
@@ -1160,7 +1221,11 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   }
 
   checkLayout(game, ir, ledger);
-  refuseLives(game);
+  refuseUnendingLives(game);
+  const lives = scene.scores.find((score) => score.lives);
+  const icon = livesIcon(game, ir);
+  // How the game ends, for a build that runs rules. A static one never ends.
+  const runOut = options.static ? null : game.runOut;
 
   const objects = kernelObjects(ir, scene);
   const ram = allocateGameRam(game, objects, scene.scores.length);
@@ -1210,20 +1275,27 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ...(firstLane >= 0 ? (codes[firstLane]?.code.setup ?? []) : []),
   ];
 
+  // A game over turns the HUD's background, so the group below the HUD puts the
+  // scene's own back before anything else. Written in every frame, since the
+  // kernel has no time to ask, and only in a game that can end.
+  const belowLives = runOut ? 1 : -1;
+
   // The composer: for each group, its own setup, then the NEXT group's hoist,
   // then its lines. The hoist rides this group's setup line because the next
   // group's first line has no horizontal blank left -- see RowGroupCode.
-  const kernel = codes.flatMap(({ group, row, code }, i) => [
+  const groups = codes.map(({ group, row, code }, i) => [
     '',
     `; ${group.band} ${group.kind}: ${row.lines} line${row.lines === 1 ? '' : 's'}, ` +
       `frame ${row.firstLine}-${row.lastLine}` +
       `${group.template ? ` (${group.template})` : ''}`,
     `;   ${row.note}`,
+    ...(i === belowLives ? belowHud(scene.background) : []),
     ...(i > 0 ? (clears[i] ?? []) : []),
     ...(i === firstLane ? [] : code.setup),
     ...(codes[i + 1]?.code.hoist ?? []),
     ...code.body,
   ]);
+  const kernel = groups.flat();
 
   // Vertical blank positions every object no earlier band draws -- the first
   // band's, and any a later band introduces, such as rally's ball. The HMOVE
@@ -1231,12 +1303,12 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // charged here and `repositionLines` -- one line more -- at a visible
   // boundary. Layout made the list; it is not re-derived here.
   const vblankBindings = ir.vblank;
-  const pointerBlocks = scene.scores.map((score) =>
-    digitPointers(
-      [{ variable: scoreVariable(score), pointer: digitPointer(scene, score) }],
-      'DigitFont',
-    ),
-  );
+  const pointerBlocks = scene.scores.map((score) => {
+    const [variable, pointer] = [scoreVariable(score), digitPointer(scene, score)];
+    return score.lives && icon
+      ? livesPointer(variable, pointer)
+      : digitPointers([{ variable, pointer }], 'DigitFont');
+  });
 
   const boundsFor = (actor: string) => actorBounds(game, ir, ledger, actor);
   const bindingFor = (actor: string) => objectFor(ir.bindings, actor);
@@ -1340,6 +1412,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
       DIGIT_FONT.flatMap((glyph) => [...glyph]),
       256,
     ),
+    ...(icon ? livesTables(icon.rows) : []),
     '',
     '',
     ...game.sprites.flatMap((sprite) => [
@@ -1361,37 +1434,70 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // actions produced a 263-line frame the moment one did not.
   const positioning = positionLines(vblankBindings.length);
   const zeroPage = new Set(ram.slots.keys());
-  const overscanBreak = openingLineBreak(beforeOverscanRules(kernel), rules.overscan, zeroPage);
-  const overscanLines = ruleLines(rules.overscan, ram, 'overscan') + overscanBreak.length;
 
+  // Each block of a blanked region starts on the line the one before it ended
+  // on, and is given what has already run there: `closing`. Vertical blank opens
+  // with the end of vertical sync, and overscan with the end of the picture.
+  //
   // A lanes block's leftovers are undone first, on vertical blank's first
   // line, which the clean-up ends and is charged (decision 3).
-  const cleanup = scene.lanes ? laneCleanup(scene.background) : [];
-  const cleanupLines = cleanup.length > 0 ? 1 : 0;
+  const cleanup = linedRules(
+    scene.lanes ? laneCleanup(scene.background) : [],
+    null,
+    'vertical-blank',
+    ram,
+    vblankFirstLine(),
+  );
+  const blank = linedRules(
+    rules.blank,
+    runOut ? frozenBlank(game, '.again') : null,
+    'vertical-blank',
+    ram,
+    cleanup.closing,
+  );
+  const hud = linedRules(
+    hudSetup({
+      icons: icon && lives ? scoreVariable(lives) : null,
+      end: runOut ? { over: GAME_OVER, playing: scene.background, color: runOut.color } : null,
+    }),
+    null,
+    'vertical-blank',
+    ram,
+    blank.closing,
+  );
+  const overscan = linedRules(
+    runOut ? [...rules.overscan, ...runOutCheck(runOut, '.out')] : rules.overscan,
+    runOut ? frozenOverscan() : null,
+    'overscan',
+    ram,
+    beforeOverscanRules(kernel),
+  );
+  const overscanLines = overscan.lines;
+  const blankRuleLines = blank.lines + hud.lines;
 
-  // Whatever comes first in vertical blank shares its line with the end of
-  // vertical sync. With neither a clean-up nor a rule that is the glyph
-  // pointers, and `lineGlyphPointers` costs the two.
-  const blankBreak = openingLineBreak(vblankFirstLine(), [...cleanup, ...rules.blank], zeroPage);
-  const blankRuleLines = ruleLines(rules.blank, ram, 'vertical-blank') + blankBreak.length;
-
-  // A movement rule ends on a WSYNC, so with any of them the block starts on a
-  // fresh line; without them it shares the line the VSYNC write is on. So
-  // does the lanes' clean-up.
+  // With no block before them the glyph pointers share the line the VSYNC write
+  // is on, and with one they start on a fresh line.
   const glyphs = lineGlyphPointers(
     pointerBlocks,
-    rules.blank.length > 0 || cleanupLines > 0 ? [] : vblankFirstLine(),
-    afterGlyphPointers(setup),
+    hud.closing,
+    throughNextWsync([...setup, ...vblankTail(NTSC_VBLANK_LINES)]),
     zeroPage,
   );
-  const setupLines = cleanupLines + positioning + blankRuleLines + glyphs.lines;
+  const setupLines = cleanup.lines + positioning + blankRuleLines + glyphs.lines;
+  if (runOut) {
+    holdToOneLine(
+      "the picture's first line below the HUD",
+      [...afterLastWsync(codes[0]?.code.body ?? []), ...groups.slice(belowLives).flat()],
+      zeroPage,
+    );
+  }
 
   // Overscan's rules are NOT in this sum. They spend overscan's lines, and
   // charging their cycles against vertical blank reported a region's pressure
   // using another region's code.
   const budget = checkBudget(
-    [...blankBreak, ...cleanup, ...rules.blank, ...glyphs.code, ...lead],
-    cleanupLines + positioning,
+    [...cleanup.worst, ...blank.worst, ...hud.worst, ...glyphs.code, ...lead],
+    cleanup.lines + positioning,
     ram,
     blankRuleLines,
     glyphs.lines,
@@ -1411,17 +1517,23 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
         hint:
           'collision rules run in overscan, because a latch read in vertical blank would ' +
           "report the PREVIOUS frame's contact. Each rule spends one line, and the first " +
-          'spends one more when it does not fit beside the code that ends the picture.',
+          'spends one more when it does not fit beside the code that ends the picture. A ' +
+          '`run out` rule spends one as well.',
       },
     ]);
   }
+  holdToOneLine(
+    "the line overscan's rules end on",
+    [...overscan.closing, ...overscanEnd(NTSC_OVERSCAN_LINES - overscanLines)],
+    zeroPage,
+  );
 
   const source = emitFrame({
     ram: ramEquates(ram),
     init,
-    setup: [...blankBreak, ...cleanup, ...rules.blank, ...glyphs.code, ...setup],
+    setup: [...cleanup.code, ...blank.code, ...hud.code, ...glyphs.code, ...setup],
     setupLines,
-    overscan: [...overscanBreak, ...rules.overscan],
+    overscan: overscan.code,
     overscanLines,
     kernel,
     data,
