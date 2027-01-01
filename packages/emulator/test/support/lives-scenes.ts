@@ -104,3 +104,19 @@ export const LOW_TANKS = edit(
   'at (92, 2) start',
   'at (92, 3) start',
 );
+
+/**
+ * A background that is not black and a bar that is not red, over lanes and over an
+ * open field. Every other scene is red on `$00`, where a build that ignored either
+ * colour draws the same picture.
+ */
+export const BLUE_FROG = edit(
+  edit(FROG, 'night = $00', 'night = $60'),
+  'game over color red',
+  'game over color blue',
+);
+export const BLUE_RALLY = edit(
+  edit(RALLY, 'background = $00', 'background = $60'),
+  'game over color red',
+  'game over color blue',
+);
