@@ -40,6 +40,24 @@ export const ONE_RULE = rules(
   `when paddle0 hits paddle1:\n  lives tries -= 1\n\n${END}`,
 );
 
+/**
+ * rally whose first `hits` rule also moves paddle 1 `n` times, which is a fragment
+ * as long as a line when `n` is as many as the compiler takes.
+ */
+export const longHits = (n: number): string =>
+  edit(
+    RALLY,
+    'when puck hits paddle0:\n  puck.vx = -puck.vx\n',
+    `when puck hits paddle0:\n  puck.vx = -puck.vx\n${'  paddle1.y = 90\n'.repeat(n)}`,
+  );
+
+/** rally with nothing in `every frame`, so the same rule opens vertical blank. */
+export const longTouches = (n: number): string =>
+  rules(
+    RALLY,
+    `when puck touches field left:\n  lives tries -= 1\n${'  paddle1.y = 90\n'.repeat(n)}\n${END}`,
+  );
+
 /** rally with a 24-line HUD: lines under the glyphs, so a counted loop ends the band. */
 export const TALL_HUD = edit(RALLY, 'band hud height 12', 'band hud height 24');
 

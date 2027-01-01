@@ -807,18 +807,15 @@ describe('E514: a score the lives can touch', () => {
   });
 });
 
-describe('until they are lowered', () => {
+describe('lowered', () => {
   it.each([
-    ['frog-lives', FROG, ICONS],
-    ['frog-lives-digit', DIGIT, 'lives frogs at (92, 2) start 5 color green'],
-    ['rally-lives', RALLY, TRIES],
-  ])('E708: build refuses %s, --static too, at the lives', (_, text, line) => {
+    ['frog-lives', FROG],
+    ['frog-lives-digit', DIGIT],
+    ['rally-lives', RALLY],
+  ])('build accepts %s, --static too', (_, text) => {
     const game = checked(text);
     for (const options of [{}, { static: true }]) {
-      const found = refusals(() => build(game, options));
-      expect(found.map((d) => d.code)).toEqual(['E708']);
-      expect(text.split('\n')[(found[0]?.span.line ?? 0) - 1]?.trim()).toBe(line);
-      expect(found[0]?.hint).toContain('`p1 check`');
+      expect(refusals(() => build(game, options))).toEqual([]);
     }
   });
 

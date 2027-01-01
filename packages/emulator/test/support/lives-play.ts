@@ -57,12 +57,13 @@ export function patch(source: string, from: string, to: string): string {
 
 const builds = new Map<string, { readonly game: GameIr; readonly built: BuildResult }>();
 
-function compiled(text: string) {
-  let found = builds.get(text);
+function compiled(text: string, isStatic = false) {
+  const key = `${isStatic} ${text}`;
+  let found = builds.get(key);
   if (!found) {
     const game = check(parse(text, 'lives-play.p1'));
-    found = { game, built: build(game) };
-    builds.set(text, found);
+    found = { game, built: build(game, { static: isStatic }) };
+    builds.set(key, found);
   }
   return found;
 }
@@ -86,8 +87,12 @@ export class LivesPlay {
   readonly lengths: number[] = [];
   private readonly symbols: ReadonlyMap<string, number>;
 
-  constructor(text: string, edit: (source: string) => string = (source) => source) {
-    const { game, built } = compiled(text);
+  constructor(
+    text: string,
+    edit: (source: string) => string = (source) => source,
+    isStatic = false,
+  ) {
+    const { game, built } = compiled(text, isStatic);
     this.game = game;
     const { rom, symbols } = assembleSource(edit(built.source), 'lives-play.asm');
     this.symbols = symbols;

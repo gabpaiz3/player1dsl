@@ -83,6 +83,24 @@ export const CASES: readonly RomCase[] = [
   { name: 'two-lanes.static.bin', example: 'tests/fixtures/p1/lanes/two-lanes.p1', static: true },
   { name: 'one-score.static.bin', example: 'tests/fixtures/p1/lanes/one-score.p1', static: true },
   { name: 'no-hud.static.bin', example: 'tests/fixtures/p1/lanes/no-hud.p1', static: true },
+  { name: 'frog-lives.bin', example: 'tests/fixtures/p1/lives/frog-lives.p1', static: false },
+  { name: 'frog-lives.static.bin', example: 'tests/fixtures/p1/lives/frog-lives.p1', static: true },
+  {
+    name: 'frog-lives-digit.bin',
+    example: 'tests/fixtures/p1/lives/frog-lives-digit.p1',
+    static: false,
+  },
+  {
+    name: 'frog-lives-digit.static.bin',
+    example: 'tests/fixtures/p1/lives/frog-lives-digit.p1',
+    static: true,
+  },
+  { name: 'rally-lives.bin', example: 'tests/fixtures/p1/lives/rally-lives.p1', static: false },
+  {
+    name: 'rally-lives.static.bin',
+    example: 'tests/fixtures/p1/lives/rally-lives.p1',
+    static: true,
+  },
 ];
 
 /** What one CLI run left behind. */

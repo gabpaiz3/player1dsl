@@ -1874,6 +1874,41 @@ No scene needs the extra line an opening can cost.
 | Red lines | exactly the HUD's: 12, or 24 |
 | The frog | placed as today at every x from 0 to 149 |
 
+**Measured on 2027-01-01, after it was built. Every prediction held.** "Charged" is what the compiler
+costs, read from the emitted arms, and equals the prediction in each row. "Ran" is the latest cycle any
+line's `WSYNC` completed on, over 1,500 frames of play, staged losses and restarts in each scene. It is at
+most the charge, because the charge takes every branch the long way.
+
+| Scene, region | Arm | First line, charged / ran | Longest line, charged / ran | Path, charged |
+|---|---|---|---|---|
+| `frog-lives`, blank | live | 28 / 24 | 60 / 35 | 369 |
+| | frozen | 36 / 30 | 75 / 73 | 153 |
+| `frog-lives`, overscan | live | 62 / 50 | 62 / 50 | 75 |
+| | frozen | 21 / 19 | 21 / 19 | 19 |
+| `rally-lives`, blank | live | 45 / 38 | 68 / 54 | 386 |
+| | frozen | 47 / 39 | 74 / 72 | 143 |
+| `rally-lives`, overscan | live | 65 / 36 | 65 / 36 | 112 |
+| | frozen | 32 / 30 | 32 / 30 | 22 |
+
+The restart's stores run within 2 cycles of their charge: they have no branch to overstate.
+The HUD's line is charged 31 cycles and runs 27 with icons, 20 and 17 with a digit. The background's
+restore lands on clocks 12, 24 and 36, the lanes' entry line is 27 cycles, the red lines are exactly the
+HUD's 12 or 24, and the frog is placed at x + 3 for every x from 0 to 149.
+
+**With the restore left out**, red runs 14 lines in `frog-lives`, where the lanes' own black line ends it,
+and down all 192 in `rally-lives`.
+
+**The first whole frame after power-on can read 263 lines.** The reset clears memory through `WSYNC`, so
+the first `sta VSYNC` lands at a cycle that depends only on the length of the set-up code, 5 cycles for
+each non-zero start value. The first `sta WSYNC` completes 5 cycles after it. When the `VSYNC` write
+completes on cycles 72 to 76, that `WSYNC` falls on the next line, and the frame, counted in lines begun,
+is one longer. Measured by padding `rally-lives`' reset with `nop`s: 33 give 262, 34 and 35 give 263, 36
+give 262 again. From `VSYNC` on to `VSYNC` on that frame is 262 lines and 12 to 16 cycles. At any other
+landing it is between 59 cycles short of 262 lines and 11 over, because the first `WSYNC` ends a line
+already begun. So the power-on frame is uneven in every build, by less than a line. No committed ROM does it:
+`tank-arena`'s `WSYNC`, on cycle 71, is the nearest, and two more non-zero start values would put it there.
+Every later frame is 262.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.

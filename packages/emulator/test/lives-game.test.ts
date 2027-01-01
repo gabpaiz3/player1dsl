@@ -1,3 +1,5 @@
+import { build, check } from '@player1dsl/compiler';
+import { P1Error, parse } from '@player1dsl/parser';
 import { DIGIT_FONT } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
 import {
@@ -15,6 +17,8 @@ import {
   FROG_DIGIT,
   LASTING,
   LOW_GLYPHS,
+  longHits,
+  longTouches,
   ONE_RULE,
   RALLY,
   SHORT_ICON,
@@ -546,6 +550,23 @@ describe('icons', () => {
   });
 });
 
+describe('--static', () => {
+  it.each([
+    ['frog-lives', FROG, [95, 111, 127]],
+    ['frog-lives-digit', FROG_DIGIT, null],
+    ['rally-lives', RALLY, null],
+  ])('%s: the HUD is the full build’s first, and never red', (_, text, first) => {
+    const still = new LivesPlay(text, undefined, true);
+    const hud = still.picture().lines.slice(0, 12);
+    if (first) expect(icons(hud)).toEqual(first);
+    else expect(digit(hud)).toBe(still.game.scene.scores.find((s) => s.lives)?.start);
+    expect(hud).toEqual(new LivesPlay(text).picture().lines.slice(0, 12));
+    still.frames(50, { fire: true, fire2: true });
+    expect(still.picture().lines.slice(0, 12)).toEqual(hud);
+    expect(still.long()).toEqual([]);
+  });
+});
+
 // --- every frame ------------------------------------------------------------
 
 /**
@@ -600,6 +621,52 @@ describe('FRAME-1: frame length', () => {
     expect([play.lives, play.over]).toEqual([2, 0]);
     expect(play.long()).toEqual([]);
   });
+
+  /** The scene with the longest first rule the compiler takes, asked of the compiler. */
+  const longest = (scene: (n: number) => string): number => {
+    for (let n = 0; n < 20; n += 1) {
+      try {
+        build(check(parse(scene(n + 1), 'longest.p1')));
+      } catch (error) {
+        if (!(error instanceof P1Error)) throw error;
+        expect(error.diagnostics.map((d) => d.code)).toEqual(['E706']);
+        return n;
+      }
+    }
+    throw new Error('no rule was too long');
+  };
+
+  // A first rule as long as a line cannot share one with the region's opening
+  // and the test, so its arm takes a line more, and the frozen one is padded to it.
+  it.each([
+    ['overscan', longHits, '.overLive'],
+    ['vertical blank', longTouches, '.blankLive'],
+  ])(
+    'the longest first rule in %s: 262 lines through play, the end and a restart',
+    (_, scene, arm) => {
+      const n = longest(scene);
+      expect(n).toBeGreaterThan(2);
+      const broken = (k: number) => sourceOf(scene(k)).includes(`\n${arm}\n    sta WSYNC `);
+      expect([broken(0), broken(n)]).toEqual([false, true]);
+
+      const play = new LivesPlay(scene(n));
+      let [restarts, before] = [0, play.over];
+      for (let i = 0; i < 400; i += 1) {
+        if (play.over === 0) {
+          // Against the left edge and off it; and on paddle 0, for the `hits` rule.
+          const at = i % 4;
+          play.write(
+            at < 2 ? { puck_x: at === 0 ? 0 : 60, puck_vx: 255 } : { puck_x: 8, puck_y: 92 },
+          );
+        }
+        play.frame({ fire2: i % 5 === 0 });
+        if (before === 2 && play.over === 0) restarts += 1;
+        before = play.over;
+      }
+      expect(restarts).toBeGreaterThan(20);
+      expect(play.long()).toEqual([]);
+    },
+  );
 
   it.each(SCENES)('$name: the first whole frame after power-on', ({ text }) => {
     expect(new LivesPlay(text).settled[1]).toBe(262);
