@@ -7,8 +7,7 @@
  * in overscan. Both spend the same scanlines, which is what keeps a frozen frame
  * 262 lines long, and is the one real danger of stopping a game.
  *
- * A game without one has no gate, no byte and no write here: it emits what it
- * always did.
+ * A game without one has no gate, no byte and no write from here.
  */
 
 import {
@@ -51,6 +50,8 @@ export interface Gated {
   readonly code: string[];
   /** Scanlines either arm spends. */
   readonly lines: number;
+  /** How many of them are there only because the first rule does not fit beside the opening. */
+  readonly opening: number;
   /** The dearer arm as it runs, test and all, for a budget that must not add the two. */
   readonly worst: string[];
   /**
@@ -88,6 +89,7 @@ export function gate(
   };
   const arms = [arm(test, live), arm([...test, ...toFrozen], frozen)] as const;
   const lines = Math.max(...arms.map((a) => a.lines));
+  const opening = lines - Math.max(ruleLines(live, ram, region), ruleLines(frozen, ram, region));
   const pad = (a: (typeof arms)[number]): string[] => [
     ...a.code,
     ...Array.from({ length: lines - a.lines }, () => WSYNC),
@@ -128,6 +130,7 @@ export function gate(
       `${label}Done`,
     ],
     lines,
+    opening,
     worst: cost(livePath) >= cost(paths[1]) ? livePath : [...paths[1]],
     closing,
   };
@@ -146,9 +149,16 @@ export function linedRules(
   before: readonly string[],
 ): Gated {
   if (frozen) return gate(live, frozen, region, ram, before);
-  if (live.length === 0) return { code: [], lines: 0, worst: [], closing: [...before] };
-  const code = [...openingLineBreak(before, live, new Set(ram.slots.keys())), ...live];
-  return { code, lines: ruleLines(code, ram, region), worst: code, closing: [] };
+  if (live.length === 0) return { code: [], lines: 0, opening: 0, worst: [], closing: [...before] };
+  const given = openingLineBreak(before, live, new Set(ram.slots.keys()));
+  const code = [...given, ...live];
+  return {
+    code,
+    lines: ruleLines(code, ram, region),
+    opening: given.length,
+    worst: code,
+    closing: [],
+  };
 }
 
 /** Each joystick's fire button: bit 7 of its register is 0 while it is held. */

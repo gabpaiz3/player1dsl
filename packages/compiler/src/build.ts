@@ -163,6 +163,8 @@ export interface CycleBudget {
  * is emitted and gated here; subtracting them from `available` too would charge
  * the same code twice -- which it did, for rules, until 2026-09-08.
  *
+ * `extra` is the part of `ruleScanlines` that is no rule's, for the hint alone.
+ *
  * NO CYCLE GATE, and that is proved rather than assumed. There was one, E704
  * ("rules exceed vertical blank's cycles"), and it was deleted on 2026-12-14
  * because nothing can reach it. With P positioning lines, L rule lines and
@@ -191,6 +193,7 @@ function checkBudget(
   ram: RamMap,
   ruleScanlines: number,
   glyphScanlines: number,
+  extra: { readonly opening: number; readonly hud: number },
 ): CycleBudget {
   if (setupLines + ruleScanlines + glyphScanlines >= NTSC_VBLANK_LINES) {
     const glyphs = glyphScanlines > 0 ? ` and the score glyph pointers' ${glyphScanlines}` : '';
@@ -204,7 +207,12 @@ function checkBudget(
         hint:
           'each movement direction and each collision rule ends on a WSYNC and so spends ' +
           'exactly one scanline -- E706 refuses any that would spend more. This is too ' +
-          'many of them: fewer rules, or a kernel that gives vertical blank more lines.',
+          'many of them: fewer rules, or a kernel that gives vertical blank more lines.' +
+          (extra.opening > 0
+            ? ' One of the lines is there because the first rule does not fit beside the end of ' +
+              'vertical sync, and fewer actions in it would give the line back.'
+            : '') +
+          (extra.hud > 0 ? ' One sets up the HUD, for the lives and the end of the game.' : ''),
       },
     ]);
   }
@@ -1501,6 +1509,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ram,
     blankRuleLines,
     glyphs.lines,
+    { opening: blank.opening, hud: hud.lines },
   );
   if (vblankBindings.length > 0) {
     vblankHmoveLine(lead, NTSC_VBLANK_LINES - setupLines, zeroPage);

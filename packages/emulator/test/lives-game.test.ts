@@ -13,6 +13,8 @@ import {
   torn,
 } from './support/lives-play.ts';
 import {
+  BLUE_FROG,
+  BLUE_RALLY,
   FROG,
   FROG_DIGIT,
   LASTING,
@@ -41,6 +43,8 @@ import {
 
 const RED = 0x46;
 const NIGHT = 0x00;
+const BLUE = 0x86;
+const PURPLE = 0x60;
 
 /** Every scene, with the button that starts its next game. */
 interface Scene {
@@ -50,6 +54,8 @@ interface Scene {
   /** The HUD's lines, and what a game over turns them. */
   readonly hud: number;
   readonly color: number;
+  /** The scene's own background. */
+  readonly background: number;
 }
 const scene = (
   name: string,
@@ -57,7 +63,8 @@ const scene = (
   button: 'fire' | 'fire2',
   hud = 12,
   color = RED,
-): Scene => ({ name, text, button, hud, color });
+  background = NIGHT,
+): Scene => ({ name, text, button, hud, color, background });
 
 const FROG_SCENE = scene('frog-lives', FROG, 'fire');
 const RALLY_SCENE = scene('rally-lives', RALLY, 'fire2');
@@ -73,6 +80,8 @@ const SCENES: readonly Scene[] = [
   scene('a walled field', TANKS, 'fire'),
   scene('glyphs as low as they go, over lanes', LOW_FROG, 'fire'),
   scene('glyphs as low as they go, over a wall', LOW_TANKS, 'fire'),
+  scene('blue on purple, over lanes', BLUE_FROG, 'fire', 12, BLUE, PURPLE),
+  scene('blue on purple, over a field', BLUE_RALLY, 'fire2', 12, BLUE, PURPLE),
 ];
 
 type Patch = (source: string) => string;
@@ -234,6 +243,19 @@ function barProblems(s: Scene, edit?: Patch): string[] {
   return problems;
 }
 
+/**
+ * In a played frame, the background of each HUD line and of the first line below it.
+ * Lanes paint the lines under that one in their own colours.
+ */
+function playedBackgrounds(s: Scene): (number | null)[] {
+  const play = new LivesPlay(s.text);
+  if (play.over !== 0) throw new Error('the game is over already');
+  return play
+    .picture()
+    .lines.slice(0, s.hud + 1)
+    .map((line) => line.background);
+}
+
 const withoutRestore: Patch = (source) =>
   source.replace(
     /^; below the HUD, the scene's own background again\n {4}lda #\$00\n {4}sta COLUBK\n/m,
@@ -244,6 +266,14 @@ describe('the bar is the HUD', () => {
   it.each(SCENES)('$name: exactly its $hud lines, from edge to edge', (s) => {
     expect(barProblems(s)).toEqual([]);
   });
+
+  // S3 is over on its first frame, so it has no played one.
+  it.each(SCENES.filter((s) => s.text !== ONE_RULE))(
+    '$name: while a game is played, the HUD and the line below it have the scene’s background',
+    (s) => {
+      expect(playedBackgrounds(s)).toEqual(Array.from({ length: s.hud + 1 }, () => s.background));
+    },
+  );
 
   it('known positive: with no restore below the HUD, the red runs on', () => {
     expect(withoutRestore(sourceOf(FROG))).not.toBe(sourceOf(FROG));

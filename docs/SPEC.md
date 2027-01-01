@@ -923,7 +923,10 @@ Vertical blank opens the same way (2027-01-01). The end of the `VSYNC` loop and 
 9 cycles charged as 11, share a line with whatever comes first: the lanes' clean-up, the first rule or
 the glyph pointers. The compiler costs the two together and spends a line when they do not fit, under
 `E705`, which holds vertical blank to 36 charged lines of its 37. No game an author could write before
-that date overran: the longest first rule left 2 cycles.
+that date overran: the longest first rule left 2 cycles. So no committed game changed, but another game
+whose first rule is long can now take one line more, because the charge is a rule's worst case and not
+what it runs. It is still 262 lines, unless it already used all 36 lines: then it is now refused (`E705`),
+and fewer actions in its first rule give the line back.
 
 A game with a `run out` rule has two arms in each region, one for play and one for while it is over, and
 a test of `gameOver` before them. The arm that is short is padded with `WSYNC`s, so both take the same
