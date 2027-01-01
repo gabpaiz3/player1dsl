@@ -527,7 +527,7 @@ export function undrawableLives(scene: SceneIr): Diagnostic[] {
           span: lives.span,
           hint:
             last < 0
-              ? `make the band at least ${GLYPH_LINES} lines tall`
+              ? `make the band at least ${lives.y + GLYPH_LINES} lines tall`
               : `use a y of 0 to ${last}, or make the band taller`,
         },
       ];

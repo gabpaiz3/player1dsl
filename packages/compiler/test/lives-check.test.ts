@@ -492,6 +492,10 @@ describe('the older codes, on the new forms', () => {
     expectRefused(at(4), ['E513', ICONS.replace(', 2)', ', 4)'), 'a y of 0 to 3']);
     const short = edit(at(0), 'band hud height 12:', 'band hud height 8:');
     expectRefused(short, ['E513', ICONS.replace(', 2)', ', 0)'), 'at least 9 lines']);
+    // The height that draws them where they are, so that following the hint is enough.
+    const low = edit(FROG, 'band hud height 12:', 'band hud height 8:');
+    expectRefused(low, ['E513', ICONS, 'at least 11 lines']);
+    expect(refusals(() => checked(edit(low, 'height 8:', 'height 11:')))).toEqual([]);
   });
 
   it('E506: lives that are not level with the score beside them', () => {

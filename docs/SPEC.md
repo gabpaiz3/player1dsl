@@ -167,7 +167,8 @@ when frogs run out:
   game over color red until joystick1 fires
 ```
 
-- **`lives NAME -= 1`** takes one life, in a `hits`, `touches` or `reaches` rule. Nothing else
+- **`lives NAME -= 1`** takes one life, in a `hits`, `touches` or `reaches` rule. `NAME.lives -= 1` and
+  `NAME_lives -= 1` are the same action, as a score's `NAME.score` and `NAME_score` are. Nothing else
   changes lives: another amount, `+=`, `=`, a `-=` on anything that is not lives, and a life taken
   in `every frame` are `E246`.
 - **`when NAME run out:`** holds exactly one action, `game over color C until joystickN fires`, and
@@ -187,7 +188,8 @@ the other one does nothing.
    those after the one that took the last life included. There is one game over, however many rules took a
    life in that frame. The frame's own picture is an ordinary one, even when a `touches` or `reaches` rule
    took the last life before it: the colour `C` starts with the next frame's picture.
-3. **While the game is over.** A frame that begins with the game over runs no rule of any kind, and changes
+3. **While the game is over.** A frame that begins with the game over, and is not the one that restarts the
+   game (4 and 5), runs no rule of any kind, and changes
    no state: no score, life, position, speed, contact or held stick. It draws what the last frame played
    left, no lives shown or the digit 0, with the final score. The background of the band that holds the
    lives is `C` on every line of that band, and on no other line. Contacts in these pictures are forgotten:
