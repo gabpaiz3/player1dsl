@@ -41,6 +41,7 @@ The author thinks in game terms. The compiler remains honest about the machine t
 
 - A general-purpose cross-platform engine or a modern GPU-style sprite system.
 - Arbitrary C/JavaScript extensions in the game runtime.
+- Assembly written inside a `.p1`. Its cost could not be bounded the way every other form's is (§4.3).
 - Exact decompilation of every commercial ROM into semantically named source.
 - Automatic rights clearance, distribution of third-party ROMs, or bypassing copy protection.
 - Guaranteeing a design will behave identically on every historical television or clone console. Target emulators first, then test hardware as a separate compatibility tier.
