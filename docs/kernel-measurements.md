@@ -1792,14 +1792,15 @@ longest rule the compiler admitted before the two were costed together, run thro
 
 | The picture ends with | Closing code | With the `VBLANK` write | The longest rule admitted then |
 |---|---|---|---|
-| a wall, or scores with two or three lines under them | `dex`, `bne` falling through: 6 | 11 | 262 |
+| a wall, or scores with two lines under them | `dex`, `bne` falling through: 6 | 11 | 262 |
 | a wall one line thick, or scores with one line under them | none | 5 | 262 |
 | a field of two sprites, or scores with no line under them | two GRPs cleared: 8 | 13 | **263** on the contact frame |
 | a field with a ball | two GRPs and `ENABL` cleared: 11 | 16 | **263** on the contact frame |
 | lanes | none | 5 | 262 |
 
-Where it held 262 the worst case was still over a line on paper: a rule's cost adds both of its
-arms, and only one runs. Over 76 cycles together, the rules now start on the next line.
+Lanes fitted: 74 cycles together. The other rows marked 262 were over a line on paper, 78 or 84
+cycles, and held because a rule's cost adds both of its arms and only one runs. Over 76 cycles together, the
+rules now start on the next line.
 
 **The no-HUD `HMOVE` line with rules.** With 10 rule lines before positioning, the crosser's
 `HMOVE` line moves from frame line 6 to 16 and its cycles do not change: its `WSYNC` at clock
