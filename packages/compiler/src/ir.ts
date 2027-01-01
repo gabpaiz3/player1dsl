@@ -62,6 +62,10 @@ export interface ActorIr {
   readonly span: Span;
 }
 
+/**
+ * A one-digit score, or the scene's lives, which are the same thing to the layout: one
+ * object in a band, drawn from one glyph pointer.
+ */
 export interface ScoreIr {
   readonly name: string;
   readonly x: number;
@@ -70,8 +74,24 @@ export interface ScoreIr {
   readonly start: number;
   readonly color: number;
   readonly band: string;
+  /**
+   * Null for a score. For lives, how they are shown: `icon` is the sprite drawn once
+   * for each life left, 16 pixels apart, or null for a digit. `start` is then how many
+   * lives a game begins with: 1 to 3 with an icon, 1 to 9 without (E243).
+   */
+  readonly lives: { readonly icon: string | null } | null;
   /** Where this was written. See the note on ActorIr.span. */
   readonly span: Span;
+}
+
+/** Pixels from the left of one life's icon to the left of the next. */
+export const ICON_SPACING = 16;
+/** An icon is a sprite, and a sprite is 8 pixels wide. */
+export const ICON_WIDTH = 8;
+
+/** The `byte` that holds a score, `<name>_score`, or a count of lives, `<name>_lives`. */
+export function scoreVariable(score: Pick<ScoreIr, 'name' | 'lives'>): string {
+  return `${score.name}_${score.lives ? 'lives' : 'score'}`;
 }
 
 export interface PlayfieldIr {
@@ -246,7 +266,18 @@ export interface ReturnRule {
   readonly lane: number;
 }
 
-export type RuleAction = MoveRule | AddRule | AssignRule | TrafficRule | HopRule | ReturnRule;
+/**
+ * `lives frogs -= 1`: one life fewer, or nothing at 0. It never wraps. The checker holds it
+ * to a `when` rule (E246).
+ */
+export interface LoseLifeRule {
+  readonly kind: 'loseLife';
+  /** `<name>_lives`. */
+  readonly variable: string;
+}
+
+export type RuleAction =
+  MoveRule | AddRule | LoseLifeRule | AssignRule | TrafficRule | HopRule | ReturnRule;
 
 export interface EveryFrameIr {
   readonly actions: readonly RuleAction[];
@@ -299,6 +330,24 @@ export interface WhenReachesIr {
   readonly span: Span;
 }
 
+/**
+ * `when frogs run out:` and its one action, `game over color red until joystick1 fires`
+ * (E249). Both are here, and neither is a `RuleAction`: nothing else may end a game. When it
+ * fires and what a game over does, frame by frame, is SPEC 4.3.
+ */
+export interface WhenRunOutIr {
+  /** The name the lives were declared with. */
+  readonly lives: string;
+  /** The state that holds them: `<name>_lives`. */
+  readonly variable: string;
+  /** What the background of the lives' band turns, resolved from the palette. */
+  readonly color: number;
+  /** Whose fire button starts the next game (E702 for any other control). */
+  readonly control: 'joystick1' | 'joystick2';
+  /** Where the rule was written. See the note on ActorIr.span. */
+  readonly span: Span;
+}
+
 export interface GameIr {
   readonly title: string;
   readonly target: 'ntsc';
@@ -311,5 +360,7 @@ export interface GameIr {
   readonly touches: readonly WhenTouchesIr[];
   /** Lane events: `when CROSSER reaches LANE`. */
   readonly reaches: readonly WhenReachesIr[];
+  /** How the game ends, or null. Not null exactly when the scene has lives (E247). */
+  readonly runOut: WhenRunOutIr | null;
   readonly variables: readonly Variable[];
 }

@@ -9,6 +9,7 @@
 import { type Diagnostic, P1Error, type Span } from '@player1dsl/parser';
 import {
   type BandRequirement,
+  DIGIT_HEIGHT,
   LANE_BOUNDARY_LINES,
   LANES_AFTER_HUD_LINES,
   LANES_NO_HUD_ENTRY_LINES,
@@ -20,10 +21,24 @@ import {
   type TemplateEntry,
   type TiaObject,
 } from '@player1dsl/runtime';
-import type { BandIr, LanesIr, PlayfieldIr, SceneIr, SpriteIr } from './ir.ts';
+import type { BandIr, LanesIr, PlayfieldIr, SceneIr, ScoreIr, SpriteIr } from './ir.ts';
 
 /** The player objects, in the order bands claim them. */
 const PLAYER_OBJECTS: readonly TiaObject[] = ['p0', 'p1'];
+
+/**
+ * What the author calls a holder. Lives are bound as the `score NAME` they are to the
+ * layout, and a message or a report that said so would name something not in the source.
+ */
+export function holderName(scene: SceneIr, holder: string): string {
+  const lives = scene.scores.find((s) => s.lives && `score ${s.name}` === holder);
+  return lives ? `lives ${lives.name}` : holder;
+}
+
+/** `score "p0"` or `lives "frogs"`, for a message. */
+function quoted(score: ScoreIr): string {
+  return `${score.lives ? 'lives' : 'score'} "${score.name}"`;
+}
 
 /**
  * Bind each band's sprite-bearing declarations to TIA objects.
@@ -54,10 +69,25 @@ export function bindObjects(scene: SceneIr): ObjectBinding[] {
       diagnostics.push({
         code: 'E511',
         message:
-          `band "${band.name}" holds score "${firstScore.name}" and actor "${firstActor.name}", ` +
+          `band "${band.name}" holds ${quoted(firstScore)} and actor "${firstActor.name}", ` +
           'and no kernel draws scores and actors in one band',
         span: firstActor.span,
-        hint: 'put the scores in a band of their own, as a HUD above or below the field',
+        hint: firstScore.lives
+          ? 'put the lives in a band of their own, as a HUD above the field'
+          : 'put the scores in a band of their own, as a HUD above or below the field',
+      });
+      continue;
+    }
+
+    // E511 again. A band with a playfield is a field too, and its kernel draws no
+    // glyphs. A SCORE there is not refused yet: it builds, and is never drawn.
+    const lives = scores.find((score) => score.lives);
+    if (lives && scene.playfields.some((p) => p.band === band.name)) {
+      diagnostics.push({
+        code: 'E511',
+        message: `band "${band.name}" holds ${quoted(lives)} and a playfield, and no kernel draws both`,
+        span: lives.span,
+        hint: 'put the lives in a band of their own, as a HUD above the field',
       });
       continue;
     }
@@ -189,7 +219,11 @@ function unplaceableX(scene: SceneIr): Diagnostic[] {
   // design's one exception.
   const crosser = scene.lanes?.crosser;
   const holders = [
-    ...scene.scores.map((s) => ({ name: `score ${s.name}`, x: s.x, span: s.span })),
+    ...scene.scores.map((s) => ({
+      name: holderName(scene, `score ${s.name}`),
+      x: s.x,
+      span: s.span,
+    })),
     ...scene.actors.map((a) => ({ name: a.name, x: a.x, span: a.span })),
     ...(crosser ? [{ name: crosser.name, x: crosser.x, span: crosser.span }] : []),
   ];
@@ -456,6 +490,48 @@ export function layout(scene: SceneIr, sprites: readonly SpriteIr[] = []): Layou
   }
 
   return { bands: scene.bands, rowGroups, bindings, vblank };
+}
+
+/** A glyph band's lines besides the blank ones above its glyphs: eight rows and a clear. */
+const GLYPH_LINES = DIGIT_HEIGHT + 1;
+
+/**
+ * E513 and E506 for lives: a y at which their band would not draw all of them, or one
+ * that differs from the score beside them. Here, where `p1 check` sees both. For a score
+ * the first still reaches the emitter, which throws, and the second only `p1 build`.
+ */
+export function undrawableLives(scene: SceneIr): Diagnostic[] {
+  return scene.scores
+    .filter((score) => score.lives)
+    .flatMap((lives): Diagnostic[] => {
+      const beside = scene.scores.find((s) => s.band === lives.band && s.y !== lives.y);
+      if (beside) {
+        return [
+          {
+            code: 'E506',
+            message: `${quoted(lives)} are at y ${lives.y}, and ${quoted(beside)} beside them at y ${beside.y}`,
+            span: lives.span,
+            hint: 'a band of scores draws one row of each on every line, so give them the same y',
+          },
+        ];
+      }
+      const height = scene.bands.find((band) => band.name === lives.band)?.height ?? null;
+      const last = (height ?? 0) - GLYPH_LINES;
+      if (height === null || lives.y <= last) return [];
+      return [
+        {
+          code: 'E513',
+          message:
+            `${quoted(lives)} are at y ${lives.y}, where band "${lives.band}", ${height} lines ` +
+            'tall, does not draw all of them',
+          span: lives.span,
+          hint:
+            last < 0
+              ? `make the band at least ${GLYPH_LINES} lines tall`
+              : `use a y of 0 to ${last}, or make the band taller`,
+        },
+      ];
+    });
 }
 
 /** Every sprite a lane draws, by name: the crosser's in every lane, and its traffic's. */

@@ -150,18 +150,80 @@ The conventional contract is to read latches after the visible region and clear 
 
 **Every band reuses the same objects, so the latch is only as good as the rest of the frame** (2026-12-19). Read once a frame, it also reports two digits of a HUD touching, or two actors of another band. Until latches are read band by band, a `hits` rule is refused (`E514`) if any other band draws both of its TIA objects, unless that band holds only scores whose digits can share no pixel. Two actors of different bands share no scanline, so a rule about them is refused too (`E223`). A lanes block is checked the same way (lane crossing phase C): its crosser is bound to P0 and `traffic` to P1, with the lanes block as their band, even in a block with no traffic lane, so `when frog hits traffic` is refused only if another band, in practice the HUD, could light both. A HUD of scores whose digits share no pixel, or of one score, cannot.
 
-**Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then `reaches` rules, then the picture, then `hits` rules. In a lanes game whose `every frame` rule moves the traffic before the hop, as the design's example writes it, that is the lane-crossing design's frame order (2026-12-21, phase D): traffic, then hops, then `reaches`, then the picture, then `hits`, so a hop into a car is seen for one frame, then scored.
+**Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then `reaches` rules, then the picture, then `hits` rules, then the `run out` rule (not built yet: below). In a lanes game whose `every frame` rule moves the traffic before the hop, as the design's example writes it, that is the lane-crossing design's frame order (2026-12-21, phase D): traffic, then hops, then `reaches`, then the picture, then `hits`, so a hop into a car is seen for one frame, then scored.
+
+**Lives and the end of a game (2026-12-31).** *Read and checked, not built yet: `p1 check` accepts
+these forms, `p1 build` refuses a game that has them (`E708`), `--static` included, and the
+playtester refuses to play one. The rest of this section is what they will do.* The design is
+[`docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md`](superpowers/specs/2026-12-31-lives-and-game-over-design.md);
+how lives are declared and shown is in §4.4.
+
+```p1
+when frog hits traffic:
+  lives frogs -= 1
+  frog returns to start
+
+when frogs run out:
+  game over color red until joystick1 fires
+```
+
+- **`lives NAME -= 1`** takes one life, in a `hits`, `touches` or `reaches` rule. Nothing else
+  changes lives: another amount, `+=`, `=`, a `-=` on anything that is not lives, and a life taken
+  in `every frame` are `E246`.
+- **`when NAME run out:`** holds exactly one action, `game over color C until joystickN fires`, and
+  that action goes nowhere else (`E249`). Lives need the rule, and the rule needs something that
+  takes them (`E247`). A game has one such rule (`E248`), and its control is `joystick1` or
+  `joystick2` (`E702`).
+
+What happens on which frame, exactly. "The button" is the fire button of the joystick the rule names;
+the other one does nothing.
+
+1. **Taking a life.** Each `lives NAME -= 1` takes one where it stands in the order of rules, so two in
+   one frame take two. At 0 it does nothing: lives never wrap and never go below 0. A life taken by a
+   `hits` rule shows from the next frame's picture, because `hits` runs after the picture. One taken by a
+   `touches` or `reaches` rule shows in the picture of the same frame.
+2. **The end.** On every frame that is played, after all of its `hits` rules, the `run out` rule looks at
+   the lives. At 0, the game is over from that moment. That frame is a whole one: every rule of it has run,
+   those after the one that took the last life included. There is one game over, however many rules took a
+   life in that frame. The frame's own picture is an ordinary one, even when a `touches` or `reaches` rule
+   took the last life before it: the colour `C` starts with the next frame's picture.
+3. **While the game is over.** A frame that begins with the game over runs no rule of any kind, and changes
+   no state: no score, life, position, speed, contact or held stick. It draws what the last frame played
+   left, no lives shown or the digit 0, with the final score. The background of the band that holds the
+   lives is `C` on every line of that band, and on no other line. Contacts in these pictures are forgotten:
+   none of them can fire a `hits` rule later.
+4. **The button.** Each frame that begins with the game over reads the button once, before its picture.
+   Every game over starts by waiting for a release: the first such frame that finds the button up **arms**
+   the restart, and does nothing more. On a later frame, once armed, finding the button down **restarts**
+   the game on that frame. Armed lasts until the restart. So a button held since before the end does not
+   count until it has been let go and pressed again, and the earliest restart is the second frame after the
+   one the game ended in.
+5. **The restart frame.** Before its picture, all of the game's state goes back to what it is at power-on:
+   every score, the lives, every position and velocity, every car and the crosser at the values they were
+   declared with, every contact flag clear, and the crosser's stick counted as held. Then it draws the
+   new game, with the scene's own background behind the lives. Its `every frame`, `touches` and `reaches`
+   rules do not run, so this picture shows the declared positions themselves; the first frame after
+   power-on does run them, and shows one step further. Its `hits` rules and its `run out` rule do run, after
+   the picture. From the next frame every rule runs.
+6. **What follows from 5.** Two things that touch in the restart frame's picture are a new contact, and
+   its `hits` rule fires in that frame. If that takes the only life, the new game ends there too, and its
+   game over waits for a release like any other. A stick held through the restart moves the crosser only
+   after it has been centred.
+7. **Every frame is 262 lines**: played, over, and the ones that end and restart a game.
+
+A `--static` build runs no rules, so its game never ends: it draws the lives a game starts with.
 
 ### 4.4 Scenes, bands, and playfields
 
 A scene is a complete rendering/update policy. A scene contains one or more vertical `band`s. Bands express areas whose display behavior is stable, such as a score row, play area, river, or ground.
 
-*A sketch of where the language is going, not what `p1 check` reads today: `style bcd`, `from 12 to 180`, `resolution`, `swarm` and `lives` are not built, and the nameless `score at (124, 2)` is refused (`E108`): a score needs a NAME, `score NAME at (X, Y) … color C`. Every actor and score still carries its `color`, which the parser requires (`E116`).*
+*A sketch of where the language is going, not what `p1 check` reads today: `style bcd`, `from 12 to 180`, `resolution` and `swarm` are not built, `lives` is read but not built (below), and the nameless `score at (124, 2)` is refused (`E108`): a score needs a NAME, `score NAME at (X, Y) … color C`. Every actor and score still carries its `color`, which the parser requires (`E116`).*
 
 ```p1
 scene play:
   band hud height 12:
     score at (124, 2) style bcd color hud
+    lives ships at (60, 2) start 3 color hud
 
   band field from 12 to 180:
     background sky
@@ -170,7 +232,7 @@ scene play:
     swarm invaders uses invader count 12 strategy auto
 
   band footer height 12:
-    lives icons ship count lives
+    score best at (76, 2) color hud
 ```
 
 > **Open: band boundaries are not free, and this example does not fit.**
@@ -218,6 +280,31 @@ scene play:
 > entry row and a loop, with no wall runs. Before phase C, such a band was decomposed as a
 > glyph band.
 
+**Lives (2026-12-31).** *Read and checked, not built yet: see §4.3, which says how they are taken and what
+happens when they run out.* The scene's lives are declared in a band, as a score is:
+
+```p1
+  band hud height 12:
+    score p0 at (60, 2) digits 1 start 0 color hud
+    lives frogs at (92, 2) start 3 icon frog color green
+```
+
+`lives NAME at (X, Y) start N [icon SPRITE] color C`. The attributes after the position come in any order, each
+once; `p1 fmt` writes them in this one.
+
+- **With `icon`**, the sprite is drawn once for each life left, 16 pixels apart, the first where a score at `X`
+  would be; at 0 lives, nothing is drawn. `N` is 1 to 3 (`E243`). The sprite is 8 pixels wide and at most 8 rows,
+  and the last icon must be on the screen: `X` is at most 117 with three, 133 with two and 149 with one (`E244`).
+  Icons need a scene with a `lanes` block, and are the second item of its band, after one score (`E245`).
+- **Without it**, the lives are one digit, in any game. `N` is 1 to 9 (`E243`).
+- A scene has one counter of lives (`E248`), in its **first** band (`E251`), because that band's background turns
+  the game over's colour. It shares no name with a score (`E250`).
+- A band of scores that holds lives holds only scores beside them: an actor or a playfield there is `E511`. All of
+  them have one `y` (`E506`), at which the band draws all 8 rows: at most its height less 9 (`E513`).
+- To `E514`, icons are solid from the first to the last, so a score beside them stands clear of all of them.
+
+The state is one `byte`, `<name>_lives`, starting at `N`.
+
 **Lanes (2026-12-20, lane crossing phase A).** A scene may hold one `lanes` block beside its
 bands: `lane` lines drawn from the top down, and exactly one crosser, an `actor` placed
 `at X in LANE` with no `y`. It is a scene section, not a band, and its crosser and traffic are
@@ -225,7 +312,7 @@ not actors: they go to the game IR's `SceneIr.lanes`, because the binding, `E510
 movement bounds and the playtester all assume an actor has an `(x, y)` in a band. The forms,
 what they mean, the picture and the phases that build them are in
 [`docs/superpowers/specs/2026-12-19-lane-crossing-design.md`](superpowers/specs/2026-12-19-lane-crossing-design.md).
-Beside a lanes block a scene has at most one band, above it, holding only scores (`E231`).
+Beside a lanes block a scene has at most one band, above it, holding only scores and lives (`E231`).
 
 **Lanes are drawn (2026-12-20, lane crossing phase C).** Below its band of scores, a lanes
 block is three row-group kinds, drawn by the `lane-kernel` entry write for write as
@@ -747,13 +834,13 @@ with an existing one.
 | Range | Layer | Examples |
 |---|---|---|
 | `E0xx` | lexer | indentation, unterminated constructs |
-| `E1xx` | parser | unexpected token, repeated attribute, `E116` a playfield, actor or score with no `color`, `E136` a `touches` edge that is not `top`, `bottom`, `left` or `right`, `E137` something other than a `lane` line or the crosser in a `lanes` block (a playfield there included), `E138` a lane line that does not read `lane [NAME] [height N] color C [with ART at X color C moving left\|right speed N [copies N close\|medium\|wide]]` |
-| `E2xx` | checker | undefined name, type mismatch, `E219` movement bounded by (or `touches` the edges of) a band the actor does not live in, `E220` a block size the hardware cannot draw (width not 1, 2, 4 or 8; height not 1–192), `E221` negation of a state that is not `int8`, `E222` `moves by velocity` on an actor that declares none, `E223` a `hits` rule between actors of two bands, which never meet, `E224` `mode asymmetric`, not supported yet, `E230` band feasibility. Lanes (§4.4): `E231` a band beside a `lanes` block other than one band of scores above it (a band below, a second band, a band holding an actor or playfield) or a second `lanes` block, `E232` a `lanes` block with no crosser or with two, `E233` traffic in the crosser's starting lane or in the top lane, `E234` a traffic speed that is not 1, 2 or 3, `E235` a block as crosser or as traffic, `E236` an older form on a crosser (`moves`, `touches`, `velocity`) or a rule that writes the crosser's x, lane or held flag, or a car's x, `E237` `copies` other than 2 or 3, or `copies 3 wide`, `E238` `traffic` as an actor's or crosser's name, `E239` no lane or `lanes` block by that name, or a lanes form in a scene without one, `E240` `returns to` a lane other than the crosser's starting lane, `E241` a lanes form on the wrong subject (only the crosser hops, reaches, returns and hits traffic, as `CROSSER hits traffic`; only `traffic` moves by its own speed), `E242` two lanes with one name |
+| `E1xx` | parser | unexpected token, repeated attribute, `E116` a playfield, actor or score with no `color`, `E136` a `touches` edge that is not `top`, `bottom`, `left` or `right`, `E137` something other than a `lane` line or the crosser in a `lanes` block (a playfield there included), `E138` a lane line that does not read `lane [NAME] [height N] color C [with ART at X color C moving left\|right speed N [copies N close\|medium\|wide]]`, `E139` a malformed `lives` line, `lives NAME -= 1`, `when NAME run out:` or `game over color C until joystickN fires` |
+| `E2xx` | checker | undefined name, type mismatch, `E219` movement bounded by (or `touches` the edges of) a band the actor does not live in, `E220` a block size the hardware cannot draw (width not 1, 2, 4 or 8; height not 1–192), `E221` negation of a state that is not `int8`, `E222` `moves by velocity` on an actor that declares none, `E223` a `hits` rule between actors of two bands, which never meet, `E224` `mode asymmetric`, not supported yet, `E230` band feasibility. Lanes (§4.4): `E231` a band beside a `lanes` block other than one band of scores above it (a band below, a second band, a band holding an actor or playfield) or a second `lanes` block, `E232` a `lanes` block with no crosser or with two, `E233` traffic in the crosser's starting lane or in the top lane, `E234` a traffic speed that is not 1, 2 or 3, `E235` a block as crosser or as traffic, `E236` an older form on a crosser (`moves`, `touches`, `velocity`) or a rule that writes the crosser's x, lane or held flag, or a car's x, `E237` `copies` other than 2 or 3, or `copies 3 wide`, `E238` `traffic` as an actor's or crosser's name, `E239` no lane or `lanes` block by that name, or a lanes form in a scene without one, `E240` `returns to` a lane other than the crosser's starting lane, `E241` a lanes form on the wrong subject (only the crosser hops, reaches, returns and hits traffic, as `CROSSER hits traffic`; only `traffic` moves by its own speed), `E242` two lanes with one name. Lives (§4.3, §4.4): `E243` a `start` outside 1 to 3 with an icon or 1 to 9 without, `E244` an icon that is no sprite, not 8 wide, over 8 rows, or whose last copy passes the right edge, `E245` an icon in a scene with no `lanes` block, or not the second item of its band, `E246` a `-=` other than `lives NAME -= 1` in a `when` rule, or a `+=` or `=` on lives, `E247` lives with no `run out` rule, or the rule with nothing that takes them, `E248` a second counter of lives or a second `run out` rule, `E249` `game over` outside a `run out` rule, or anything else inside one, `E250` lives and a score with one name, `E251` lives outside the scene's first band |
 | `E3xx` | RAM allocator | out of zero page, stack reservation exceeded |
 | `E4xx` | CLI | ambiguous project path |
-| `E5xx` | layout and ledger | `E501` too few movable objects, `E502` two remainder bands, `E503` frame does not sum to 192, `E504` no lines left for the remainder band, `E505` unaccounted exit lines, `E506` glyphs in one band disagree about their top line, `E507` more than one playfield in a scene, `E508` a block with no TIA object to draw it: a second block in one band, `E509` a block that disagrees with the playfield or another block on state the ball shares and the scene writes once (`COLUPF` colour, `CTRLPF` width), `E510` an authored x past 149, which the positioning routine cannot place in the lines it is charged for (at 150 it spends a third and the frame is 263 lines), `E511` a band holding both scores and actors, which no kernel draws together, `E512` an object too tall for the ball kernel's 256-entry table (its height plus the loop's lines exceeds 256), `E513` an actor whose authored y, or height, its band cannot draw whole, `E514` a `hits` rule whose two TIA objects can touch in another band, `E515` more lanes than fit: lanes without a height whose equal share is shorter than their art plus its blank row (the message gives the lines left, the lanes, the share and the share needed; it points at the `lanes` line, since no one lane is at fault), `E516` art that is not shorter than its lane, for a lane with a `height` ("sprite \"car\" is 9 rows, and lane 7 is 9 lines; art must be shorter than its lane"), `E517` a lanes block whose art does not fit on one 256-byte page (which also bounds every lane at 128 lines). `E518` is retired: it refused a lanes block with no band of scores above it until phase C2 drew one (2026-12-21), and is not reused. Beside lanes, `E502` is also a band with no `height`: the lanes already take the lines it would leave |
+| `E5xx` | layout and ledger | `E501` too few movable objects, `E502` two remainder bands, `E503` frame does not sum to 192, `E504` no lines left for the remainder band, `E505` unaccounted exit lines, `E506` glyphs in one band disagree about their top line (for lives, `p1 check` says so too), `E507` more than one playfield in a scene, `E508` a block with no TIA object to draw it: a second block in one band, `E509` a block that disagrees with the playfield or another block on state the ball shares and the scene writes once (`COLUPF` colour, `CTRLPF` width), `E510` an authored x past 149, which the positioning routine cannot place in the lines it is charged for (at 150 it spends a third and the frame is 263 lines), `E511` a band holding both scores and actors, or lives and a playfield, which no kernel draws together, `E512` an object too tall for the ball kernel's 256-entry table (its height plus the loop's lines exceeds 256), `E513` an actor whose authored y, or height, its band cannot draw whole, or lives whose y it cannot, `E514` a `hits` rule whose two TIA objects can touch in another band, `E515` more lanes than fit: lanes without a height whose equal share is shorter than their art plus its blank row (the message gives the lines left, the lanes, the share and the share needed; it points at the `lanes` line, since no one lane is at fault), `E516` art that is not shorter than its lane, for a lane with a `height` ("sprite \"car\" is 9 rows, and lane 7 is 9 lines; art must be shorter than its lane"), `E517` a lanes block whose art does not fit on one 256-byte page (which also bounds every lane at 128 lines). `E518` is retired: it refused a lanes block with no band of scores above it until phase C2 drew one (2026-12-21), and is not reused. Beside lanes, `E502` is also a band with no `height`: the lanes already take the lines it would leave |
 | `E6xx` | catalog and selector | `E601` no template applies, `E602` unmeasured copy strategy, `E610`–`E613` catalog validation |
-| `E7xx` | rule lowering and the cycle budget | `E701` unlowered movement speed, `E702` a control that is not a joystick (for a move or a hop), `E703` a collision pair the TIA has no latch for, `E705` rules exceed a region's scanlines, `E706` one rule runs longer than a scanline between WSYNCs, `E707` a velocity component that is not ±1, `E708` a rule form not lowered in its context. `E704` is **retired, not free**: see below |
+| `E7xx` | rule lowering and the cycle budget | `E701` unlowered movement speed, `E702` a control that is not a joystick (for a move, a hop or a game over, the last raised by the checker), `E703` a collision pair the TIA has no latch for, `E705` rules exceed a region's scanlines, `E706` one rule runs longer than a scanline between WSYNCs, `E707` a velocity component that is not ±1, `E708` a rule form not lowered in its context. `E704` is **retired, not free**: see below |
 
 `E5xx` and `E6xx` are split because they fail for different reasons and send the reader to
 different places: an `E5xx` means the scene does not fit, and an `E6xx` means the catalog has
@@ -790,6 +877,10 @@ rule, `returns` in `every frame`, and a second `hops` or `traffic moves` rule (�
 also covers a hop on a control that is not a joystick.
 The checker raises `E231` to `E242` before either, and the playtester throws for the three new
 rule kinds until phase F.
+
+Lives and game over's phase 2 (2026-12-31) uses `E708` once more: `build()` refuses any game with
+lives, `--static` too, pointing at the `lives` line, until phase 3 lowers them. Their other
+refusals are raised where the source line is known, by `p1 check` as well as `p1 build`.
 
 `E704` ("rules exceed vertical blank's cycles") was deleted on 2026-12-14 because no scene can
 reach it, and the code is not to be reused. `E705` holds positioning and rule lines to at most

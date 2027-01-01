@@ -53,21 +53,22 @@ import {
   vblankFirstLine,
   vblankTail,
 } from '@player1dsl/runtime';
-import type {
-  ActorIr,
-  AssignRule,
-  GameIr,
-  LanesIr,
-  PlayfieldIr,
-  RuleAction,
-  SceneIr,
-  ScoreIr,
-  SpriteIr,
-  Variable,
+import {
+  type ActorIr,
+  type AssignRule,
+  type GameIr,
+  type LanesIr,
+  type PlayfieldIr,
+  type RuleAction,
+  type SceneIr,
+  type ScoreIr,
+  type SpriteIr,
+  scoreVariable,
+  type Variable,
 } from './ir.ts';
 import { laneArt, laneContentFor, lanePlacementProblems, lanePointerEquates } from './lanes.ts';
 import { sharedLatches } from './latches.ts';
-import { type LayoutIr, laneSprites, layout, type RowGroup } from './layout.ts';
+import { type LayoutIr, laneSprites, layout, type RowGroup, undrawableLives } from './layout.ts';
 import { buildLedger, type Ledger, type LedgerRow } from './ledger.ts';
 import { allocateRam, kernelScratch, type RamMap } from './ram.ts';
 import {
@@ -844,7 +845,9 @@ function lowerRules(
   bindingFor: (actor: string) => TiaObject,
 ): { readonly blank: string[]; readonly overscan: string[] } {
   refuseLanesForms(game);
-  const scoreVariables = new Set(game.scene.scores.map((score) => `${score.name}_score`));
+  const scoreVariables = new Set(
+    game.scene.scores.filter((score) => !score.lives).map(scoreVariable),
+  );
   const assign = (action: AssignRule) => {
     checkAssignedPosition(action, game.scene, boundsFor);
     return lowerAssign(action);
@@ -867,6 +870,9 @@ function lowerRules(
       }
       case 'add':
         throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
+      case 'loseLife':
+        // The checker refuses it here (E246), so only a hand-built IR arrives.
+        throw unlowered(`${describe(action)} in "every frame"`, LIVES_UNLOWERED);
       case 'return':
         // Refused for good (Decision 5), not waiting on a lowering.
         throw refused(
@@ -889,6 +895,9 @@ function lowerRules(
         // a ROM that sent the tank to x = 0.
         if (scoreVariables.has(action.variable)) return lowerAdd(action, SCORE_WRAP, label);
         throw unlowered(`${describe(action)} in ${rule}`, unloweredHint(action));
+      case 'loseLife':
+        // `refuseLives` has refused the game, unless its IR was built by hand.
+        throw unlowered(`${describe(action)} in ${rule}`, LIVES_UNLOWERED);
       case 'assign':
         return assign(action);
       case 'return':
@@ -973,6 +982,29 @@ export function hopArrived(game: GameIr): string | null {
 }
 
 const HOP_ARRIVED = 'hopArrived';
+
+const LIVES_UNLOWERED =
+  'lives, `run out` and `game over` are read and checked, and cannot be built yet: `p1 check` ' +
+  'accepts this game. To build it today, show a score instead';
+
+/**
+ * E708 for a game with lives, `--static` or not, until they are lowered (lives and game
+ * over, phase 3). Without it a static build, which lowers no rules, would draw the count
+ * through the score kernel: right for a digit, and a digit where icons were asked for.
+ */
+function refuseLives(game: GameIr): void {
+  const lives = game.scene.scores.find((score) => score.lives);
+  const span = lives?.span ?? game.runOut?.span;
+  if (!span) return;
+  throw new P1Error([
+    {
+      code: 'E708',
+      message: `lives "${lives?.name ?? game.runOut?.lives}" are not built yet`,
+      span,
+      hint: LIVES_UNLOWERED,
+    } satisfies Diagnostic,
+  ]);
+}
 
 /** Is this action one of the lanes forms? */
 function isLanesForm(action: RuleAction): boolean {
@@ -1114,6 +1146,8 @@ function describe(action: RuleAction): string {
       return `moving "${action.actor}"`;
     case 'add':
       return `adding to "${action.variable}"`;
+    case 'loseLife':
+      return `taking a life from "${action.variable}"`;
     case 'assign':
       return `assigning "${action.variable}"`;
     case 'traffic':
@@ -1161,6 +1195,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   }
 
   checkLayout(game, ir, ledger);
+  refuseLives(game);
 
   const objects = kernelObjects(ir, scene);
   const ram = allocateGameRam(game, objects, scene.scores.length);
@@ -1233,7 +1268,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   const vblankBindings = ir.vblank;
   const pointerBlocks = scene.scores.map((score) =>
     digitPointers(
-      [{ variable: `${score.name}_score`, pointer: digitPointer(scene, score) }],
+      [{ variable: scoreVariable(score), pointer: digitPointer(scene, score) }],
       'DigitFont',
     ),
   );
@@ -1639,6 +1674,7 @@ export function checkLayout(game: GameIr, ir: LayoutIr, ledger: Ledger): void {
     ...ballKernelHeights(game, ledger),
     ...undrawableY(game, ir, ledger),
     ...lanesUndrawable(game, ledger),
+    ...undrawableLives(game.scene),
     ...sharedLatches(game, ir),
   ];
   if (diagnostics.length > 0) throw new P1Error(diagnostics);
