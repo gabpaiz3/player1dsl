@@ -91,6 +91,8 @@ const MAX_ICONS = 3;
 const MAX_LIVES_DIGIT = 9;
 /** The controls whose fire button can start a new game (E702). */
 const FIRE_CONTROLS = ['joystick1', 'joystick2'] as const;
+/** What a band needs under the y of its glyphs: their eight rows and a line to clear them. */
+const GLYPH_LINES = DIGIT_HEIGHT + 1;
 /** What the console shows of a colour byte: bit 0 of a colour register is not connected. */
 const SHOWN_COLOUR = 0xfe;
 /** The one line of a `run out` rule, in E247's and E249's hints. */
@@ -714,6 +716,7 @@ class Checker {
     }
 
     this.checkCounters(scores);
+    this.livesHeight(decl);
 
     // The remainder can only be given to one band, so two open bands is not a
     // preference the compiler can resolve -- it is an ambiguity.
@@ -1122,8 +1125,8 @@ class Checker {
         'E251',
         `lives "${decl.name}" are in band "${band.name}", which is not the scene's first`,
         decl.span,
-        `put them in band "${first.name}": a game over turns their band's background its ` +
-          'colour, and that can only start at the top of the picture',
+        `${this.firstBand(decl, first, scene)}: a game over turns their band's background ` +
+          'its colour, and that can only start at the top of the picture',
       );
     }
     this.position(decl.x, decl.y, decl.span);
@@ -1165,6 +1168,54 @@ class Checker {
     };
   }
 
+  /**
+   * E251's way out: the scene's first band if the lives can go in it, and a new one above
+   * it if not. Beside lanes there is no second band to add (E231).
+   */
+  private firstBand(decl: LivesDecl, first: BandDecl, scene: SceneDecl): string {
+    const scores = first.items.filter((item) => item.kind === 'score' || item.kind === 'lives');
+    const full = scores.length > 1;
+    const [beside] = scores;
+    const y = beside?.y ?? decl.y;
+    const room = first.height !== null && first.height >= y + GLYPH_LINES;
+    if (scene.lanes.length === 0 && (full || !room || scores.length < first.items.length)) {
+      return (
+        `put them in a band of scores with a height of at least ${decl.y + GLYPH_LINES}, ` +
+        `above band "${first.name}"`
+      );
+    }
+    return (
+      `put them in band "${first.name}"` +
+      (full ? ' in place of one of its scores' : '') +
+      (y === decl.y ? '' : `, at y ${y}, level with what is there`)
+    );
+  }
+
+  /**
+   * E253: lives in a band with no height. Such a band of scores is given no lines, not the
+   * ones left over. Beside lanes it is E502 whatever it holds. Anything else in the band is
+   * E511's: a band with an actor or a playfield does take what is left.
+   */
+  private livesHeight(scene: SceneDecl): void {
+    if (scene.lanes.length > 0) return;
+    for (const band of scene.bands) {
+      const lives = band.items.find((item) => item.kind === 'lives');
+      if (!lives || band.height !== null) continue;
+      if (band.items.some((item) => item.kind !== 'score' && item.kind !== 'lives')) continue;
+      const others = scene.bands.filter((other) => other !== band);
+      const field = others.find((other) => other.items.some((item) => item.kind === 'actor'));
+      this.report(
+        'E253',
+        `lives "${lives.name}" are in band "${band.name}", which has no height and so no lines`,
+        lives.span,
+        `give band "${band.name}" a height of at least ${lives.y + GLYPH_LINES} lines` +
+          (field && others.every((other) => other.height !== null)
+            ? `, and leave the height out of band "${field.name}", which takes what is left`
+            : ''),
+      );
+    }
+  }
+
   /** E243. True when the count is one that can be shown. */
   private livesStart(decl: LivesDecl, most: number): boolean {
     if (decl.start >= 1 && decl.start <= most) return true;
@@ -1193,6 +1244,12 @@ class Checker {
     }
     if (sprite.width !== ICON_WIDTH) {
       refuse(`icon "${name}" is ${sprite.width} pixels wide`, 'an icon is 8 pixels wide');
+    }
+    if (sprite.rows.every((row) => row === 0)) {
+      refuse(
+        `icon "${name}" has nothing drawn in it, so no life would show`,
+        'draw at least one pixel of it, with an X',
+      );
     }
     if (sprite.height > DIGIT_HEIGHT) {
       refuse(

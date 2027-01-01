@@ -78,8 +78,9 @@ export interface FrameOptions {
    * blank instead would report the previous frame's -- a delay the reference
    * kernel does not have, and one the golden would see.
    *
-   * Spends no scanline of its own: overscan's 30 WSYNC loop follows it, and
-   * these lines share the line that loop's first WSYNC ends.
+   * Starts partway through a line, not at cycle 0: the kernel's closing code
+   * and `overscanStart()` have already run on it. A caller whose first fragment
+   * does not fit beside them opens with a WSYNC, and counts it below.
    */
   readonly overscan?: readonly string[];
 
@@ -147,6 +148,17 @@ export function vblankTail(blankRemaining: number): string[] {
     '    sta WSYNC',
     '    sta VBLANK              ; blanking off; the visible region starts here',
   ];
+}
+
+/**
+ * The code the frame driver emits between the kernel and the overscan rules.
+ *
+ * Exported for the reason `vsyncEnd` is: it has no WSYNC, so the kernel's
+ * code after its own last WSYNC and this share a line with what follows. The
+ * compiler costs them together and ends the line first when it must.
+ */
+export function overscanStart(): string[] {
+  return ['    lda #2', '    sta VBLANK              ; blanking on'];
 }
 
 /**
@@ -223,8 +235,7 @@ export function emitFrame(options: FrameOptions): string[] {
     ...kernel,
     '',
     `; --- overscan: ${NTSC_OVERSCAN_LINES} lines ---`,
-    '    lda #2',
-    '    sta VBLANK              ; blanking on',
+    ...overscanStart(),
     ...overscan,
     ...wsyncLoop(overscanRemaining, '.overscan'),
     '    jmp MainLoop',
