@@ -32,9 +32,9 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-1753 tests across 88 files (47 of them skipped where DASM has not been run), regenerated from
-the suite's JSON report on 2026-12-22, at lane crossing's phase F after its review. It had said
-1748 at phase F's first push, 1510 across 82 at
+1912 tests across 92 files (47 of them skipped where DASM has not been run), regenerated from
+the suite's JSON report on 2027-01-01, at phase 2 of lives and game over. It had said 1753 across 88
+on 2026-12-22, at lane crossing's phase F after its review, 1748 at phase F's first push, 1510 across 82 at
 phase E, and 1366 across 79 earlier the same day, and 1225 across 73 on 2026-12-20, before lane
 crossing's phase C, which added files and left the line; 1207 before the third batch of follow-ups, 1189 before the second, 1188 before rally's new serve added one, 1165 across 72 and 1155 across 71 earlier the same day, 782
 across 59 on 2026-12-19, and 116 across 14 before that,
