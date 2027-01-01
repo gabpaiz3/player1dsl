@@ -40,7 +40,8 @@ The keys are Stella's defaults. Fire does nothing while you are playing.
 
 ## Change the lives
 
-These lines of `frog-crossing.p1` are everything the lives need:
+These lines of `frog-crossing.p1` are the lives. In another game they also need the sprite and the
+two colours they name:
 
 ```p1
     lives frogs at (92, 2) start 3 icon frog color green
@@ -61,8 +62,8 @@ when frogs run out:
 
 ## A mistake worth making
 
-Give yourself a fourth life, by changing `start 3 icon frog` to `start 4 icon frog`, and run
-`p1 check`:
+Give yourself a fourth life, by changing `start 3 icon frog` to `start 4 icon frog`, and run the
+`check` command above:
 
 ```text
 E243 lives "frogs" start at 4
