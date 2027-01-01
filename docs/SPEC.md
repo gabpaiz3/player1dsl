@@ -928,6 +928,11 @@ whose first rule is long can now take one line more, because the charge is a rul
 what it runs. It is still 262 lines, unless it already used all 36 lines: then it is now refused (`E705`),
 and fewer actions in its first rule give the line back.
 
+The reset ends on a `WSYNC` (2027-01-01), so the first vertical sync starts at the same cycle of a line in
+every game and the first whole frame after power-on is 262 lines like the rest. Before that it was 263 when
+the set-up code happened to end a few cycles before the end of a line. The line belongs to the power-on
+frame, which is as long as the set-up needs and is charged to no region.
+
 A game with a `run out` rule has two arms in each region, one for play and one for while it is over, and
 a test of `gameOver` before them. The arm that is short is padded with `WSYNC`s, so both take the same
 lines whatever happens. An arm whose first line does not fit beside the opening and the test takes the

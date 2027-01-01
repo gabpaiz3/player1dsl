@@ -1898,16 +1898,35 @@ HUD's 12 or 24, and the frog is placed at x + 3 for every x from 0 to 149.
 **With the restore left out**, red runs 14 lines in `frog-lives`, where the lanes' own black line ends it,
 and down all 192 in `rally-lives`.
 
-**The first whole frame after power-on can read 263 lines.** The reset clears memory through `WSYNC`, so
-the first `sta VSYNC` lands at a cycle that depends only on the length of the set-up code, 5 cycles for
-each non-zero start value. The first `sta WSYNC` completes 5 cycles after it. When the `VSYNC` write
-completes on cycles 72 to 75, that `WSYNC` falls on the next line, and the frame, counted in lines begun,
-is one longer. Measured by padding `rally-lives`' reset with `nop`s: 33 give 262, 34 and 35 give 263, 36
-give 262 again. From `VSYNC` on to `VSYNC` on that frame is 262 lines and 13 to 16 cycles. At any other
-landing it is between 59 cycles short of 262 lines and 12 over, because the first `WSYNC` ends a line
-already begun. So the power-on frame is uneven in every build, by less than a line. No committed ROM does it,
-but an ordinary game can: `frog-crossing` with the cars at 20, 40 and 60 moved to 0 stores three values
-fewer, its first `WSYNC` lands on cycle 4, and that frame reads 263. Every later frame is 262.
+**The first whole frame after power-on could read 263 lines, until 2027-01-01.** The reset clears memory
+through `WSYNC`, so the first `sta VSYNC` landed at a cycle that depended only on the length of the set-up
+code, 5 cycles for each non-zero start value. The first `sta WSYNC` completes 5 cycles after it. When the
+`VSYNC` write completed on cycles 72 to 75, that `WSYNC` fell on the next line, and the frame, counted in
+lines begun, was one longer. Every later frame was 262.
+
+The reset now ends on a `sta WSYNC` of its own, so the `VSYNC` write completes on cycle 5 in every game.
+MEASURED by padding the reset of `frog-crossing` (full and `--static`), `rally` and `tank-arena` with 0 to 77
+cycles, which lands the write on each of the 76 cycles once (`power-on-frame.test.ts`):
+
+| | Without the `WSYNC` | With it |
+|---|---|---|
+| The write completes on | 1 to 76, each once | 5, always |
+| First whole frame, landing on 72 to 75 | **263** | not reachable |
+| First whole frame, any other landing | 262 | 262 |
+| `frog-crossing`, `VSYNC` on to `VSYNC` on, against 262 lines | 59 cycles short to 16 over | 7 over |
+
+The 7 are there because later frames' write completes on cycle 12, after the overscan loop's last `dex`, `bne`
+and `jmp`. A longer set-up only lengthens the power-on frame: 10 lines more there, and 262 after it. The most
+a game can have is 8.2 lines, derived: 120 bytes of RAM at 5 cycles, three registers and the lane pointers.
+
+This was first measured with `frog-crossing`'s cars at 20, 40 and 60 moved to 0. That was the example without
+lives, `tests/fixtures/p1/frog-crossing-surface.p1` now, where it still held: cycle 75 and 263. The example
+has one more value to set since it got lives, so those three land it on cycle 4 and 262 lines, and the car at
+80 has to move too to reach 75.
+
+**The hand-written kernels have no such `WSYNC`, and none reads 263.** The write completes on cycle 76 in
+`tank-arena.asm`, `field.asm` and `lanes.asm`, and on 66 in `lanes-no-hud.asm`. 76 is one cycle clear of the
+fault, so a change to one of their resets has to be measured.
 
 ## What is still unmeasured
 

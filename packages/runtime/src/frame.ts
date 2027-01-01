@@ -52,7 +52,10 @@ export interface FrameOptions {
    * Two things assigning addresses is two answers to which byte is free.
    */
   readonly ram: readonly string[];
-  /** Assembly lines run once at reset, after RAM and the TIA are cleared. */
+  /**
+   * Assembly lines run once at reset, after RAM and the TIA are cleared. Any
+   * length: the driver ends their last line before the first vertical sync.
+   */
   readonly init: readonly string[];
   /** Assembly lines for per-frame setup, run inside vertical blank. */
   readonly setup: readonly string[];
@@ -227,6 +230,11 @@ export function emitFrame(options: FrameOptions): string[] {
     '    sta $00                 ; x wrapped past 0; clear location $00 too',
     '',
     ...init,
+    // `init` is as long as the game has values to set, so it ends at any cycle.
+    // Without this, a VSYNC write completing on cycles 72 to 75 pushed the
+    // WSYNC after it onto the next line, and the first whole frame was 263
+    // lines (power-on-frame.test.ts). The line it ends is the power-on frame's.
+    "    sta WSYNC               ; end the reset's line, so VSYNC always starts at the same cycle",
     '',
     'MainLoop',
     `; --- vertical sync: ${NTSC_VSYNC_LINES} lines ---`,
