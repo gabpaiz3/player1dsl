@@ -555,6 +555,19 @@ describe('E253: the band the lives are in has a height', () => {
     ).toEqual([]);
   });
 
+  /** A band with an actor takes what is left, so a height would not help: following E253 gave E511. */
+  it('leaves lives among actors to E511, which says where they go', () => {
+    const noHud = [`  band hud height 12:\n`, `    ${P0}\n`, `    ${TRIES}\n`, '  score p0 += 1\n'];
+    const text = edit(
+      noHud.reduce((source, gone) => edit(source, gone, ''), RALLY),
+      '  band field:\n',
+      `  band field:\n    ${TRIES}\n`,
+    );
+    const found = refusals(() => checked(text));
+    expect(found.map((d) => d.code)).toEqual(['E511']);
+    expect(found[0]?.hint).toContain('a band of their own');
+  });
+
   it('leaves a band over lanes to E502, which says the same', () => {
     const text = edit(FROG, 'band hud height 12:', 'band hud:');
     expectRefused(text, ['E502', 'band hud:', 'give the band a height']);

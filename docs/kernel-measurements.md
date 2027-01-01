@@ -1763,7 +1763,7 @@ completes on cycle 19 on the wrap path and 18 otherwise. Predicted clocks 54 and
 | Hop gate, with `hopArrived` | 49 | 29 | 93 | **93** |
 | Vertical hop, with `hopArrived` | 60 | 32 (down, moved) | 102 | **102** |
 | `when frog reaches goal` with `score p0 += 1` and `returns` | 40 | 33 (score wraps) | 105 | **105** on a wrap, **102** otherwise |
-| `when frog hits traffic` with `score p1 += 1`, `returns` and `CXCLR`, overscan's first line | 56 (+5 uncharged from the `VBLANK` write) | measured only | measured only | **144**: the store completes on cycle 49, re-derived as 5 + 3 (`bit CXPPMM` is zero page) + 2 + 3 + 2 + 15 + 10 + 3 + 3 + 3 |
+| `when frog hits traffic` with `score p1 += 1`, `returns` and `CXCLR`, overscan's first line | 56, and 61 with the `VBLANK` write before it (costed together since 2026-12-31, see below) | measured only | measured only | **144**: the store completes on cycle 49, re-derived as 5 + 3 (`bit CXPPMM` is zero page) + 2 + 3 + 2 + 15 + 10 + 3 + 3 + 3 |
 
 The hop's lines are measured on the reference with only `frog hops with joystick1 within road`:
 the gate, the vertical hop and the sideways hop on frame lines 4, 5 and 6. **The vertical hop's
@@ -1784,6 +1784,25 @@ alike:
 
 At 31 traffic lanes the same scene is `E705`: "the frame's rules need 34 scanlines on top of
 positioning's 3". Overscan is 1 line of 30 in every lanes scene with a hits rule.
+
+**Overscan's first line, after twelve ways a picture can end** (2026-12-31). There may be others. The first `hits` rule
+starts after the kernel's closing code and the `VBLANK` write (`lda #2 / sta VBLANK`, 5 cycles).
+Predicted by hand and read back from the emitted text, alike. The last column is `observed`: the
+longest rule the compiler admitted before the two were costed together, run through a contact.
+
+| The picture ends with | Closing code | With the `VBLANK` write | The longest rule admitted then |
+|---|---|---|---|
+| a wall, or scores with two lines under them | `dex`, `bne` falling through: 6 | 11 | 262 |
+| a wall one line thick, or scores with one line under them | none | 5 | 262 |
+| a field of one sprite or of a ball alone, or one score with no line under it | one GRP or `ENABL` cleared: 5 | 10 | 262 |
+| a field of two sprites, or two scores with no line under them | two GRPs cleared: 8 | 13 | **263** on the contact frame |
+| a field of one sprite and a ball | one GRP and `ENABL` cleared: 8 | 13 | **263** on the contact frame |
+| a field of two sprites and a ball | two GRPs and `ENABL` cleared: 11 | 16 | **263** on the contact frame |
+| lanes | none | 5 | 262 |
+
+Lanes fitted: 74 cycles together. The other rows marked 262 were over a line on paper, 78 to 84
+cycles, and held because a rule's cost adds both of its arms and only one runs. Over 76 cycles together, the
+rules now start on the next line.
 
 **The no-HUD `HMOVE` line with rules.** With 10 rule lines before positioning, the crosser's
 `HMOVE` line moves from frame line 6 to 16 and its cycles do not change: its `WSYNC` at clock

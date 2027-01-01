@@ -1193,13 +1193,15 @@ class Checker {
 
   /**
    * E253: lives in a band with no height. Such a band of scores is given no lines, not the
-   * ones left over. Beside lanes it is E502 whatever it holds.
+   * ones left over. Beside lanes it is E502 whatever it holds. Anything else in the band is
+   * E511's: a band with an actor or a playfield does take what is left.
    */
   private livesHeight(scene: SceneDecl): void {
     if (scene.lanes.length > 0) return;
     for (const band of scene.bands) {
       const lives = band.items.find((item) => item.kind === 'lives');
       if (!lives || band.height !== null) continue;
+      if (band.items.some((item) => item.kind !== 'score' && item.kind !== 'lives')) continue;
       const others = scene.bands.filter((other) => other !== band);
       const field = others.find((other) => other.items.some((item) => item.kind === 'actor'));
       this.report(

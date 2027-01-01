@@ -39,6 +39,7 @@ import {
   NTSC_VBLANK_LINES,
   type ObjectBinding,
   type ObjectDraw,
+  overscanStart,
   PLAYFIELD_BIT_PIXELS,
   POSITIONABLE_X_MAX,
   POSITIONING_OFFSET,
@@ -91,7 +92,10 @@ export interface BuildResult {
   readonly source: string;
   readonly ledger: Ledger;
   readonly budget: CycleBudget;
-  /** Overscan's rule lines, as charged: one per collision rule's fragment (Decision 8). */
+  /**
+   * Overscan's lines, as charged: one per collision rule's fragment (Decision 8),
+   * and one for the picture's closing code when the first does not fit beside it.
+   */
   readonly overscanLines: number;
 }
 
@@ -382,6 +386,48 @@ function afterGlyphPointers(setup: readonly string[]): string[] {
     throw new Error('the positioning routine no longer carries its PosObjectX label');
   }
   return throughWsync([...setup.slice(0, call + 1), ...routine.slice(label + 1)]);
+}
+
+/**
+ * What runs on overscan's first line before the first rule: the kernel's code
+ * after its last WSYNC, then the frame driver's `VBLANK` write.
+ *
+ * READ from the kernel rather than listed by how a scene can end, because they
+ * differ: a field clears its GRPs there (and ENABL, with a ball), a wall falls
+ * out of its counted loop, and a lane leaves nothing. The last WSYNC in the
+ * text is the last one to run, since no kernel branches back past its end.
+ */
+export function beforeOverscanRules(kernel: readonly string[]): string[] {
+  const end = kernel.map((l) => l.split(';')[0]?.trim()).lastIndexOf('sta WSYNC');
+  if (end < 0) throw new Error('the kernel has no WSYNC, so nothing says where its picture ends');
+  return [...kernel.slice(end + 1), ...overscanStart()];
+}
+
+/**
+ * The WSYNC that gives overscan's rules a fresh line, or nothing when the first
+ * fits on the line `before` is already on.
+ *
+ * Until 2026-12-31 nothing costed the two together. Rally's first rule could be
+ * 76 cycles long after 16 cycles of `before`, and the frame was 263 lines each
+ * time the puck met paddle 0. A second line is always enough for a game that
+ * builds: `build` calls `ruleLines` after this, and it refuses a rule that does
+ * not fit a line by itself (E706). Chosen here from the worst case, so the
+ * frame's length cannot depend on a contact. The caller charges the line.
+ */
+function overscanLineBreak(
+  before: readonly string[],
+  rules: readonly string[],
+  zeroPage: ReadonlySet<string>,
+): string[] {
+  const first = (code: readonly string[]) =>
+    fragmentCosts(code, { zeroPage }).fragments[0]?.cycles ?? 0;
+  if (first([...before, ...rules]) <= CPU_CYCLES_PER_SCANLINE) return [];
+  const wsync = '    sta WSYNC               ; the first rule would overrun this line';
+  const cycles = first([...before, wsync]);
+  if (cycles > CPU_CYCLES_PER_SCANLINE) {
+    throw new Error(`the picture's closing code runs ${cycles} cycles, more than a line holds`);
+  }
+  return [wsync];
 }
 
 /** No source span: the composer's own refusals are not about one token. */
@@ -1396,7 +1442,12 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
   // actions produced a 263-line frame the moment one did not.
   const positioning = positionLines(vblankBindings.length);
   const blankRuleLines = ruleLines(rules.blank, ram, 'vertical-blank');
-  const overscanRuleLines = ruleLines(rules.overscan, ram, 'overscan');
+  const overscanBreak = overscanLineBreak(
+    beforeOverscanRules(kernel),
+    rules.overscan,
+    new Set(ram.slots.keys()),
+  );
+  const overscanLines = ruleLines(rules.overscan, ram, 'overscan') + overscanBreak.length;
 
   // A lanes block's leftovers are undone first, on vertical blank's first
   // line, which the clean-up ends and is charged (decision 3).
@@ -1428,17 +1479,18 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     vblankHmoveLine(lead, NTSC_VBLANK_LINES - setupLines, new Set(ram.slots.keys()));
   }
 
-  if (overscanRuleLines >= NTSC_OVERSCAN_LINES) {
+  if (overscanLines >= NTSC_OVERSCAN_LINES) {
     throw new P1Error([
       {
         code: 'E705',
         message:
-          `the frame's collision rules need ${overscanRuleLines} scanlines and overscan ` +
+          `the frame's collision rules need ${overscanLines} scanlines and overscan ` +
           `is only ${NTSC_OVERSCAN_LINES}`,
         span: { file: '<budget>', offset: 0, length: 0, line: 1, column: 1 },
         hint:
           'collision rules run in overscan, because a latch read in vertical blank would ' +
-          "report the PREVIOUS frame's contact. A rule spends ceil(cycles / 76) lines.",
+          "report the PREVIOUS frame's contact. Each rule spends one line, and the first " +
+          'spends one more when it does not fit beside the code that ends the picture.',
       },
     ]);
   }
@@ -1448,8 +1500,8 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     init,
     setup: [...cleanup, ...rules.blank, ...glyphs.code, ...setup],
     setupLines,
-    overscan: rules.overscan,
-    overscanLines: overscanRuleLines,
+    overscan: [...overscanBreak, ...rules.overscan],
+    overscanLines,
     kernel,
     data,
   }).join('\n');
@@ -1468,7 +1520,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
       throw new Error(`the lane kernel is misplaced: ${misplaced.join('; ')}`);
   }
 
-  return { rom, source: `${source}\n`, ledger, budget, overscanLines: overscanRuleLines };
+  return { rom, source: `${source}\n`, ledger, budget, overscanLines };
 }
 
 /**
