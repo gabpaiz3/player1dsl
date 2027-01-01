@@ -20,7 +20,7 @@ export const SCREEN_WIDTH = 160;
  * puts an object" (players, x + 3), and the `collide-ball` sweep (ball, x + 2).
  * A score digit is a player object.
  */
-const PLAYER_DRAW_OFFSET = 3;
+export const PLAYER_DRAW_OFFSET = 3;
 const BALL_DRAW_OFFSET = 2;
 
 /**

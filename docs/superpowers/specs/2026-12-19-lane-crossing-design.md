@@ -306,7 +306,7 @@ Each phase is one branch with an independent review, and updates `SPEC.md` for w
 | C | Catalog entries, the line ledger, and the emitted lane kernel, held to B's reference | After A and B |
 | D | Rules: wrapping traffic, hops, `reaches`, `returns` | The lowering and its cycle tests can run beside C. Its behaviour tests need C |
 | E | `examples/frog-crossing`, behaviour tests from the trace, and a Stella review with the user | After C and D |
-| F | The playtester's interpreter, its input plans and the variants | Written from this document and not from the compiler, by someone other than C's and D's builder. Today's plans hold a direction for long runs, which is one hop each |
+| F | The playtester's interpreter, its input plans and the variants | Written from this document and not from the compiler, by someone other than C's and D's builder. Today's plans hold a direction for long runs, which is one hop each. **Done 2026-12-21:** the interpreter, the lane geometry and the hop plans were built by a builder who saw neither the compiler's lanes code nor its emitted assembly, and agree with the ROM on every frame of the surface and reference fixtures and every named variant; 17 ROM edits and 9 interpreter mutants are each caught. `npm run variants` plays edited games |
 | G | The golden, and a simulated player for the fifth check | After E and F |
 
 **`tank-arena` and `rally` must stay byte-identical throughout.**

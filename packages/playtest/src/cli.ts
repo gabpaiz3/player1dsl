@@ -2,7 +2,15 @@ import { readFileSync } from 'node:fs';
 import { compile, formatFailure, type Subject, soak } from './play.ts';
 
 export const FRAMES_A_SEED = 2000;
-const CORPUS = ['examples/tank-arena/tank-arena.p1', 'tests/fixtures/p1/rally-surface.p1'];
+/**
+ * One fixture a game, the one that is that game's example's ROM: `examples/rally` and
+ * `examples/frog-crossing` are held to the same assembly as their surface fixtures.
+ */
+const CORPUS = [
+  'examples/tank-arena/tank-arena.p1',
+  'tests/fixtures/p1/rally-surface.p1',
+  'tests/fixtures/p1/frog-crossing-surface.p1',
+];
 
 /**
  * Long local runs: `npm run playtest -- [--frames N] [--seed S] [file.p1 ...]`.

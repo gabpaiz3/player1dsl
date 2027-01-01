@@ -8,11 +8,17 @@ game that compiles, assembles, runs, holds a 262-line frame and does the wrong t
 npm run playtest                                  # 50,000 frames of each corpus game
 npm run playtest -- --frames 200000 --seed 40     # longer, from another seed
 npm run playtest -- path/to/game.p1               # any game
+npm run variants                                  # variants of the lanes game, below
 ```
 
-CI plays 2,000 frames of each corpus game (`examples/tank-arena/tank-arena.p1` and
-`tests/fixtures/p1/rally-surface.p1`) from one fixed seed. `examples/rally` is left out because
-`rally-behaviour.test.ts` holds it to the same assembly as that fixture, so it is the same ROM.
+CI plays 2,000 frames of each corpus game (`examples/tank-arena/tank-arena.p1`,
+`tests/fixtures/p1/rally-surface.p1` and `tests/fixtures/p1/frog-crossing-surface.p1`, the
+lane-crossing design's example) from one fixed seed, and 2,000 of
+`tests/fixtures/p1/frog-crossing-reference.p1`, whose uneven heights, lane with no traffic in the
+middle and art that is not its own upside-down image the example lacks. `examples/rally` is left out
+because `rally-behaviour.test.ts` holds it to the same assembly as that fixture, so it is the same
+ROM. The lane-crossing example is left out because phase E's behaviour test holds it to the same
+assembly as the surface fixture.
 
 A failure prints the seed and the number of frames the plan was for (the last run's input depends
 on both), the frame, the staged start, the input so far, and what was expected against what was
@@ -26,12 +32,14 @@ rather than whether its ROM is right.
 | File | Does |
 |---|---|
 | `geometry.ts` | Where things are drawn, and so how far they may move. `topLine` is the one mapping from a `.p1` y to a screen line. |
-| `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. |
+| `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. For a lanes game, traffic, hops, `reaches`, `returns` and `CROSSER hits traffic`, read from the lane-crossing design and SPEC 4.4, never from the lowering. |
+| `lanes-geometry.ts` | Where a lanes block draws: each lane's lines from the ledger, the sizes the `.p1` gives them, art centred in its lane, each copy of a car wrapping at 160, every line's background, and whether the crosser touches a car by the interpreter's own pixels. |
 | `picture.ts` | Lays out the picture a state should give, and compares it with the one drawn. |
 | `observe.ts` | Reads one frame out of the emulator, and documents the observation point. |
-| `input.ts` | Seeded input: directions held for long runs, and runs staged on and beside every bound, in every corner; every pair of actors that can set the collision latch a `hits` rule reads, in whichever band; and each `hits` pair meeting on the very frame an edge rule fires. |
+| `input.ts` | Seeded input. For a lanes game, hops: a press, then the stick centred, and runs staged on every wrap, hop bound, lane bound and combination of stick bits, and into every car. Otherwise directions held for long runs, and runs staged on and beside every bound, in every corner; every pair of actors that can set the collision latch a `hits` rule reads, in whichever band; and each `hits` pair meeting on the very frame an edge rule fires. |
 | `play.ts` | Steps the two together and reports the first frame they disagree. |
 | `cli.ts` | The command above. |
+| `variants*.ts` | Variants of a lanes game, each agreeing or refused with a `P1Error`: [below](#variants-of-a-lanes-game). |
 | `simulate*.ts`, `statistics.ts` | The simulated players, below. |
 
 **A disagreement is a finding.** Settle it from `docs/SPEC.md` and the design docs, then fix
@@ -53,6 +61,15 @@ whichever side is wrong. Never tune the interpreter until the two agree.
   blanked.
 - **Sizes:** the ledger gives each band the height the `.p1` gives it, and its rows cover lines 40
   to 231 once each.
+- **A lanes game**, the same every frame: every traffic x, the crosser's x, lane and held flag, the
+  contact flag and the scores in RAM (not `hopArrived`, the lowering's own byte); the crosser drawn
+  in its own lane only and every copy of every car, each pixel wrapped at 160, art centred in its
+  lane with an odd spare row below; each lane's colour on every one of its lines, a boundary's
+  first line in the lane above's colour and its second black, and after a HUD two lines of the
+  background and one black (with none, one line of the background); and the ledger's lane sizes
+  held to the `.p1`: the entry, a two-line boundary before each lane with traffic and nowhere
+  else, authored heights, the spare lines on the last unsized lane, and the lanes in order from
+  the top.
 
 ## Inputs it shares with what it checks
 
@@ -62,9 +79,11 @@ An error in one of these is invisible to it.
   the RESPONSE to a collision, not the overlap. One reading of its own is laid on top: only
   overlap on the lines of the actors' own band counts, because the same TIA objects draw the score
   digits, and two digits touching are not `tank0 hits tank1` (SPEC 4.3). Two actors of different
-  bands never hit.
+  bands never hit. A lanes crosser's hit counts on the lanes block's lines only, and on P0 and P1,
+  which `layout` binds to the crosser and `traffic`.
 - **The game IR** comes from the parser and checker. A rule they misread is misread for both.
-- **The ledger's line ranges**, beyond the authored sizes above, and **which TIA object draws whom**
+- **The ledger's line ranges**, beyond the authored sizes above (for a lanes block, which lines
+  each lane, boundary and the entry take, beyond what the `.p1` and the design fix), and **which TIA object draws whom**
   are the compiler's claims. The ROM is held to them, but nothing here says they were the right
   choice: how many lines the boundary between two bands takes, for one.
 - **The digit font** is the runtime's own data, so a digit changed in the font's source is changed
@@ -86,7 +105,10 @@ An error in one of these is invisible to it.
   up only if it changes what is drawn.
 - **Sound, console switches, and fire buttons.**
 - **States a game cannot reach:** nothing is staged outside its bounds, and two opposite
-  directions are never held.
+  directions are never held by a `move`. A hop is the exception: SPEC 4.4 says how it resolves
+  opposite bits, up over down and left over right, so the lanes plan stages them, though no
+  joystick can. A lanes plan also stages places no play reaches but the SPEC defines, such as the
+  crosser at x 7 or 142, off its 8-pixel lattice.
 - **Some meetings it does not stage on purpose**, so only open play can find them: a hit on the
   frame of an edge contact where the actor that reaches the edge moves on one axis only, or where
   nothing is written about that edge; and two actors that only a rule's own assignments ever move.
@@ -188,6 +210,25 @@ verdict is about games of the length it plays: an unfair opening weighs more in 
 
 CI plays a few points, and games it must turn down: one paddle a single line tall, on each side in
 turn, and paddles that ignore the sticks. Those are `.p1` files that compile, not edited ROMs.
+
+## Variants of a lanes game
+
+```bash
+npm run variants                                          # the design's example, 10 pairs
+npm run variants -- path/to/lanes.p1 --count 40 --seed 3  # more, from another seed
+npm run variants -- --frames 2000                         # each played longer than its staged runs
+```
+
+The fourth check: every edit of a lanes game either agrees, frame for frame, or is refused with a
+`P1Error`. Any other error, or a disagreement, is a failure. The edits are the design's list,
+fewer and more lanes, a lane emptied in the middle, all traffic one way, taller and one-sided art,
+other speeds, copies and x's, no counters and one, heights, and the rules changed. It plays named
+variants first, then seeded pairs of edits, each over its seed's staged runs (`--frames 0`, the
+default). The named variants are written for the design's example; on another lanes game, one with
+nothing to edit (lane 4's traffic, say, where lane 4 has none) is left out and named. A pair of edits
+that changes nothing, or gives the base game back, is drawn again. It exits 0 only if none failed and at least three agreed with a rule that scores, hits or
+reaches firing. CI plays twelve named variants and the five refusals
+(`playtest-lanes-variants.test.ts`).
 
 ## Games the compiler once got wrong
 

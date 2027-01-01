@@ -4,12 +4,20 @@
  */
 
 import { assembleSource } from '@player1dsl/assembler';
-import { build, check, type GameIr, type Ledger, layout } from '@player1dsl/compiler';
+import {
+  build,
+  check,
+  type GameIr,
+  type Ledger,
+  type LedgerRow,
+  layout,
+} from '@player1dsl/compiler';
 import { type FrameResult, Machine, Present } from '@player1dsl/emulator';
 import { parse } from '@player1dsl/parser';
 import { drawableLines } from './geometry.ts';
 import { plan, type Run, swcha } from './input.ts';
 import { IDLE, Interpreter, type Stick, type Sticks } from './interpreter.ts';
+import { lanesBlockLines } from './lanes-geometry.ts';
 import { FRAME_LINES, type Observed, overlaps, Recorder } from './observe.ts';
 import { type Bindings, type Disagreement, Picture } from './picture.ts';
 
@@ -109,6 +117,27 @@ export function valueIn(ram: Uint8Array, { at, signed }: Pick<Slot, 'at' | 'sign
 
 const IDLE_STICKS: Sticks = { joystick1: IDLE, joystick2: IDLE };
 
+/**
+ * How a run builds its two readings. A test hands in a subclass with one meaning
+ * flipped, to show the cross-check can fail on the interpreter's side.
+ */
+export interface PlayOptions {
+  readonly interpreter?: (game: GameIr, rows: readonly LedgerRow[]) => Interpreter;
+  readonly picture?: (game: GameIr, rows: readonly LedgerRow[], bindings: Bindings) => Picture;
+}
+
+/**
+ * Whether the crosser touched a car: P0 and P1 sharing a pixel on the lanes block's
+ * lines only. SHARED INPUT: the overlap is the emulator's. INTERPRETATION: the HUD's
+ * digits are drawn by the same two objects, and two digits touching are not a hit
+ * (SPEC 4.3), so its lines do not count. The crosser is P0 and the traffic P1 (design,
+ * "How it maps to the hardware"), which the picture holds the ROM to.
+ */
+export function crosserHit(presence: Uint8Array, rows: readonly LedgerRow[]): boolean {
+  const { first, last } = lanesBlockLines(rows);
+  return overlaps(presence, Present.P0, Present.P1, first, last);
+}
+
 /** A ROM and the interpreter, stepped together. */
 class Pair {
   readonly interpreter: Interpreter;
@@ -116,14 +145,25 @@ class Pair {
   private readonly recorder: Recorder;
   private readonly slots: readonly Slot[];
 
-  constructor(private readonly subject: Subject) {
+  constructor(
+    private readonly subject: Subject,
+    powerOn: Sticks = IDLE_STICKS,
+    options: PlayOptions = {},
+  ) {
     const { game, ledger, bindings } = subject;
-    this.interpreter = new Interpreter(game, ledger.rows);
-    this.picture = new Picture(game, ledger.rows, bindings);
+    this.interpreter = (options.interpreter ?? ((g, r) => new Interpreter(g, r)))(
+      game,
+      ledger.rows,
+    );
+    this.picture = (options.picture ?? ((g, r, b) => new Picture(g, r, b)))(
+      game,
+      ledger.rows,
+      bindings,
+    );
     this.recorder = new Recorder(new Machine(subject.rom));
     this.slots = slotsOf(subject);
-    this.recorder.frame(swcha(IDLE_STICKS)); // frame 0: reset. No rule runs.
-    this.step(IDLE_STICKS); // frame 1: played by both, not compared.
+    this.recorder.frame(swcha(powerOn)); // frame 0: reset. No rule runs.
+    this.step(powerOn); // frame 1: played by both, not compared.
   }
 
   /** Write the same state into the ROM's RAM and the interpreter. */
@@ -147,7 +187,9 @@ class Pair {
     // about no other pair. The same two TIA objects also draw the
     // score digits, and SPEC 4.3 has a latch stand for a pair of actors only while
     // they have those objects to themselves; digits touching are not a hit.
+    const crosser = game.scene.lanes?.crosser.name;
     interpreter.afterPicture((a, b) => {
+      if (a === crosser && b === 'traffic') return crosserHit(seen.presence, ledger.rows);
       const band = game.scene.actors.find((actor) => actor.name === a)?.band ?? '';
       const { first, last } = drawableLines(ledger.rows, band);
       return overlaps(seen.presence, picture.objectOf(a), picture.objectOf(b), first, last);
@@ -184,8 +226,8 @@ function showLength(r: FrameResult): string {
 }
 
 /** Play one run from reset, comparing every frame, up to the first that is wrong. */
-export function play(subject: Subject, run: Run): RunResult {
-  const pair = new Pair(subject);
+export function play(subject: Subject, run: Run, options: PlayOptions = {}): RunResult {
+  const pair = new Pair(subject, run.powerOn, options);
   const { events } = pair.interpreter;
   if (run.start) pair.stage(run.start);
   for (const [i, sticks] of run.input.entries()) {
@@ -204,12 +246,17 @@ export interface SoakResult extends RunResult {
 }
 
 /** Play `frames` frames planned from `seed`, stopping at the first failure. */
-export function soak(subject: Subject, seed: number, frames: number): SoakResult {
+export function soak(
+  subject: Subject,
+  seed: number,
+  frames: number,
+  options: PlayOptions = {},
+): SoakResult {
   const events = new Map<string, number>();
   let played = 0;
   let runs = 0;
   for (const run of plan(subject, seed, frames)) {
-    const result = play(subject, run);
+    const result = play(subject, run, options);
     played += result.frames;
     runs += 1;
     for (const [name, count] of result.events) events.set(name, (events.get(name) ?? 0) + count);
@@ -236,19 +283,25 @@ export function formatFailure(failure: Failure): string {
     `  run:   ${run.name}, from seed ${run.seed} planned for ${run.budget} frames`,
     `  again: npm run playtest -- --seed ${run.seed} --frames ${run.budget} <the game's .p1>`,
     `  start: ${start}`,
+    ...(run.powerOn ? [`  power-on: ${formatSticks(run.powerOn)}`] : []),
     `  input: ${formatInput(failure.input)}`,
     ...shown,
     ...(rest > 0 ? [`  ... and ${rest} more`] : []),
   ].join('\n');
 }
 
-/** Input as runs of frames: "5x[1:up 2:-] 3x[1:down 2:left]". */
-function formatInput(input: readonly Sticks[]): string {
+/** Both sticks of one frame: "[1:up 2:-]". */
+function formatSticks({ joystick1, joystick2 }: Sticks): string {
   const stick = (s: Stick) =>
     (['up', 'down', 'left', 'right'] as const).filter((d) => s[d]).join('+') || '-';
+  return `[1:${stick(joystick1)} 2:${stick(joystick2)}]`;
+}
+
+/** Input as runs of frames: "5x[1:up 2:-] 3x[1:down 2:left]". */
+function formatInput(input: readonly Sticks[]): string {
   const runs: { text: string; count: number }[] = [];
-  for (const { joystick1, joystick2 } of input) {
-    const text = `[1:${stick(joystick1)} 2:${stick(joystick2)}]`;
+  for (const sticks of input) {
+    const text = formatSticks(sticks);
     const last = runs[runs.length - 1];
     if (last?.text === text) last.count += 1;
     else runs.push({ text, count: 1 });

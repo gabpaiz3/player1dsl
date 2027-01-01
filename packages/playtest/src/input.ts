@@ -9,8 +9,8 @@
  * Every choice comes from a seed. Nothing here reads a clock or `Math.random`.
  */
 
-import type { ActorIr, GameIr, Ledger, MoveRule } from '@player1dsl/compiler';
-import { SCREEN_WIDTH, shapeOf, topLine } from './geometry.ts';
+import type { ActorIr, GameIr, HopRule, Ledger, LedgerRow, MoveRule } from '@player1dsl/compiler';
+import { PLAYER_DRAW_OFFSET, SCREEN_WIDTH, shapeOf, topLine } from './geometry.ts';
 import {
   coordinate,
   type Direction,
@@ -19,6 +19,7 @@ import {
   type Stick,
   type Sticks,
 } from './interpreter.ts';
+import { copyStarts, lanesTouching } from './lanes-geometry.ts';
 import type { Bindings } from './picture.ts';
 
 /** mulberry32: integer arithmetic only, so every machine draws the same numbers. */
@@ -102,6 +103,25 @@ export interface Run {
   /** Written to RAM before the first compared frame. Null plays on from reset. */
   readonly start: ReadonlyMap<string, number> | null;
   readonly input: readonly Sticks[];
+  /**
+   * What the sticks hold on frames 0 and 1, before any input is compared: reset's
+   * frame and the first in which rules run. Absent, they are centred, as every run
+   * before lanes was played.
+   */
+  readonly powerOn?: Sticks;
+}
+
+/**
+ * One hop as input: the directions pressed together for `press` frames, then the
+ * stick centred for `release` (lane-crossing design: "One press is one hop...the
+ * stick must be fully centred before the next one").
+ */
+export function hop(direction: Direction | readonly Direction[], press = 1, release = 1): Stick[] {
+  const pressed = push(...(typeof direction === 'string' ? [direction] : direction));
+  return [
+    ...Array.from({ length: press }, () => pressed),
+    ...Array.from({ length: release }, () => IDLE),
+  ];
 }
 
 /** The four sides: an edge, the way that goes to it, and the way back. */
@@ -145,6 +165,8 @@ export interface Plannable {
  * cannot get to is not specified.
  */
 export function plan(subject: Plannable, seed: number, frames: number): Run[] {
+  // Before anything draws a number, so tank-arena's and rally's plans are unchanged.
+  if (subject.game.scene.lanes !== null) return planLanes(subject, seed, frames);
   const game = new Interpreter(subject.game, subject.ledger.rows);
   const random = new Random(seed);
   const runs: Run[] = [];
@@ -439,4 +461,465 @@ function placeBeside(
     `${a}_y`,
     nearest(rests.top, rests.bottom, (y) => Math.abs(A.line(y) - wantTop)),
   );
+}
+
+// --- lanes -------------------------------------------------------------------
+//
+// A lanes game is played by hops, and a hop is a press and a release: a direction
+// held for a long run is one hop, not a walk (lane-crossing design, row F of "The
+// work, in phases"). So its plan is made of presses, from lane crossing phase F's
+// plan, "Input plans: how a plan says one hop".
+
+/** A stretch of open play, with what kind of thing the player was doing. */
+export interface Segment {
+  readonly kind: 'hop' | 'rest' | 'hold' | 'roll';
+  readonly sticks: readonly Stick[];
+}
+
+/** The eight positions that press something. */
+const PRESSED = POSITIONS.filter((p) => p.up || p.down || p.left || p.right);
+/** A hop's positions: up, up-left and up-right twice as often, so open play gets across. */
+const HOP_PRESSES = [...PRESSED, ...PRESSED.filter((p) => p.up)];
+
+const repeated = (stick: Stick, frames: number): Stick[] =>
+  Array.from({ length: frames }, () => stick);
+
+/**
+ * Open play for a game of hops: `frames` frames of segments, the last cut short if
+ * need be. The mix is a CHOICE, not a measurement (the plan's table): out of 10, a
+ * hop 6 (a press of 1-6 frames, then 1-6 centred), a rest 2 (1-60 centred), a long
+ * hold 1 (20-170 frames, one hop), and a roll 1 (two different presses of 1-6 frames
+ * each with no centred frame between, so the second never hops, then 1-6 centred).
+ */
+export function taps(random: Random, frames: number): Segment[] {
+  const segments: Segment[] = [];
+  let total = 0;
+  while (total < frames) {
+    const draw = random.between(1, 10);
+    let segment: Segment;
+    if (draw <= 6) {
+      const press = random.pick(HOP_PRESSES);
+      const sticks = [
+        ...repeated(press, random.between(1, 6)),
+        ...repeated(IDLE, random.between(1, 6)),
+      ];
+      segment = { kind: 'hop', sticks };
+    } else if (draw <= 8) {
+      segment = { kind: 'rest', sticks: repeated(IDLE, random.between(1, 60)) };
+    } else if (draw === 9) {
+      segment = { kind: 'hold', sticks: repeated(random.pick(PRESSED), random.between(20, 170)) };
+    } else {
+      const first = random.pick(PRESSED);
+      const second = random.pick(PRESSED.filter((p) => p !== first));
+      const sticks = [
+        ...repeated(first, random.between(1, 6)),
+        ...repeated(second, random.between(1, 6)),
+        ...repeated(IDLE, random.between(1, 6)),
+      ];
+      segment = { kind: 'roll', sticks };
+    }
+    const room = frames - total;
+    const sticks = segment.sticks.length > room ? segment.sticks.slice(0, room) : segment.sticks;
+    segments.push({ kind: segment.kind, sticks });
+    total += sticks.length;
+  }
+  return segments;
+}
+
+export function flatten(segments: readonly Segment[]): Stick[] {
+  return segments.flatMap(({ sticks }) => sticks);
+}
+
+/** The frames of a lanes stage: the plan's table, last column. */
+const WRAP_FRAMES = 6;
+const GATE_PRESS = 2;
+const GATE_RELEASE = 2;
+const POWER_ON_HOLD = 10;
+const STAGE_FRAMES = 6;
+const ARRIVING_FRAMES = 8;
+const RESQUASH_FRAMES = 12;
+const HOLDING_UP = 30;
+const HOLDING_FRAMES = 40;
+/** SPEC 4.4: a left hop from x below 8, or a right hop from x above 141, moves nothing. */
+const LEFT_BOUNDS = [0, 7, 8] as const;
+const RIGHT_BOUNDS = [141, 142, 149] as const;
+/** Design: "Left and right move 8 pixels, within x 0 to 149". */
+const CROSSER_X_MAX = 149;
+const HOP_PIXELS = 8;
+/** Traffic x is 0 to 159 (design). */
+const TRAFFIC_XS = 160;
+/** The gate's lane in the middle, as the plan's table gives it for the surface. */
+const GATE_MIDDLE = 5;
+/** A car "1 to 3 steps short" of the crosser (the plan's table). */
+const STEPS_SHORT = [1, 2, 3] as const;
+const HOLDS: readonly (readonly Direction[])[] = [
+  ['up'],
+  ['down'],
+  ['left'],
+  ['right'],
+  ['up', 'right'],
+  ['up', 'left'],
+];
+
+/** The interpreter alone from `start`, the overlap from its own pixels: no ROM. */
+function simulateLanes(
+  game: GameIr,
+  rows: readonly LedgerRow[],
+  start: ReadonlyMap<string, number>,
+  input: readonly Sticks[],
+): { hits: number[]; touching: boolean[]; state: Interpreter } {
+  const state = new Interpreter(game, rows);
+  for (const [name, value] of start) state.set(name, value);
+  const hits: number[] = [];
+  const touching: boolean[] = [];
+  const crosser = game.scene.lanes?.crosser.name ?? '';
+  const fired = `fired: ${crosser} hits traffic`;
+  input.forEach((sticks, frame) => {
+    const before = state.events.get(fired) ?? 0;
+    state.beforePicture(sticks);
+    const now = lanesTouching(state, game, rows);
+    touching.push(now);
+    state.afterPicture(() => now);
+    if ((state.events.get(fired) ?? 0) > before) hits.push(frame);
+  });
+  return { hits, touching, state };
+}
+
+/**
+ * Runs for a lanes game: the staged stages of the plan's table first, in its order,
+ * then open play of `taps` on the hop's stick. Every staged start sets every variable,
+ * because `play` has played frame 1 before it stages. Stages that need a hop, a car
+ * or a returning hit rule are left out of a game that has none, and only then.
+ */
+export function planLanes(subject: Plannable, seed: number, frames: number): Run[] {
+  const { game } = subject;
+  const { rows } = subject.ledger;
+  const block = game.scene.lanes;
+  if (block === null) throw new Error('planLanes needs a game with a lanes block');
+  const random = new Random(seed);
+  const runs: Run[] = [];
+  const { crosser, lanes } = block;
+  const { state } = crosser;
+  const last = lanes.length - 1;
+  const hopRule = game.everyFrame.actions.find((a): a is HopRule => a.kind === 'hop');
+  const control = hopRule?.control === 'joystick2' ? 'joystick2' : 'joystick1';
+  const hitRule = game.collisions.find((c) => c.a === crosser.name && c.b === 'traffic');
+  /** Whether anything moves the cars. Without it no car wraps or arrives. */
+  const moving = game.everyFrame.actions.some((a) => a.kind === 'traffic');
+  const returns = hitRule?.actions.some((a) => a.kind === 'return') ?? false;
+  const on = (stick: Stick): Sticks =>
+    control === 'joystick1'
+      ? { joystick1: stick, joystick2: IDLE }
+      : { joystick1: IDLE, joystick2: stick };
+  const add = (name: string, start: Run['start'], input: readonly Stick[], powerOn?: Stick) => {
+    const run: Run = { name, seed, budget: frames, start, input: input.map(on) };
+    runs.push(powerOn ? { ...run, powerOn: on(powerOn) } : run);
+  };
+  const laneName = (index: number) => lanes[index]?.name ?? `lane ${index}`;
+  const trafficLanes = lanes.flatMap((lane) =>
+    lane.traffic ? [{ ...lane, traffic: lane.traffic }] : [],
+  );
+
+  /** Every variable, the scores from `first` down (so a digit drawn for the wrong one shows). */
+  const staged = (first: number, values: Readonly<Record<string, number>>) => {
+    const start = new Map(game.variables.map(({ name, initial }) => [name, initial]));
+    start.set(state.held, 0);
+    game.scene.scores.forEach(({ name }, i) => {
+      start.set(`${name}_score`, (first + 10 - (i % 10)) % 10);
+    });
+    for (const [name, value] of Object.entries(values)) {
+      if (!start.has(name)) throw new Error(`"${name}" is not a variable of this game`);
+      start.set(name, value);
+    }
+    return start;
+  };
+  const score = (k: number) => FIRST_SCORES[k % FIRST_SCORES.length] ?? 9;
+  const simulate = (start: ReadonlyMap<string, number>, input: readonly Stick[]) =>
+    simulateLanes(game, rows, start, input.map(on));
+  const centred = (n: number) => repeated(IDLE, n);
+  const around = (from: number) =>
+    Array.from({ length: TRAFFIC_XS }, (_, d) => (from + d) % TRAFFIC_XS);
+
+  // Each traffic lane at the distinct values around its wrap.
+  for (const { index, traffic } of moving ? trafficLanes : []) {
+    const s = traffic.speed;
+    const near =
+      traffic.direction === 'right'
+        ? [TRAFFIC_XS - s - 1, TRAFFIC_XS - s, TRAFFIC_XS - 1]
+        : [s, s - 1, 0];
+    [...new Set(near)].forEach((x, k) => {
+      const start = staged(score(k), { [traffic.variable]: x });
+      add(`lane ${index} wrap from ${x}`, start, flatten(taps(random, WRAP_FRAMES)));
+    });
+  }
+
+  if (hopRule) {
+    // The hop bounds, in the starting lane, which has no traffic.
+    const script = (d: Direction) => [...hop(d, 2, 2), ...hop(d, 1, 1), ...hop(d, 3, 3)];
+    const bounds = [
+      ...LEFT_BOUNDS.map((x) => [x, 'left'] as const),
+      ...RIGHT_BOUNDS.map((x) => [x, 'right'] as const),
+    ];
+    bounds.forEach(([x, d], k) => {
+      const start = staged(score(k), { [state.lane]: crosser.lane, [state.x]: x });
+      add(`${crosser.name} at x ${x} going ${d}`, start, script(d));
+    });
+
+    // The lane bounds.
+    const laneBounds = [
+      [0, 'up'],
+      [1, 'up'],
+      [last, 'down'],
+      [last - 1, 'down'],
+    ] as const;
+    laneBounds
+      .filter(([lane]) => lane >= 0 && lane <= last)
+      .forEach(([lane, d], k) => {
+        const start = staged(score(k), { [state.lane]: lane, [state.x]: crosser.x });
+        add(`${crosser.name} in lane ${lane} going ${d}`, start, script(d));
+      });
+
+    // The exhaustive gate: every combination of the four bits, opposite ones included,
+    // from the top lane, the middle and the bottom with the stick released, and from
+    // the middle with it held. Every car near enough to meet is staged clear.
+    const middle = GATE_MIDDLE > 0 && GATE_MIDDLE < last ? GATE_MIDDLE : Math.floor(last / 2);
+    const gateStarts = [
+      [0, 0],
+      [middle, 0],
+      [last, 0],
+      [middle, 1],
+    ] as const;
+    let k = 0;
+    for (const [lane, held] of gateStarts) {
+      const clear: Record<string, number> = {};
+      for (const near of [lane - 1, lane, lane + 1]) {
+        const traffic = lanes[near]?.traffic;
+        if (!traffic) continue;
+        const xs = [crosser.x - HOP_PIXELS, crosser.x, crosser.x + HOP_PIXELS].filter(
+          (x) => x >= 0 && x <= CROSSER_X_MAX,
+        );
+        const x = around(traffic.x).find((car) =>
+          xs.every((at) => {
+            const start = staged(0, { [state.lane]: near, [state.x]: at, [traffic.variable]: car });
+            const check = new Interpreter(game, rows);
+            for (const [name, value] of start) check.set(name, value);
+            if (lanesTouching(check, game, rows)) return false;
+            for (let frame = 0; frame < GATE_PRESS + GATE_RELEASE; frame += 1) {
+              check.beforePicture(on(IDLE));
+              if (lanesTouching(check, game, rows)) return false;
+            }
+            return true;
+          }),
+        );
+        if (x === undefined) throw new Error(`no car x in lane ${near} clear of the gate`);
+        clear[traffic.variable] = x;
+      }
+      for (let mask = 0; mask < 16; mask += 1) {
+        const pressed = (['up', 'down', 'left', 'right'] as const).filter(
+          (_, bit) => mask & (1 << bit),
+        );
+        const stick = push(...pressed);
+        const start = staged(score(k), {
+          ...clear,
+          [state.lane]: lane,
+          [state.x]: crosser.x,
+          [state.held]: held,
+        });
+        const input = [...repeated(stick, GATE_PRESS), ...centred(GATE_RELEASE)];
+        if (simulate(start, input).hits.length > 0) {
+          throw new Error(`the gate run from lane ${lane} with ${pressed.join('+')} is hit`);
+        }
+        const bits = pressed.length > 0 ? pressed.join('+') : 'none';
+        add(`gate ${bits} from lane ${lane} held ${held}`, start, input);
+        k += 1;
+      }
+    }
+
+    // A stick held from power-on, then released, then pressed again.
+    for (const held of HOLDS) {
+      const stick = push(...held);
+      const input = [
+        ...repeated(stick, POWER_ON_HOLD),
+        ...centred(2),
+        ...repeated(stick, 2),
+        ...centred(2),
+      ];
+      add(`power-on hold ${held.join('+')}`, null, input, stick);
+    }
+
+    // Hit by hopping in: onto each copy from below, and onto the first from above.
+    k = 0;
+    for (const { index, traffic } of hitRule ? trafficLanes : []) {
+      const ways = [
+        ...Array.from({ length: traffic.copies }, (_, copy) => ['up', index + 1, copy] as const),
+        ['down', index - 1, 0] as const,
+      ];
+      for (const [d, from, copy] of ways) {
+        if (from < 0 || from > last) continue;
+        const base = staged(score(k), { [state.lane]: from });
+        // Where the copy is after this frame's traffic step, the interpreter's own.
+        const ahead = new Interpreter(game, rows);
+        for (const [name, value] of base) ahead.set(name, value);
+        ahead.beforePicture(on(IDLE));
+        const pixel =
+          copyStarts(ahead.get(traffic.variable), traffic.copies, traffic.spacing)[copy] ?? 0;
+        const input = [...hop(d), ...centred(STAGE_FRAMES - 2)];
+        const distance = (x: number) => {
+          const apart = Math.abs(x + PLAYER_DRAW_OFFSET - pixel) % TRAFFIC_XS;
+          return Math.min(apart, TRAFFIC_XS - apart);
+        };
+        const xs = Array.from({ length: CROSSER_X_MAX + 1 }, (_, x) => x).sort(
+          (p, q) => distance(p) - distance(q) || p - q,
+        );
+        const x = xs.find((at) => {
+          const start = new Map(base).set(state.x, at);
+          return simulate(start, input).hits.join() === '0';
+        });
+        if (x === undefined) throw new Error(`no x hops ${d} onto lane ${index}'s copy ${copy}`);
+        add(`hop ${d} into lane ${index} copy ${copy}`, new Map(base).set(state.x, x), input);
+        k += 1;
+      }
+    }
+  }
+
+  // Hit by a car arriving, 1 to 3 steps short of the crosser standing in its lane.
+  (moving && hitRule ? trafficLanes : []).forEach(({ index, traffic }, k) => {
+    const input = centred(ARRIVING_FRAMES);
+    const steps = random.between(1, STEPS_SHORT.length);
+    const order = [steps, ...STEPS_SHORT.filter((s) => s !== steps)];
+    const at = (car: number) =>
+      staged(score(k), { [state.lane]: index, [state.x]: crosser.x, [traffic.variable]: car });
+    for (const short of order) {
+      const car = around(traffic.x).find((x) => {
+        const { hits, touching } = simulate(at(x), input);
+        const before = new Interpreter(game, rows);
+        for (const [name, value] of at(x)) before.set(name, value);
+        return (
+          !lanesTouching(before, game, rows) &&
+          hits[0] === short - 1 &&
+          touching[short - 2] !== true
+        );
+      });
+      if (car === undefined) continue;
+      add(`lane ${index} car arriving`, at(car), input);
+      return;
+    }
+    throw new Error(`no car in lane ${index} arrives at the crosser`);
+  });
+
+  // The re-squash (the plan's semantics 7), and the same with the stick held through it.
+  const above = lanes[crosser.lane - 1]?.traffic;
+  if (hopRule && moving && returns && above) {
+    const steps = random.between(1, STEPS_SHORT.length);
+    const order = [steps, ...STEPS_SHORT.filter((s) => s !== steps)];
+    const at = (car: number, held: number) =>
+      staged(score(0), {
+        [state.lane]: crosser.lane - 1,
+        [state.x]: crosser.x,
+        [state.held]: held,
+        [above.variable]: car,
+      });
+    const input = (short: number) => [
+      ...centred(short),
+      ...hop('up'),
+      ...centred(RESQUASH_FRAMES - short - 2),
+    ];
+    let found: readonly [number, number] | undefined;
+    for (const short of order) {
+      const car = around(above.x).find(
+        (x) => simulate(at(x, 0), input(short)).hits.join() === `${short - 1},${short}`,
+      );
+      if (car !== undefined) {
+        found = [car, short];
+        break;
+      }
+    }
+    if (!found) throw new Error('no car re-squashes the crosser');
+    const [car, short] = found;
+    add('re-squash', at(car, 0), input(short));
+    const holding = [
+      ...repeated(push('up'), HOLDING_UP),
+      ...centred(4),
+      ...hop('up'),
+      ...centred(HOLDING_FRAMES - HOLDING_UP - 4 - 2),
+    ];
+    add('holding through a squash', at(car, 1), holding);
+  }
+
+  if (hopRule) {
+    // Each lane a `reaches` rule is about: hopped into from below and above, and
+    // hopped across inside it, which must not fire.
+    const reached = [...new Set(game.reaches.map((rule) => rule.lane))];
+    let k = 0;
+    const towards = (into: number, from: number, d: Direction) => {
+      if (from < 0 || from > last) return;
+      const start = staged(score(k), { [state.lane]: from, [state.x]: crosser.x });
+      add(`reach ${laneName(into)} from lane ${from}`, start, [
+        ...hop(d),
+        ...centred(STAGE_FRAMES - 2),
+      ]);
+      k += 1;
+    };
+    for (const lane of reached) {
+      towards(lane, lane + 1, 'up');
+      towards(lane, lane - 1, 'down');
+      const d = crosser.x + HOP_PIXELS <= CROSSER_X_MAX ? 'right' : 'left';
+      const start = staged(score(k), { [state.lane]: lane, [state.x]: crosser.x });
+      add(`in ${laneName(lane)} going ${d}`, start, [...hop(d), ...centred(STAGE_FRAMES - 2)]);
+      k += 1;
+    }
+
+    // One car into another: only where a hit does not return the crosser, so that
+    // the contact goes on (design, "`frog hits traffic`": one contact while it touches
+    // any car).
+    if (hitRule && !returns) {
+      for (const { index, traffic } of trafficLanes) {
+        const below = lanes[index + 1]?.traffic;
+        if (!below) continue;
+        const input = [...centred(1), ...hop('up'), ...centred(STAGE_FRAMES - 3)];
+        const at = (low: number, high: number) =>
+          staged(score(index), {
+            [state.lane]: index + 1,
+            [state.x]: crosser.x,
+            [below.variable]: low,
+            [traffic.variable]: high,
+          });
+        const low = around(below.x).find((x) => simulate(at(x, traffic.x), centred(1)).touching[0]);
+        if (low === undefined) throw new Error(`no car in lane ${index + 1} meets the crosser`);
+        const high = around(traffic.x).find((x) => {
+          const { touching, hits } = simulate(at(low, x), input);
+          return touching[0] === true && touching[1] === true && hits.join() === '0';
+        });
+        if (high === undefined) throw new Error(`no car in lane ${index} meets the crosser's hop`);
+        add(`from a car into lane ${index}`, at(low, high), input);
+      }
+    }
+  }
+
+  // Open play: from reset, then from random states anywhere within bounds.
+  let planned = runs.reduce((n, run) => n + run.input.length, 0);
+  for (let first = true; planned < frames; first = false) {
+    const length = Math.min(OPEN_FRAMES, frames - planned);
+    let start: Map<string, number> | null = null;
+    if (!first) {
+      const values: Record<string, number> = {};
+      for (const { traffic } of trafficLanes)
+        values[traffic.variable] = random.between(0, TRAFFIC_XS - 1);
+      values[state.lane] = random.between(0, last);
+      values[state.x] = random.between(0, CROSSER_X_MAX);
+      values[state.held] = random.between(0, 1);
+      start = staged(random.between(0, 9), values);
+    }
+    const hops = flatten(taps(random, length));
+    const other = holds(random, length);
+    const input = hops.map((stick, i) =>
+      control === 'joystick1'
+        ? { joystick1: stick, joystick2: other[i] ?? IDLE }
+        : { joystick1: other[i] ?? IDLE, joystick2: stick },
+    );
+    const name = first ? 'open play from reset' : 'open play from a random state';
+    runs.push({ name, seed, budget: frames, start, input });
+    planned += length;
+  }
+  return runs;
 }

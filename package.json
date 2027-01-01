@@ -16,6 +16,7 @@
     "rom-manifest": "tsx tools/gen-rom-manifest.ts",
     "playtest": "tsx packages/playtest/src/main.ts",
     "simulate": "tsx packages/playtest/src/simulate-main.ts",
+    "variants": "tsx packages/playtest/src/variants-main.ts",
     "test:watch": "vitest",
     "check": "npm run lint && npm run typecheck && npm test"
   },
