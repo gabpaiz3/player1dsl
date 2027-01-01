@@ -38,7 +38,7 @@
 4. **`gameOver` is a byte of its own**: 0 playing, 1 over and waiting for fire to be released, 2 over and armed. It is appended after every existing byte, as `hopArrived` is, so no address moves. It is not in `game.variables`.
 5. **A game with no `run out` rule emits exactly what it emits today.** No gate, no byte, no colour write. A `--static` build runs no rules, so it has no gate either: it draws the lives it was declared with.
 6. **What happens on which frame.** Task 2 writes this into SPEC §4.3, so that task 4's builder never needs task 3:
-   - The game ends in the overscan of the frame whose `hits` rule took the last life. That frame's picture was already drawn. The next picture is the first with a red HUD and no lives.
+   - The game ends in the overscan of the frame in which lives reach 0, whichever rule took the last one. A life taken by `hits` shows from the next picture, because `hits` runs after the picture. One taken by a rule that runs before the picture, as in rally, shows in that same picture. The red HUD starts with the next picture either way.
    - A frame that begins with the game over reads the button once, before its picture. The first such frame with fire released arms the restart. A later one with fire pressed restarts.
    - The restart frame resets every declared value, then draws the new game. Its `every frame`, `touches` and `reaches` rules do not run. Its `hits` and `run out` rules do, because they follow the picture, as they do after power-on.
 
@@ -82,11 +82,13 @@
 
 An existing bug, found by the review, that the gate would make easier to hit. `emitFrame` writes `VBLANK`, and the kernel may clear the GRPs, on the same line as the first overscan rule, and nothing charges them. *Review:* rally with six more assignments in its first `hits` rule compiles, and 10 of 800 frames are not 262 lines.
 
-**Files:** modify `packages/compiler/src/build.ts`. Test: `packages/compiler/test/build.test.ts`.
+Refusing those games would also refuse tank-arena with two scoring actions, which holds 262 today and has a test that says so. So the opening writes get a line of their own when they do not fit with the first rule.
 
-- [ ] **Step 1: Write the failing test:** that scene is refused with E706 naming the overscan rule, and one with the most assignments that fit runs 800 frames at 262.
-- [ ] **Step 2: Implement:** cost the code after the visible region's last WSYNC together with the first overscan fragment, read from what is emitted, as `vblankFirstLine` does for vertical blank.
-- [ ] **Step 3:** `npm run check` and `npm run rom-manifest` pass with no ROM changed. Commit `fix(compiler): charge overscan's opening writes`.
+**Files:** modify `packages/compiler/src/build.ts`, and `packages/runtime/src/frame.ts` to read the opening from one place. Test: `packages/compiler/test/build.test.ts`.
+
+- [ ] **Step 1: Write the failing test:** that scene runs 800 frames at 262. At exactly 76 cycles no line is added, and at 77 one is. A game that has used all of overscan's lines and needs one more is refused.
+- [ ] **Step 2: Implement:** cost the code after the visible region's last WSYNC together with the first overscan fragment, read from what is emitted, as `vblankFirstLine` does for vertical blank. Over 76, emit one `sta WSYNC` after the `VBLANK` write and count it in overscan's lines. A fragment over 76 by itself is still E706.
+- [ ] **Step 3:** `npm run check` and `npm run rom-manifest` pass with no ROM and no existing test changed. Commit `fix(compiler): charge overscan's opening writes`.
 
 ### Task 2: Parser, formatter, checker and IR
 
@@ -132,7 +134,7 @@ The state is `<name>_lives`, a `byte` whose initial value is `start`. It is allo
 
 ### Task 3: Lowering and drawing
 
-**Files:** create `packages/compiler/src/gameover.ts`; and `rule-lines.ts`; modify `rules.ts`, `build.ts`, `runtime/src/emit.ts`, `runtime/src/entries.ts`, `runtime/src/lanes.ts`, `docs/kernel-measurements.md`. Add the fixtures to `tools/rom-manifest.ts` and `tools/compiled-asm.ts`. Tests: `packages/compiler/test/gameover.test.ts`, `packages/emulator/test/lives-game.test.ts`.
+**Files:** create `packages/compiler/src/gameover.ts` and `rule-lines.ts`; modify `rules.ts`, `build.ts`, `runtime/src/emit.ts`, `runtime/src/entries.ts`, `runtime/src/lanes.ts`, `docs/kernel-measurements.md`. Add the fixtures to `tools/rom-manifest.ts` and `tools/compiled-asm.ts`. Tests: `packages/compiler/test/gameover.test.ts`, `packages/emulator/test/lives-game.test.ts`.
 
 **Interfaces — consumes** tasks 1 and 2. **Produces:**
 
@@ -149,30 +151,30 @@ runOutCheck(rule: WhenRunOutIr, label: string): string[]     // one fragment, en
 **How it fits together:**
 
 - `gate` tests `gameOver`, runs one arm and skips the other. The live arm is too long for a branch across it, so the test is `beq Live / jmp Frozen`. **Cost each arm alone with `ruleLines`, then pad the shorter with `sta WSYNC`.** Costing the joined text would charge both arms. The test and the jump count toward the first fragment of the arm they run with. The live arm's closing `jmp` runs after its last WSYNC, so it is charged to the line after the gate. `checkBudget` is given `worst`, not the joined text, or it reports both arms (*review:* 520 cycles against 369). The test adds about 10 cycles to the first fragment, so a game whose first rule is already near 76 is refused with E706, and the message says so.
-- **Vertical blank, frozen arm:** read the button, step `gameOver` from 1 to 2 on release, and on a press at 2 store the initial value of **every** `game.variables` entry, zeros included, and clear `gameOver`. Split the stores so no fragment passes 76 cycles. That frame draws the new game and runs no other rule.
+- **Vertical blank, frozen arm:** read the button, step `gameOver` from 1 to 2 on release, and on a press at 2 store the initial value of **every** `game.variables` entry, zeros included, and clear `gameOver`. Split the stores so no fragment passes 76 cycles. That frame draws the new game. It runs no other vertical-blank rule, and its overscan runs the live arm (decision 6).
 - **Overscan, live arm:** today's `hits` rules, then `runOutCheck`. **Frozen arm:** `sta CXCLR` and the padding, so no stale contact survives a restart.
 - **The HUD's line of set-up:** `NUSIZ1` and `COLUBK` are written **after the gated rules**, on a line of their own that is charged. Set in the clean-up instead, they are read before the restart: *review* measured a restart frame with one frog on a red bar. The lanes' clean-up is unchanged. *Review:* 25 cycles and one line.
 - **Icon:** `NUSIZ1` comes from a four-byte table `0,0,1,3` indexed by the lives. The glyph pointer is the icon's, or eight blank rows at 0 lives. An icon shorter than 8 rows is padded to 8 with blank rows, because the glyph kernel always reads 8. All of it fits on DigitFont's page (*review*).
 - **Background below the HUD:** written at the start of the first line after the HUD band, in every game with a `run out` rule, lanes included. On the HUD's closing line it would leave rally's bar 11 lines of 12, and a taller HUD's far shorter. With no restore, frog's bar is 14 lines of 12 (*review*). If it is emitted by the glyph kernel, `bcd-score-band` in `entries.ts` must declare `COLUBK`.
 
-- [ ] **Step 1: Commit the predictions** in `docs/kernel-measurements.md` before any code: lines and worst-case cycles of each arm for the three fixtures, and the clock of the `COLUBK` restore. *Review* measured on patched output: `frog-lives` 12 vertical-blank rule lines and 2 in overscan; `rally-lives` 9 and 3; a game with no vertical-blank rules 2, both from the restart. Add one line to each for the HUD's set-up. If the background restore does not fit in the lanes' entry line, stop and report.
+- [ ] **Step 1: Commit the predictions** in `docs/kernel-measurements.md` before any code: lines and worst-case cycles of each arm for the three fixtures, and the clock of the `COLUBK` restore. *Review* measured on patched output: `frog-lives` 12 vertical-blank rule lines and 2 in overscan; `rally-lives` 9 and 3; a game with no vertical-blank rules 2, both from the restart. Add one line to each for the HUD's set-up. The lanes' entry line with the background restore: 27 cycles, the restore at clock 12 of the first line below the HUD, exactly 12 red lines, and the frog placed as today at every x from 0 to 149.
 - [ ] **Step 2: Write the failing unit tests.** `lowerLoseLife` at 3, 1 and 0. `gate` with live longer, frozen longer and equal: both arms cost `lines`, read back from the text.
 - [ ] **Step 3: Write the failing behaviour tests**, each on real ROMs. Three more scenes, written in the test file, each naming what it is for:
-  - **S1, two hits:** `rally-lives` with the paddles declared close enough for the puck to touch both, and a life taken in each of its two `hits` rules, so both can fire in one frame. Two rules for one pair are E302.
+  - **S1, two hits:** `rally-lives` with both paddles at the same x and y in the puck's path (*review* used x 24, y 30), `start 1`, and two `hits` rules that each hold only `lives tries -= 1`. Paddles even one pixel apart are hit on different frames, and with `start 2` a double hit lands on 0, so neither shows a wrap. Two rules for one pair are E302.
   - **S2, contact that lasts:** frog with `lives frogs -= 1` and no `returns`.
-  - **S3, one rule:** two overlapping actors, one `hits` rule, and nothing in `every frame`.
+  - **S3, one rule:** two overlapping actors, one `hits` rule, nothing in `every frame`, and `start 1`. The actors never separate, so only one life is ever taken.
 
   The tests:
   - `three squashes end the game`: lives 3, 2, 1, 0, one per contact, and the game over starts in the overscan that took the last.
   - `nothing moves while over`: for 300 frames every `game.variables` byte and every drawn object is unchanged.
   - `the bar is the HUD`: exactly the HUD's lines are red, for each fixture and for rally with a 24-line HUD.
   - `held fire does not restart`, `fire restarts`: held for 120 frames, released, then pressed.
-  - `restart resets everything`: while over, **every** `game.variables` byte is set to a value that is not its initial one. After the restart each is its initial value, except contact flags, which that frame's own overscan rewrites. They are asserted by rule, not skipped by name.
+  - `restart resets everything`: while over, **every** `game.variables` byte is set to a value that is not its initial one. After the restart each is its initial value, except the contact flags of `hits` rules, which that frame's own overscan rewrites. S3 covers those. A `touches` flag is not rewritten, so it is checked here like any other.
   - `the restart frame draws the new game`: three icons and no red, from the trace.
   - `the other joystick does not restart`.
   - `two hits on the last life` (S1): lives 0, one game over.
   - `a contact at the end is not scored in the next game` (S2).
-  - `a one-rule game freezes at 262` (S3). Its actors start touching, so the restart frame takes a life again: that is decision 6.
+  - `a one-rule game freezes at 262` (S3). Its actors start touching, so the restart frame takes the life again and the game ends again: that is decision 6.
   - `restart holds the stick`.
   - `icons`: 3, 2, 1 and 0 pictures at x 92, 108 and 124 plus the draw offset of 3, from the trace. Once more with a 6-row icon, whose last two rows are blank.
   - `frame length`: 262 on every frame of 20 whole games, for each fixture and S1 to S3.
@@ -182,20 +184,19 @@ runOutCheck(rule: WhenRunOutIr, label: string): string[]     // one fragment, en
 
 | Patch | Test that fails |
 |---|---|
-| Remove one padding WSYNC | `a one-rule game freezes at 262` |
-| Drop each restart store in turn, in a loop over all of them | `restart resets everything` |
+| Remove one padding WSYNC from the **frozen overscan** arm | `a one-rule game freezes at 262` (S3). From the live blank arm it shows on one frame only, inside the two that settle |
+| Drop each restart store in turn, in a loop over all but the `hits` flags | `restart resets everything` |
+| Drop the restart store of a `hits` flag | `a one-rule game freezes at 262` (S3): lives stay at 1 after the restart, where a full restart gives 0 |
 | Start `gameOver` at 2 | `held fire does not restart` |
 | Drop the frozen `CXCLR` | `a contact at the end` (S2). It is invisible in `frog-lives`, whose squash returns the frog |
 | Drop the background restore | `the bar is the HUD` |
 | Wrap at 0 instead of stopping | `two hits on the last life` (S1) |
 | Move the HUD's set-up line before the gate | `the restart frame draws the new game` |
-
-  A dropped store for a contact flag cannot be seen and is listed in the loop as the one exception, with the reason.
 - [ ] **Step 7:** record measured against predicted. Run `npm run check`, `npm run rom-manifest` (new lines only) and the DASM parity job. Commit `feat(compiler): lives, the freeze and the restart`.
 
 ### Task 4: The playtester plays whole games
 
-**Files:** the eight `packages/playtest/src` files above, its README and tests, and the allowlist in `playtest-independence.test.ts` if a new name is needed. That last is a change to an existing test.
+**Files:** in `packages/playtest/src`, `interpreter.ts`, `input.ts`, `observe.ts`, `picture.ts`, `play.ts`, `cli.ts`, `variants.ts` and `variants-cli.ts`; its README and tests, and the allowlist in `playtest-independence.test.ts` if a new name is needed. That last is a change to an existing test.
 
 **Its builder is given this task's text and not this plan**, whose decisions and review focus describe the implementation. It reads the design and `SPEC.md` §4.3, which holds the frame-exact rules. It must not open `gameover.ts`, `rule-lines.ts`, `rules.ts`, `build.ts`, `runtime/src/lanes.ts`, `runtime/src/emit.ts`, `docs/kernel-measurements.md`, emitted assembly or task 3's tests.
 
