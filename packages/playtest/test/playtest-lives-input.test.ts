@@ -133,6 +133,11 @@ describe.each(GAMES)('the plan for %s', (_, file, button, most) => {
     expect(seen.frames[lead - 1]?.values.get('p0_score')).toBe(7);
   });
 
+  it('plays three frames before an end wherever its start leaves room', () => {
+    const leads = runs.filter(({ name }) => name.startsWith('the game ends: ')).map(leadOf);
+    expect(Math.max(...leads)).toBe(3);
+  });
+
   /*
    * A restart that forgets a variable is caught only from a game that left it different from
    * what it was declared. These are all of those a game can end with at their declared value
