@@ -1,8 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { buildLedger, check, type GameIr, layout } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
-import { bindingsOf, type Interpreter, type Plannable } from '../../src/index.ts';
-import { edited } from './playtest-corpus.ts';
+import {
+  bindingsOf,
+  formatFailure,
+  type Interpreter,
+  type Plannable,
+  plan,
+  play,
+  type Subject,
+} from '../../src/index.ts';
+import { edited, SOAK_SEED } from './playtest-corpus.ts';
 
 /** The three games with lives: icons, a digit, and a game with no lanes block. */
 export const FROG_LIVES = 'tests/fixtures/p1/lives/frog-lives.p1';
@@ -33,4 +41,25 @@ export const readFixture = (file: string): Plannable => readGame(readFileSync(fi
 /** Every variable's value, by name. */
 export function stateOf(state: Interpreter, game: GameIr): Record<string, number> {
   return Object.fromEntries(game.variables.map(({ name }) => [name, state.get(name)]));
+}
+
+/** The run that plays two whole games. It is most of the frames of the nine. */
+export const WHOLE = 'two whole games from reset';
+
+/**
+ * Plays only the runs in which a game ends, on the ROM: the eight ends, and the two whole
+ * games if asked. `play` throws if one agreed and the games did not end and restart as staged.
+ */
+export function playEnds(subject: Subject, whole: boolean) {
+  const events = new Map<string, number>();
+  const ends = plan(subject, SOAK_SEED, 0).filter(
+    ({ must, name }) => must && (whole || name !== WHOLE),
+  );
+  for (const run of ends) {
+    const result = play(subject, run);
+    if (result.failure)
+      return { runs: ends.length, verdict: formatFailure(result.failure), events };
+    for (const [name, count] of result.events) events.set(name, (events.get(name) ?? 0) + count);
+  }
+  return { runs: ends.length, verdict: 'agreed', events };
 }

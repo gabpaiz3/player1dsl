@@ -11,9 +11,10 @@ npm run playtest -- path/to/game.p1               # any game
 npm run variants                                  # variants of the lanes game, below
 ```
 
-CI plays 2,000 frames of each corpus game (`examples/tank-arena/tank-arena.p1`,
+CI plays 2,000 frames of each corpus game without lives (`examples/tank-arena/tank-arena.p1`,
 `tests/fixtures/p1/rally-surface.p1` and `tests/fixtures/p1/frog-crossing-surface.p1`, the
-lane-crossing design's example) from one fixed seed, and 2,000 of
+lane-crossing design's example) from one fixed seed, the [games with lives](#a-game-with-lives), and
+2,000 of
 `tests/fixtures/p1/frog-crossing-reference.p1`, whose uneven heights, lane with no traffic in the
 middle and art that is not its own upside-down image the example lacks. `examples/rally` is left out
 because `rally-behaviour.test.ts` holds it to the same assembly as that fixture, so it is the same
@@ -79,8 +80,11 @@ whichever side is wrong. Never tune the interpreter until the two agree.
 
 ## A game with lives
 
-**Not compared with a ROM yet:** `p1 build` refuses a game with lives (`E708`) until its lowering is
-built. Until then the interpreter, the picture and the plan are tested on their own, against SPEC.
+Three corpus games have lives, in `tests/fixtures/p1/lives/`. CI plays 2,000 frames of
+`frog-lives.p1` and 3,000 of `rally-lives.p1`, whose staged runs alone are about 2,000, and only the
+nine runs below of `frog-lives-digit.p1`. The interpreter, the picture and the plan were written
+from SPEC before any ROM was compared with them, and the first comparison of each game agreed
+(2027-01-01).
 
 Each seed's plan for one, staged before open play:
 
@@ -152,8 +156,8 @@ An error in one of these is invisible to it.
   few runs.
 - **Two frame rules of a game with lives, on its fixtures.** None of them can touch a car or a
   paddle while the game is over, or in the restart frame. `hits-no-return` of `frog-lives.p1` shows
-  the first, and a rally whose puck is declared on a paddle the second
-  (`playtest-lives-input.test.ts`).
+  the first, and a rally whose puck is declared on a paddle the second. CI plays both on their
+  ROMs, in the runs that end a game (`playtest-lives-rom.test.ts`).
 - **Forms the corpus does not use.** It refuses, rather than guesses at, a `repeat` border, an add
   in `every frame`, or a move inside a `when`.
 - **That the game is any good.**
