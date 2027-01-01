@@ -196,7 +196,8 @@ the other one does nothing.
    game (4 and 5), runs no rule of any kind, and changes
    no state: no score, life, position, speed, contact or held stick. It draws what the last frame played
    left, no lives shown or the digit 0, with the final score. The background of the band that holds the
-   lives is `C` on every line of that band, and on no other line. Contacts in these pictures are forgotten:
+   lives is `C` on every line of that band, and on no other line. The band's lines are the ones its `height`
+   gives it: the lines between it and the field or lanes below keep their ordinary colours. Contacts in these pictures are forgotten:
    none of them can fire a `hits` rule later.
 4. **The button.** Each frame that begins with the game over reads the button once, before its picture.
    Every game over starts by waiting for a release: the first such frame that finds the button up **arms**
