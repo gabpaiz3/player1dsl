@@ -1592,7 +1592,7 @@ export function tooBig(
   const drawn = drawnSprites(game.scene);
   const spare = game.sprites.filter((sprite) => !drawn.has(sprite.name));
   const over = end - limit;
-  const less = waysToShrink(game, drawn.size, still);
+  const less = waysToShrink(game, drawn, still);
   const names = spare.slice(0, 3).map((sprite) => `"${sprite.name}"`);
   const more = spare.length - names.length;
   const list = [names.join(', '), ...(more > 0 ? [`${more} more`] : [])].join(' and ');
@@ -1614,22 +1614,24 @@ export function tooBig(
 }
 
 /**
- * What can make this game smaller, for `E519`: only what it has. Shortening a sprite is
- * left out beside a ball, where each sprite has a table of 256 bytes whatever its height
- * (`paddedSpriteTable`), and in a lanes game, whose art is padded too.
+ * What can make this game smaller, for `E519`: only what it has. Beside a ball each sprite
+ * has a table of 256 bytes whatever its height (`paddedSpriteTable`), and a byte a row
+ * beside it, so there shortening comes last, and only for a tall sprite. A lanes game's art
+ * is padded too.
  */
-function waysToShrink(game: GameIr, drawn: number, still: boolean): string {
+function waysToShrink(game: GameIr, drawn: ReadonlySet<string>, still: boolean): string {
   const { scene, everyFrame, collisions, touches, reaches, runOut } = game;
   const padded = scene.lanes !== null || scene.actors.some(({ shape }) => shape.kind === 'block');
+  const tall = game.sprites.some(({ name, rows }) => drawn.has(name) && rows.length > 8);
   const rules =
     everyFrame.actions.length + collisions.length + touches.length + reaches.length > 0 ||
     runOut !== null;
   const ways = [
-    ...(drawn > 1 ? ['let actors share a sprite'] : []),
+    ...(drawn.size > 1 ? [`let ${scene.lanes ? 'the cars' : 'actors'} share a sprite`] : []),
     ...(scene.lanes ? ['use fewer lanes'] : []),
     ...(!scene.lanes && scene.bands.length > 1 ? ['use fewer bands'] : []),
     ...(rules && !still ? ['remove rules or actions'] : []),
-    ...(padded ? [] : ['shorten a sprite']),
+    ...(padded && !tall ? [] : ['shorten a sprite']),
   ];
   return ways.join(', or ') || 'shorten a sprite';
 }
