@@ -60,7 +60,7 @@ const MOST_FRAMES = MOST_MINUTES * 60 * FRAMES_A_SECOND;
 /**
  * Games across a road for each player. Chosen before any run on `examples/frog-crossing`,
  * by resampling 400 games of each skill on two roads written for it
- * (`test/support/playtest-road.ts`, 2027-01-01). The rule, set first: where games scatter
+ * (`test/support/playtest-road.ts`, 2027-01-01). The rule, set before that: where games scatter
  * most, a true difference of 5 points, half of `MISSING_BELOW`, is shown four times in
  * five, and one skill under two names is called no better nine times in ten. At 400 the
  * size shown is 4.8 points at the most, and the same skill fails 97% of the time; at 300

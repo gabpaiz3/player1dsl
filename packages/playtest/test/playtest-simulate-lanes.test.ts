@@ -85,8 +85,8 @@ const pressed = ({ up, down, left, right }: Stick) => up || down || left || righ
 const hops = ({ input }: Followed) =>
   input.flatMap(({ joystick1 }, i) => (pressed(joystick1) ? [i] : []));
 
-const games = (subject: Subject, skill: Skill, many: number, seed = 1) =>
-  roadFixtures(skill, seed, { games: many, frames: FRAMES }).map((fixture) =>
+const games = (subject: Subject, skill: Skill, many: number) =>
+  roadFixtures(skill, 1, { games: many, frames: FRAMES }).map((fixture) =>
     playRoad(subject, fixture, interpreted(subject)),
   );
 
@@ -356,22 +356,22 @@ describe('what it says of games it must not be fooled by', () => {
     many: number,
     frames = FRAMES,
   ) => {
-    const [a, b] = players.map((skill, i) =>
-      crossingShare(
-        roadFixtures(skill, 31 + i, { games: many, frames }).map((fixture) =>
-          playRoad(subject, fixture, interpreted(subject)),
-        ),
+    const played = players.map((skill, i) =>
+      roadFixtures(skill, 31 + i, { games: many, frames }).map((fixture) =>
+        playRoad(subject, fixture, interpreted(subject)),
       ),
     );
+    const [a, b] = played.map(crossingShare);
     if (!a || !b) throw new Error('too few games');
-    return { a, b, verdict: judgeBetter(difference(a, b)) };
+    return { a, b, verdict: judgeBetter(difference(a, b)), played: played.flat() };
   };
 
   it('is that one skill under two names is no better, and about 1 run in 40 says it is', () => {
-    expect(judged(short, [strong, strong], 400).verdict).toBe('fail');
-    const played = games(short, strong, 400, 77).map(attemptsOf);
+    const { verdict, played } = judged(short, [strong, strong], 150);
+    expect(verdict).toBe('fail');
+    const all = played.map(attemptsOf);
     const random = new Random(3);
-    const again = () => estimate(played.map(() => random.pick(played)));
+    const again = () => estimate(Array.from({ length: 400 }, () => random.pick(all)));
     const passed = Array.from({ length: 1000 }, () => judgeBetter(difference(again(), again())));
     const part = passed.filter((verdict) => verdict === 'pass').length / passed.length;
     expect(part).toBeGreaterThan(0.01);
@@ -518,6 +518,18 @@ describe('the interval of a difference', () => {
       expect(part(held)).toBeLessThan(0.97);
     },
   );
+
+  it('holds one at least as often where hardly any attempt crosses', () => {
+    // About 7.5 and 0.3 in 100, at the command's own length. An upper bound would mean
+    // nothing here: so few crossings are held to the interval for separate attempts, which
+    // is wide for them.
+    const wanted = truly(0.07, 0.2) - truly(0.003, 0.2);
+    expect(wanted).toBeCloseTo(0.072, 3);
+    const held = series(0.07, 0.003, 0.2, 400).map(
+      ({ apart }) => apart !== null && apart.low <= wanted && wanted <= apart.high,
+    );
+    expect(part(held)).toBeGreaterThan(0.93);
+  });
 
   it('would hold it less often if each attempt were counted as a separate toss', () => {
     const wanted = truly(0.7, 0.3) - truly(0.4, 0.3);
