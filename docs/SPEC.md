@@ -67,7 +67,7 @@ The compiler must emit a mapper declaration into build metadata and use a ROM la
 
 ### 4.1 Project and source files
 
-A project has a `game.p1` entry file plus optional scene, art, sound, and library files. Indentation defines blocks. Comments start with `#`. Names are lower snake case. Numeric values are decimal by default, with `px`, `lines`, `frames`, `hz`, and `ticks` units where meaningful.
+A project has a `game.p1` entry file plus optional scene, art, sound, and library files. Indentation defines blocks. Comments start with `#`, on a line of their own or at the end of one, and `p1 fmt` keeps them where they are. Names are lower snake case. Numeric values are decimal by default, with `px`, `lines`, `frames`, `hz`, and `ticks` units where meaningful.
 
 The source language has four layers, all available in one project:
 

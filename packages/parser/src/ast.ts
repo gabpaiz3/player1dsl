@@ -23,9 +23,12 @@ export interface Node {
   readonly span: Span;
 }
 
-/** Comment lines immediately above a construct, without their leading `#`. */
+/** A construct's comments, without their `#`. */
 export interface Commented {
+  /** The comment lines immediately above it. */
   readonly leading: readonly string[];
+  /** The comment at the end of its first line. Absent without one, and '' for a bare `#`. */
+  readonly beside?: string;
 }
 
 // --- expressions -----------------------------------------------------------
@@ -228,8 +231,8 @@ export interface SpriteDecl extends Node, Commented {
   readonly height: number;
   /** One byte per row, MSB leftmost. */
   readonly rows: readonly number[];
-  /** Comments interleaved among the pixel rows, keyed by row index. */
-  readonly rowComments: ReadonlyMap<number, readonly string[]>;
+  /** The comments above and beside the pixel rows that have any, keyed by row index. */
+  readonly rowComments: ReadonlyMap<number, Commented>;
 }
 
 /** The five of the chip's sounds that have a word. What each is like is SPEC 4.5. */
@@ -398,6 +401,8 @@ export interface SceneDecl extends Node, Commented {
   readonly kind: 'scene';
   readonly name: string;
   readonly background: string;
+  /** The comments of the `background` line, which has no node of its own. */
+  readonly backgroundComments: Commented;
   readonly bands: readonly BandDecl[];
   /** Every `lanes` block, in the order written. More than one is E231. */
   readonly lanes: readonly LanesDecl[];

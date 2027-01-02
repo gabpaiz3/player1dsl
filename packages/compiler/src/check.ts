@@ -630,7 +630,7 @@ class Checker {
           `"${sound}" would cut off "${cut}", on the same channel in the same rule, ` +
             'before any of it is heard',
           span,
-          'remove one of the two, and its `sound` too if no other rule plays it' +
+          'remove this one, and its `sound` too if no other rule plays it' +
             (mover === undefined
               ? ''
               : `, or use the other channel: "sound ${mover} channel ${to}:"`),
@@ -743,7 +743,7 @@ class Checker {
         '`run out`' +
         (scope.sounds.has(sound)
           ? ''
-          : `. No sound has that name yet: describe it beside the sprites, "sound ${sound}:"`),
+          : `. And no sound is named "${sound}": ${this.noSoundHint(sound, scope)}`),
     );
     return [];
   }
@@ -751,15 +751,18 @@ class Checker {
   /** `play NAME`, or E258 for a name that is no sound. */
   private lowerPlay(stmt: PlayStmt, scope: Scope): PlayRule[] {
     if (scope.sounds.has(stmt.sound)) return [{ kind: 'play', sound: stmt.sound, span: stmt.span }];
-    const known = [...scope.sounds.keys()].join(', ');
-    this.report(
-      'E258',
-      `no sound named "${stmt.sound}"`,
-      stmt.span,
-      (known === '' ? '' : `the sounds are ${known}. To add this one, `) +
-        `describe it beside the sprites: "sound ${stmt.sound}:", with ${SOUND_EXAMPLE}`,
-    );
+    const hint = this.noSoundHint(stmt.sound, scope);
+    this.report('E258', `no sound named "${stmt.sound}"`, stmt.span, hint);
     return [];
+  }
+
+  /** What to write for a name that is no sound: one of those there are, or a new one. */
+  private noSoundHint(name: string, scope: Scope): string {
+    const known = [...scope.sounds.keys()].join(', ');
+    return (
+      (known === '' ? '' : `the sounds are ${known}. To add this one, `) +
+      `describe it beside the sprites: "sound ${name}:", with ${SOUND_EXAMPLE}`
+    );
   }
 
   /**

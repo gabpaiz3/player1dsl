@@ -11,6 +11,7 @@ import type {
   ActorDecl,
   BandDecl,
   BandItem,
+  Commented,
   CrosserDecl,
   Decl,
   Direction,
@@ -153,6 +154,13 @@ class Parser {
     return taken;
   }
 
+  /** The comments of the construct starting here: those above it, and the one that ends its line. */
+  private takeNotes(): Commented {
+    const leading = this.takeComments();
+    const end = this.tokens.slice(this.index).find(({ kind }) => kind === 'newline');
+    return end?.comment === undefined ? { leading } : { leading, beside: end.comment };
+  }
+
   private at(kind: Token['kind'], text?: string): boolean {
     const token = this.peek();
     return token.kind === kind && (text === undefined || token.text === text);
@@ -261,7 +269,7 @@ class Parser {
   }
 
   private parseDecl(): Decl {
-    const leading = this.takeComments();
+    const notes = this.takeNotes();
     const token = this.peek();
     const span = token.span;
 
@@ -277,13 +285,13 @@ class Parser {
         }
         const title = this.expect('string', 'E101').text;
         this.endOfLine();
-        return { kind: 'game', span, leading, title };
+        return { kind: 'game', span, ...notes, title };
       }
       case 'target': {
         this.next();
         const system = this.name();
         this.endOfLine();
-        return { kind: 'target', span, leading, system };
+        return { kind: 'target', span, ...notes, system };
       }
       case 'cartridge': {
         this.next();
@@ -298,20 +306,20 @@ class Parser {
           size = `${digits}${this.at('name') ? this.name() : ''}`;
         }
         this.endOfLine();
-        return { kind: 'cartridge', span, leading, size };
+        return { kind: 'cartridge', span, ...notes, size };
       }
       case 'palette':
-        return this.parsePalette(leading, span);
+        return this.parsePalette(notes, span);
       case 'sprite':
-        return this.parseSprite(leading, span);
+        return this.parseSprite(notes, span);
       case 'sound':
-        return this.parseSound(leading, span);
+        return this.parseSound(notes, span);
       case 'scene':
-        return this.parseScene(leading, span);
+        return this.parseScene(notes, span);
       case 'every':
-        return this.parseEveryFrame(leading, span);
+        return this.parseEveryFrame(notes, span);
       case 'when':
-        return this.parseWhen(leading, span);
+        return this.parseWhen(notes, span);
       default:
         this.error(
           `unknown declaration "${token.text}"`,
@@ -322,7 +330,7 @@ class Parser {
     }
   }
 
-  private parsePalette(leading: string[], span: Span): Decl {
+  private parsePalette(notes: Commented, span: Span): Decl {
     this.next();
     const name = this.name();
     this.openBlock();
@@ -333,19 +341,19 @@ class Parser {
         this.next();
         continue;
       }
-      const entryComments = this.takeComments();
+      const entryNotes = this.takeNotes();
       const entrySpan = this.peek().span;
       const entryName = this.name();
       this.punct('=');
       const { value, hex } = this.number();
       this.endOfLine();
-      entries.push({ span: entrySpan, leading: entryComments, name: entryName, value, hex });
+      entries.push({ span: entrySpan, ...entryNotes, name: entryName, value, hex });
     }
     this.closeBlock();
-    return { kind: 'palette', span, leading, name, entries };
+    return { kind: 'palette', span, ...notes, name, entries };
   }
 
-  private parseSprite(leading: string[], span: Span): SpriteDecl {
+  private parseSprite(notes: Commented, span: Span): SpriteDecl {
     this.next();
     const name = this.name();
     const width = this.number().value;
@@ -354,14 +362,15 @@ class Parser {
     this.openBlock();
 
     const rows: number[] = [];
-    const rowComments = new Map<number, readonly string[]>();
+    const rowComments = new Map<number, Commented>();
     while (!this.atBlockEnd()) {
       if (this.at('newline')) {
         this.next();
         continue;
       }
-      const comments = this.takeComments();
-      if (comments.length > 0) rowComments.set(rows.length, comments);
+      const rowNotes = this.takeNotes();
+      if (rowNotes.leading.length > 0 || rowNotes.beside !== undefined)
+        rowComments.set(rows.length, rowNotes);
       if (this.atBlockEnd()) break;
 
       // A pixel row lexes as a run of name and punct tokens (X and .), so it is
@@ -402,7 +411,7 @@ class Parser {
         span,
       });
     }
-    return { kind: 'sprite', span, leading, name, width, height, rows, rowComments };
+    return { kind: 'sprite', span, ...notes, name, width, height, rows, rowComments };
   }
 
   /**
@@ -410,7 +419,7 @@ class Parser {
    * reading goes on at the next line, or every good line after a bad one would be reported too,
    * as a declaration nobody knows.
    */
-  private parseSound(leading: string[], span: Span): Decl {
+  private parseSound(notes: Commented, span: Span): Decl {
     const code = 'E140';
     let name = '';
     let channel: number | null = null;
@@ -459,13 +468,13 @@ class Parser {
         hint: SOUND_LINE_FORM,
       });
     }
-    return { kind: 'sound', span, leading, name, channel, lines };
+    return { kind: 'sound', span, ...notes, name, channel, lines };
   }
 
   /** `noise pitch 12 to 2 volume 10 fading for 14 frames`, in that order and no other. */
   private parseSoundLine(): SoundLine {
     const [hint, code] = [SOUND_LINE_FORM, 'E140'];
-    const leading = this.takeComments();
+    const notes = this.takeNotes();
     const span = this.peek().span;
     const word = this.formName('a kind of sound', hint, code);
     let kind: SoundKind;
@@ -490,7 +499,7 @@ class Parser {
     const frames = this.formNumber('a number of frames', hint, code);
     this.formToken('name', 'frames', hint, code);
     this.formToken('newline', '', hint, code);
-    return { span, leading, kind, pitch, toPitch, volume, fading, frames };
+    return { span, ...notes, kind, pitch, toPitch, volume, fading, frames };
   }
 
   /** Run `read`; if it is refused, go on from the next line. Says whether it was not. */
@@ -506,12 +515,13 @@ class Parser {
     }
   }
 
-  private parseScene(leading: string[], span: Span): Decl {
+  private parseScene(notes: Commented, span: Span): Decl {
     this.next();
     const name = this.name();
     this.openBlock();
 
     let background = '';
+    let backgroundComments: Commented = { leading: [] };
     const bands: BandDecl[] = [];
     const lanes: LanesDecl[] = [];
     while (!this.atBlockEnd()) {
@@ -519,20 +529,24 @@ class Parser {
         this.next();
         continue;
       }
-      const itemComments = this.takeComments();
+      const itemNotes = this.takeNotes();
       const itemSpan = this.peek().span;
       const keyword = this.name();
       if (keyword === 'background') {
         background = this.name();
         this.endOfLine();
+        // Only the last `background` is kept, and the comments of any before it go above it.
+        const { leading, beside } = backgroundComments;
+        const before = [...leading, ...(beside === undefined ? [] : [beside])];
+        backgroundComments = { ...itemNotes, leading: [...before, ...itemNotes.leading] };
         continue;
       }
       if (keyword === 'band') {
-        bands.push(this.parseBand(itemComments, itemSpan));
+        bands.push(this.parseBand(itemNotes, itemSpan));
         continue;
       }
       if (keyword === 'lanes') {
-        lanes.push(this.parseLanes(itemComments, itemSpan, bands.length));
+        lanes.push(this.parseLanes(itemNotes, itemSpan, bands.length));
         continue;
       }
       this.error(
@@ -543,14 +557,23 @@ class Parser {
       );
     }
     this.closeBlock();
-    return { kind: 'scene', span, leading, name, background, bands, lanes };
+    return {
+      kind: 'scene',
+      span,
+      ...notes,
+      name,
+      background,
+      backgroundComments,
+      bands,
+      lanes,
+    };
   }
 
   /**
    * `lanes road:` and its `lane` lines, then its crosser. Anything else in the
    * block is E137; the checker counts the crossers (E232).
    */
-  private parseLanes(leading: string[], span: Span, bandsAbove: number): LanesDecl {
+  private parseLanes(notes: Commented, span: Span, bandsAbove: number): LanesDecl {
     const name = this.name();
     this.openBlock();
     const items: LanesItem[] = [];
@@ -559,11 +582,11 @@ class Parser {
         this.next();
         continue;
       }
-      const itemComments = this.takeComments();
+      const itemNotes = this.takeNotes();
       const itemSpan = this.peek().span;
       const keyword = this.name('E137');
-      if (keyword === 'lane') items.push(this.parseLane(itemComments, itemSpan));
-      else if (keyword === 'actor') items.push(this.parseCrosser(itemComments, itemSpan));
+      if (keyword === 'lane') items.push(this.parseLane(itemNotes, itemSpan));
+      else if (keyword === 'actor') items.push(this.parseCrosser(itemNotes, itemSpan));
       else {
         this.error(
           `unexpected "${keyword}" in lanes block "${name}"`,
@@ -579,7 +602,7 @@ class Parser {
       }
     }
     this.closeBlock();
-    return { kind: 'lanes', span, leading, name, items, bandsAbove };
+    return { kind: 'lanes', span, ...notes, name, items, bandsAbove };
   }
 
   /** E138 at the token that broke a lane line. */
@@ -605,7 +628,7 @@ class Parser {
   }
 
   /** `lane [NAME] [height N] color C [with ...]`, in that order and no other. */
-  private parseLane(leading: string[], span: Span): LaneDecl {
+  private parseLane(notes: Commented, span: Span): LaneDecl {
     let name: string | null = null;
     if (this.at('name') && !LANE_KEYWORDS.has(this.peek().text)) name = this.next().text;
     let height: number | null = null;
@@ -618,7 +641,7 @@ class Parser {
     const traffic = this.at('name', 'with') ? this.parseTraffic() : null;
     if (!this.at('newline') && !this.at('eof')) this.laneFail('the end of the line');
     this.endOfLine('E138');
-    return { kind: 'lane', span, leading, name, height, color, traffic };
+    return { kind: 'lane', span, ...notes, name, height, color, traffic };
   }
 
   /** `with ART at X color C moving left|right speed N [copies N close|medium|wide]` */
@@ -663,7 +686,7 @@ class Parser {
    * Read like an actor, except that it is placed at an x in a lane. A block and
    * a velocity still parse, for the checker to refuse with its own codes.
    */
-  private parseCrosser(leading: string[], span: Span): CrosserDecl {
+  private parseCrosser(notes: Commented, span: Span): CrosserDecl {
     const name = this.name();
     let shape: CrosserDecl['shape'];
     if (this.at('name', 'is')) {
@@ -720,10 +743,10 @@ class Parser {
     }
     if (!seen.has('color')) this.error(`actor "${name}" needs a color`, 'E116', span, CROSSER_FORM);
     this.endOfLine();
-    return { kind: 'crosser', span, leading, name, shape, x, lane, color, controls, velocity };
+    return { kind: 'crosser', span, ...notes, name, shape, x, lane, color, controls, velocity };
   }
 
-  private parseBand(leading: string[], span: Span): BandDecl {
+  private parseBand(notes: Commented, span: Span): BandDecl {
     const name = this.name();
     let height: number | null = null;
     if (this.at('name', 'height')) {
@@ -741,22 +764,22 @@ class Parser {
       items.push(this.parseBandItem());
     }
     this.closeBlock();
-    return { kind: 'band', span, leading, name, height, items };
+    return { kind: 'band', span, ...notes, name, height, items };
   }
 
   private parseBandItem(): BandItem {
-    const leading = this.takeComments();
+    const notes = this.takeNotes();
     const span = this.peek().span;
     const keyword = this.name();
     switch (keyword) {
       case 'score':
-        return this.parseScore(leading, span);
+        return this.parseScore(notes, span);
       case 'lives':
-        return this.parseLives(leading, span);
+        return this.parseLives(notes, span);
       case 'playfield':
-        return this.parsePlayfield(leading, span);
+        return this.parsePlayfield(notes, span);
       case 'actor':
-        return this.parseActor(leading, span);
+        return this.parseActor(notes, span);
       default:
         this.error(
           `unexpected "${keyword}" in a band`,
@@ -768,7 +791,7 @@ class Parser {
   }
 
   /** `score p0 at (60, 2) digits 1 start 3 color hud` */
-  private parseScore(leading: string[], span: Span): ScoreDecl {
+  private parseScore(notes: Commented, span: Span): ScoreDecl {
     const name = this.name();
     this.expect('name', 'E108', 'at');
     const [x, y] = this.parsePoint();
@@ -784,7 +807,7 @@ class Parser {
     }
     if (color === '') this.error(`score "${name}" needs a color`, 'E116', span, SCORE_FORM);
     this.endOfLine();
-    return { kind: 'score', span, leading, name, x, y, digits, start, color };
+    return { kind: 'score', span, ...notes, name, x, y, digits, start, color };
   }
 
   /** E139 at the token that broke one of the lives forms, or E140 a sound's, with the form as the hint. */
@@ -822,7 +845,7 @@ class Parser {
    * `lives frogs at (92, 2) start 3 icon frog color green`. Its attributes come in
    * any order, as a score's do, and each once: a second is E110, not an overwrite.
    */
-  private parseLives(leading: string[], span: Span): LivesDecl {
+  private parseLives(notes: Commented, span: Span): LivesDecl {
     const hint = LIVES_FORM;
     const name = this.formName('a name', hint);
     this.formToken('name', 'at', hint);
@@ -855,11 +878,11 @@ class Parser {
     if (start === null) this.error(`lives "${name}" needs a start`, 'E139', span, hint);
     if (color === null) this.error(`lives "${name}" needs a color`, 'E139', span, hint);
     this.endOfLine();
-    return { kind: 'lives', span, leading, name, x, y, start, icon, color };
+    return { kind: 'lives', span, ...notes, name, x, y, start, icon, color };
   }
 
   /** `playfield border thickness 8, mode reflect, color walls` -- order-free. */
-  private parsePlayfield(leading: string[], span: Span): PlayfieldDecl {
+  private parsePlayfield(notes: Commented, span: Span): PlayfieldDecl {
     const shapeName = this.name();
     if (shapeName !== 'border') {
       this.error(`unknown playfield shape "${shapeName}"`, 'E111', span, 'phase 1 supports border');
@@ -899,14 +922,14 @@ class Parser {
     if (thickness === null) this.error('playfield border needs a thickness', 'E114', span);
     if (mode === null) this.error('playfield needs a mode', 'E115', span);
     if (color === null) this.error('playfield needs a color', 'E116', span);
-    return { kind: 'playfield', span, leading, shape: 'border', thickness, mode, color };
+    return { kind: 'playfield', span, ...notes, shape: 'border', thickness, mode, color };
   }
 
   /**
    * `actor tank0 uses tank at (40, 120) color red controls joystick1`
    * `actor puck is block 2x4 at (80, 96) color white velocity (1, 1)`
    */
-  private parseActor(leading: string[], span: Span): ActorDecl {
+  private parseActor(notes: Commented, span: Span): ActorDecl {
     const name = this.name();
     let shape: ActorDecl['shape'];
     if (this.at('name', 'is')) {
@@ -943,7 +966,7 @@ class Parser {
       this.error(`actor "${name}" needs a color`, 'E116', span, form);
     }
     this.endOfLine();
-    return { kind: 'actor', span, leading, name, shape, x, y, color, controls, velocity };
+    return { kind: 'actor', span, ...notes, name, shape, x, y, color, controls, velocity };
   }
 
   /**
@@ -979,18 +1002,18 @@ class Parser {
 
   // --- rules ---------------------------------------------------------------
 
-  private parseEveryFrame(leading: string[], span: Span): Decl {
+  private parseEveryFrame(notes: Commented, span: Span): Decl {
     this.next();
     this.expect('name', 'E130', 'frame');
     const body = this.parseStmtBlock();
-    return { kind: 'everyFrame', span, leading, body };
+    return { kind: 'everyFrame', span, ...notes, body };
   }
 
   /**
    * `when A hits B:`, `when A touches band edge [or edge ...]:`, `when A reaches LANE:`,
    * `when A hops:` and `when NAME run out:`
    */
-  private parseWhen(leading: string[], span: Span): Decl {
+  private parseWhen(notes: Commented, span: Span): Decl {
     this.next();
     const a = this.name();
     // `runs out` and a missing name, the two slips this rule invites, read on as
@@ -1000,7 +1023,7 @@ class Parser {
       this.at('name', 'runs') ||
       (a === 'run' && this.at('name', 'out'))
     ) {
-      return this.parseRunOut(leading, span, a);
+      return this.parseRunOut(notes, span, a);
     }
     if (this.at('name', 'touches')) {
       this.next();
@@ -1011,25 +1034,25 @@ class Parser {
         edges.push(this.parseEdge(edges));
       }
       const body = this.parseStmtBlock();
-      return { kind: 'whenTouches', span, leading, actor: a, band, edges, body };
+      return { kind: 'whenTouches', span, ...notes, actor: a, band, edges, body };
     }
     if (this.at('name', 'reaches')) {
       this.next();
       const lane = this.name();
       const body = this.parseStmtBlock();
-      return { kind: 'whenReaches', span, leading, actor: a, lane, body };
+      return { kind: 'whenReaches', span, ...notes, actor: a, lane, body };
     }
     // `when hops:` has left out its name, as `when run out:` has.
     if (this.at('name', 'hops') || (a === 'hops' && this.at('punct', ':'))) {
-      return this.parseHopsRule(leading, span, a);
+      return this.parseHopsRule(notes, span, a);
     }
     this.expect('name', 'E131', 'hits');
     const b = this.name();
     const body = this.parseStmtBlock();
-    return { kind: 'whenHits', span, leading, a, b, body };
+    return { kind: 'whenHits', span, ...notes, a, b, body };
   }
 
-  private parseHopsRule(leading: string[], span: Span, actor: string): Decl {
+  private parseHopsRule(notes: Commented, span: Span, actor: string): Decl {
     const code = 'E140';
     if (!this.at('name', 'hops')) this.formFail('the name of the crosser', HOPS_FORM, code);
     this.next();
@@ -1043,13 +1066,13 @@ class Parser {
         span,
         hint: PLAY_FORM,
       });
-      return { kind: 'whenHops', span, leading, actor, body: [] };
+      return { kind: 'whenHops', span, ...notes, actor, body: [] };
     }
     this.next();
-    return { kind: 'whenHops', span, leading, actor, body: this.parseStmts() };
+    return { kind: 'whenHops', span, ...notes, actor, body: this.parseStmts() };
   }
 
-  private parseRunOut(leading: string[], span: Span, lives: string): Decl {
+  private parseRunOut(notes: Commented, span: Span, lives: string): Decl {
     if (lives === 'run' && this.at('name', 'out'))
       this.formFail('the name of some lives', RUN_OUT_FORM);
     this.formToken('name', 'run', RUN_OUT_FORM);
@@ -1065,10 +1088,10 @@ class Parser {
         span,
         hint: GAME_OVER_FORM,
       });
-      return { kind: 'whenRunOut', span, leading, lives, body: [] };
+      return { kind: 'whenRunOut', span, ...notes, lives, body: [] };
     }
     this.next();
-    return { kind: 'whenRunOut', span, leading, lives, body: this.parseStmts() };
+    return { kind: 'whenRunOut', span, ...notes, lives, body: this.parseStmts() };
   }
 
   private parseEdge(seen: readonly Edge[]): Edge {
@@ -1103,7 +1126,7 @@ class Parser {
   }
 
   private parseStmt(): Stmt {
-    const leading = this.takeComments();
+    const notes = this.takeNotes();
     const span = this.peek().span;
     const first = this.name('E132');
 
@@ -1117,19 +1140,19 @@ class Parser {
       const control = this.formName('a joystick', GAME_OVER_FORM);
       this.formToken('name', 'fires', GAME_OVER_FORM);
       this.formToken('newline', '', GAME_OVER_FORM);
-      return { kind: 'gameOver', span, leading, color, colorSpan, control };
+      return { kind: 'gameOver', span, ...notes, color, colorSpan, control };
     }
 
     if (first === 'play' && !this.aboutPlay()) {
       const sound = this.formName('the name of a sound', PLAY_FORM, 'E140');
       this.formToken('newline', '', PLAY_FORM, 'E140');
-      return { kind: 'play', span, leading, sound };
+      return { kind: 'play', span, ...notes, sound };
     }
 
     // `lives moves -= 1` takes a life from lives named "moves": after `lives`, a name
     // with an operator behind it is a target, whatever verb it is spelled like.
     if (first === 'lives' && this.at('name') && this.operatorAt(1)) {
-      return this.parseChange(leading, span, first);
+      return this.parseChange(notes, span, first);
     }
 
     // `tank0 moves [vertically|horizontally] with joystick1 speed 1 within field`
@@ -1160,7 +1183,7 @@ class Parser {
       this.expect('name', 'E133', 'within');
       const within = this.name();
       this.endOfLine();
-      return { kind: 'move', span, leading, actor: first, axes, by, within };
+      return { kind: 'move', span, ...notes, actor: first, axes, by, within };
     }
 
     // `frog hops with joystick1 within road`
@@ -1171,7 +1194,7 @@ class Parser {
       this.expect('name', 'E133', 'within');
       const within = this.name();
       this.endOfLine();
-      return { kind: 'hop', span, leading, actor: first, control, within };
+      return { kind: 'hop', span, ...notes, actor: first, control, within };
     }
 
     // `frog returns to start`
@@ -1180,10 +1203,10 @@ class Parser {
       this.expect('name', 'E133', 'to');
       const lane = this.name();
       this.endOfLine();
-      return { kind: 'return', span, leading, actor: first, lane };
+      return { kind: 'return', span, ...notes, actor: first, lane };
     }
 
-    return this.parseChange(leading, span, first);
+    return this.parseChange(notes, span, first);
   }
 
   /**
@@ -1206,7 +1229,7 @@ class Parser {
   }
 
   /** `TARGET += V`, `TARGET -= V` and `TARGET = V`, after the target's first word. */
-  private parseChange(leading: string[], span: Span, first: string): Stmt {
+  private parseChange(notes: Commented, span: Span, first: string): Stmt {
     // `score p0 += 1`, and the dotted `puck.vx = 1`. The dotted form failed with
     // E134 until rally's phase A: the `.` met the `=` this expected.
     let target: MemberRef | NameRef;
@@ -1224,7 +1247,7 @@ class Parser {
       this.punct('=');
       const value = this.parseExpr();
       this.endOfLine();
-      return { kind: 'addAssign', span, leading, target, value };
+      return { kind: 'addAssign', span, ...notes, target, value };
     }
     if (this.at('punct', '-')) {
       this.next();
@@ -1232,7 +1255,7 @@ class Parser {
       if (this.at('newline')) this.formFail('1', LIFE_FORM);
       const value = this.parseExpr();
       this.formToken('newline', '', LIFE_FORM);
-      return { kind: 'loseLife', span, leading, target, value };
+      return { kind: 'loseLife', span, ...notes, target, value };
     }
     if (first === 'lives' && !this.at('punct', '=')) this.formFail('"-="', LIFE_FORM);
     const dotted = target.kind === 'member' && target.dotted;
@@ -1248,12 +1271,12 @@ class Parser {
       // What it is returned as is never used: the source is refused.
       this.resync();
       if (this.at('indent')) this.skipBlock();
-      return { kind: 'play', span, leading, sound: name ?? '' };
+      return { kind: 'play', span, ...notes, sound: name ?? '' };
     }
     this.punct('=', 'E134');
     const value = this.parseExpr();
     this.endOfLine();
-    return { kind: 'assign', span, leading, target, value };
+    return { kind: 'assign', span, ...notes, target, value };
   }
 
   // --- expressions ---------------------------------------------------------

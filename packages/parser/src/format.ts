@@ -5,9 +5,10 @@
  * makes the round-trip a real test of the parser: if the parser loses something,
  * the formatter cannot put it back.
  *
- * Comments are emitted from the `leading` lists the parser attached. A formatter
- * that deletes comments is not usable, and in this project the comments carry
- * the reasoning.
+ * Comments are emitted from the nodes the parser attached them to: the lines above
+ * a construct, and the one at the end of its first line, which goes back there two
+ * spaces after the code. A formatter that deletes comments is not usable, and in
+ * this project the comments carry the reasoning.
  *
  * KNOWN LIMIT: blank lines the author wrote are not preserved. The lexer drops
  * them, so nothing downstream can know one was there, and this formatter emits
@@ -28,11 +29,13 @@ import type {
   ActorShape,
   BandDecl,
   BandItem,
+  Commented,
   CrosserDecl,
   Decl,
   Expr,
   LaneDecl,
   LanesDecl,
+  LanesItem,
   MoveAxes,
   Program,
   SoundDecl,
@@ -73,8 +76,24 @@ function comments(leading: readonly string[], depth: number, out: string[]): voi
   for (const line of leading) out.push(`${INDENT.repeat(depth)}# ${line}`.trimEnd());
 }
 
+/** `text`, with the comment that ends its line. A bare `#` is '' here, and is kept. */
+function beside(text: string, comment: string | undefined): string {
+  return comment === undefined ? text : `${text}  # ${comment}`.trimEnd();
+}
+
+/** What `write` puts out for a construct, with its comments above and beside its first line. */
+function commented(notes: Commented, depth: number, out: string[], write: () => void): void {
+  comments(notes.leading, depth, out);
+  const first = out.length;
+  write();
+  out[first] = beside(out[first] ?? '', notes.beside);
+}
+
 function statement(stmt: Stmt, depth: number, out: string[]): void {
-  comments(stmt.leading, depth, out);
+  commented(stmt, depth, out, () => statementLines(stmt, depth, out));
+}
+
+function statementLines(stmt: Stmt, depth: number, out: string[]): void {
   const pad = INDENT.repeat(depth);
   switch (stmt.kind) {
     case 'move': {
@@ -129,12 +148,13 @@ function statement(stmt: Stmt, depth: number, out: string[]): void {
 function sprite(decl: SpriteDecl, out: string[]): void {
   out.push(`sprite ${decl.name} ${decl.width}x${decl.height}:`);
   decl.rows.forEach((byte, index) => {
-    comments(decl.rowComments.get(index) ?? [], 1, out);
     let row = '';
     for (let bit = 0; bit < decl.width; bit += 1) {
       row += (byte & (0x80 >> bit)) !== 0 ? 'X' : '.';
     }
-    out.push(`${INDENT}${row}`);
+    commented(decl.rowComments.get(index) ?? { leading: [] }, 1, out, () => {
+      out.push(`${INDENT}${row}`);
+    });
   });
 }
 
@@ -142,17 +162,21 @@ function sound(decl: SoundDecl, out: string[]): void {
   const channel = decl.channel === null ? '' : ` channel ${decl.channel}`;
   out.push(`sound ${decl.name}${channel}:`);
   for (const line of decl.lines) {
-    comments(line.leading, 1, out);
     const to = line.toPitch === null ? '' : ` to ${line.toPitch}`;
     const fading = line.fading ? ' fading' : '';
-    out.push(
-      `${INDENT}${line.kind} pitch ${line.pitch}${to} volume ${line.volume}${fading} for ${line.frames} frames`,
-    );
+    commented(line, 1, out, () => {
+      out.push(
+        `${INDENT}${line.kind} pitch ${line.pitch}${to} volume ${line.volume}${fading} for ${line.frames} frames`,
+      );
+    });
   }
 }
 
 function bandItem(item: BandItem, out: string[]): void {
-  comments(item.leading, 2, out);
+  commented(item, 2, out, () => bandItemLines(item, out));
+}
+
+function bandItemLines(item: BandItem, out: string[]): void {
   const pad = INDENT.repeat(2);
   switch (item.kind) {
     case 'score':
@@ -220,33 +244,35 @@ function crosser(item: CrosserDecl): string {
 }
 
 function lanes(decl: LanesDecl, out: string[]): void {
-  comments(decl.leading, 1, out);
-  out.push(`${INDENT}lanes ${decl.name}:`);
+  commented(decl, 1, out, () => out.push(`${INDENT}lanes ${decl.name}:`));
+  for (const item of decl.items) commented(item, 2, out, () => lanesItem(item, out));
+}
+
+function lanesItem(item: LanesItem, out: string[]): void {
   const pad = INDENT.repeat(2);
-  for (const item of decl.items) {
-    comments(item.leading, 2, out);
-    switch (item.kind) {
-      case 'lane':
-        out.push(`${pad}${lane(item)}`);
-        break;
-      case 'crosser':
-        out.push(`${pad}${crosser(item)}`);
-        break;
-      default:
-        unreachable(item);
-    }
+  switch (item.kind) {
+    case 'lane':
+      out.push(`${pad}${lane(item)}`);
+      return;
+    case 'crosser':
+      out.push(`${pad}${crosser(item)}`);
+      return;
+    default:
+      unreachable(item);
   }
 }
 
 function band(decl: BandDecl, out: string[]): void {
-  comments(decl.leading, 1, out);
   const height = decl.height === null ? '' : ` height ${decl.height}`;
-  out.push(`${INDENT}band ${decl.name}${height}:`);
+  commented(decl, 1, out, () => out.push(`${INDENT}band ${decl.name}${height}:`));
   for (const item of decl.items) bandItem(item, out);
 }
 
 function declaration(decl: Decl, out: string[]): void {
-  comments(decl.leading, 0, out);
+  commented(decl, 0, out, () => declarationLines(decl, out));
+}
+
+function declarationLines(decl: Decl, out: string[]): void {
   switch (decl.kind) {
     case 'game':
       out.push(`game "${decl.title}"`);
@@ -260,8 +286,9 @@ function declaration(decl: Decl, out: string[]): void {
     case 'palette': {
       out.push(`palette ${decl.name}:`);
       for (const entry of decl.entries) {
-        comments(entry.leading, 1, out);
-        out.push(`${INDENT}${entry.name} = ${num(entry.value, entry.hex)}`);
+        commented(entry, 1, out, () => {
+          out.push(`${INDENT}${entry.name} = ${num(entry.value, entry.hex)}`);
+        });
       }
       return;
     }
@@ -273,7 +300,9 @@ function declaration(decl: Decl, out: string[]): void {
       return;
     case 'scene': {
       out.push(`scene ${decl.name}:`);
-      out.push(`${INDENT}background ${decl.background}`);
+      commented(decl.backgroundComments, 1, out, () => {
+        out.push(`${INDENT}background ${decl.background}`);
+      });
       // Each lanes block goes back where it was written, between the bands, so
       // a band below the lanes stays below them for the checker to refuse.
       const lanesAfter = (count: number) =>

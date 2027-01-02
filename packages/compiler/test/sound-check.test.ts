@@ -310,7 +310,7 @@ describe('E256: two sounds on one channel in one rule', () => {
       const text = edit(LANES, `${head}\n`, `${head}\n  play thud\n  ${play}\n`);
       const once =
         head === 'when frog hops:' ? text.replace(`  ${play}\n  ${play}\n`, `  ${play}\n`) : text;
-      expectRefused(once, ['E256', play, 'remove one of the two']);
+      expectRefused(once, ['E256', play, 'remove this one']);
     }
     const wall = edit(FIELD, '  play wall\n', '  play wall\n  play knock\n');
     expectRefused(wall, ['E256', 'play knock', '"sound knock channel 0:"']);
@@ -339,7 +339,7 @@ describe('E256: two sounds on one channel in one rule', () => {
 
   it('offers no other channel when a rule has used both', () => {
     const text = edit(LANES, '  play thud\n', '  play thud\n  play hop\n');
-    const [found] = expectRefused(text, ['E256', 'play hop', 'remove one of the two']);
+    const [found] = expectRefused(text, ['E256', 'play hop', 'remove this one']);
     expect(found?.hint).not.toContain('channel');
     clean(edit(text, '  play thud\n  play hop\n', '  play thud\n'));
   });
@@ -355,7 +355,7 @@ describe('E256: two sounds on one channel in one rule', () => {
     const found = expectRefused(
       three,
       ['E256', 'play thud', '"sound thud channel 0:"'],
-      ['E256', 'play splat', 'remove one of the two'],
+      ['E256', 'play splat', 'remove this one'],
     );
     expect(found[1]?.hint).not.toContain('channel 0');
     const moved = edit(three, 'sound thud channel 1:', 'sound thud channel 0:');
@@ -398,14 +398,36 @@ describe('E256: every offer in a game, taken at once', () => {
     const found = expectRefused(
       sirens,
       ['E256', 'play splat', '"sound siren channel 1:"'],
-      ['E256', 'play squeal', 'remove one of the two'],
+      ['E256', 'play squeal', 'remove this one'],
     );
     expect(found[1]?.hint).not.toContain('channel');
     // With `siren` moved, it is `splat` that `squeal` still cuts off.
     expect(found[1]?.message).toContain('would cut off "splat"');
     const moved = take(sirens, found);
-    expectRefused(moved, ['E256', 'play squeal', 'remove one of the two']);
+    expectRefused(moved, ['E256', 'play squeal', 'remove this one']);
     clean(edit(edit(moved, '  play squeal\n', ''), `sound squeal:\n  ${HOP_LINE}\n\n`, ''));
+  });
+
+  /** Of three on one channel, "one of the two" on each line could leave two of them there. */
+  it('leaves nothing refused when every sound it says to remove is removed', () => {
+    const text = edit(
+      edit(sirens, 'sound siren:', 'sound siren channel 0:'),
+      '  play siren\n  play splat\n  play squeal\n',
+      '  play splat\n  play siren\n  play squeal\n',
+    );
+    for (const game of [sirens, text]) {
+      const found = codes(game);
+      expect(found.map((d) => d.code)).toEqual(['E256', 'E256']);
+      for (const d of found) expect(d.hint).toMatch(/^remove this one, and its `sound` too if/);
+      const left = codes(
+        dropLines(
+          game,
+          found.map((d) => d.span.line),
+        ),
+      );
+      // What is left is a sound that nothing plays now, and the hint says to remove that too.
+      expect(left.map((d) => d.code).filter((code) => code !== 'E259')).toEqual([]);
+    }
   });
 
   it('offers one move again in another rule that it parts as well', () => {
@@ -471,6 +493,12 @@ describe('E256: every offer in a game, taken at once', () => {
           `${offer.hint}\n${text}`,
         ).toEqual(expect.arrayContaining(left));
       }
+      // The other way out, on every line.
+      const fewer = dropLines(
+        text,
+        found.map((d) => d.span.line),
+      );
+      expect(unplayed(codes(fewer)), text).toEqual([]);
       const removed = found.filter((d) => !offerOf(d)).map((d) => d.span.line);
       const all = dropLines(take(text, offers), removed);
       expect(unplayed(codes(all)), text).toEqual([]);
@@ -603,12 +631,19 @@ describe('E261: whatever else is true of the play', () => {
     const text = edit(LANES, 'every frame:\n', 'every frame:\n  play siren\n');
     const [found] = expectRefused(text, ['E261', 'play siren', 'in the `when` rule']);
     expect(found?.hint).toContain('"sound siren:"');
+    expect(found?.hint).toContain('the sounds are hop, splat, crossed, lost, thud');
     const moved = edit(
       edit(text, '  play siren\n', ''),
       '  play splat\n',
       '  play splat\n  play siren\n',
     );
     clean(edit(moved, '\nscene ', `\nsound siren:\n  ${HOP_LINE}\n\nscene `));
+  });
+
+  it('lists no sounds in a game that has none', () => {
+    const text = edit(QUIET, 'every frame:\n', 'every frame:\n  play siren\n');
+    const [found] = expectRefused(text, ['E261', 'play siren', '"sound siren:"']);
+    expect(found?.hint).not.toContain('the sounds are');
   });
 });
 
@@ -707,6 +742,8 @@ describe('E262, E263, E264 and older codes: `when CROSSER hops`', () => {
     const text = edit(LANES, HOPS_RULE, `when frog hops:\n  play hop\n  ${statement}\n\n`);
     const [found] = expectRefused(text, ['E264', statement, says]);
     expect(found?.hint).not.toContain('What a hop into a lane does');
+    // It is an answer to setting where the crosser is, and to nothing else.
+    expect(found?.hint?.includes('"frog returns to start"')).toBe(statement === 'frog.x = 4');
     // Where the older rules send it, it is refused: that is why it is not sent there.
     const elsewhere = edit(LANES, '  play crossed\n', `  play crossed\n  ${statement}\n`);
     expect(refusals(() => checked(elsewhere)).length).toBeGreaterThan(0);

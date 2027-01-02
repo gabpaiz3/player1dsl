@@ -29,6 +29,8 @@ export interface Token {
   readonly text: string;
   /** Set for `number` and `hex`. */
   readonly value?: number;
+  /** Set for a `newline` whose line ends with a comment: its text, without the `#`. */
+  readonly comment?: string;
   readonly span: Span;
 }
 
@@ -81,11 +83,8 @@ export function lex(source: string, file: string): Token[] {
     // Comments are EMITTED rather than dropped. A formatter that deletes them is
     // not usable, and in this project comments carry the reasoning, which is most
     // of what is worth keeping. The parser drains them into the `leading` list of
-    // whatever construct comes next.
-    //
-    // Known limit: a comment trailing a code line is still dropped. Every comment
-    // in tank-arena.p1 is on its own line, so this is a gap rather than a
-    // blocker, and the formatter round-trip test is what would catch it changing.
+    // whatever construct comes next. One at the end of a line of code rides on that
+    // line's newline instead, so that no rule of the grammar meets it in mid-line.
     if (body === '') continue;
     if (body.startsWith('#')) {
       push('comment', body.slice(1).trim(), span(indent + 1, body.length));
@@ -112,13 +111,17 @@ export function lex(source: string, file: string): Token[] {
     }
 
     let i = indent;
+    let comment: string | undefined;
     while (i < raw.length) {
       const ch = raw[i] as string;
       if (ch === ' ') {
         i += 1;
         continue;
       }
-      if (ch === '#') break;
+      if (ch === '#') {
+        comment = raw.slice(i + 1).trim();
+        break;
+      }
 
       const col = i + 1;
 
@@ -182,7 +185,9 @@ export function lex(source: string, file: string): Token[] {
       i += 1;
     }
 
-    push('newline', '', span(raw.length + 1, 0));
+    const end = span(raw.length + 1, 0);
+    if (comment === undefined) push('newline', '', end);
+    else tokens.push({ kind: 'newline', text: '', comment, span: end });
   }
 
   const endSpan: Span = { file, offset, length: 0, line: lines.length, column: 1 };
