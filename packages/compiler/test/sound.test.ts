@@ -298,6 +298,79 @@ describe('FRAME-2: what sound costs, read from the emitted code', () => {
   });
 });
 
+/** What the count holds is named, and only when it is there. */
+describe('LANG-2: E705 in a game with sound, and in one without', () => {
+  const refusal = (ir: GameIr) => {
+    try {
+      build(ir);
+      return null;
+    } catch (error) {
+      if (!(error instanceof P1Error)) throw error;
+      const [{ code, message, hint = '' } = never('no diagnostic')] = error.diagnostics;
+      return { code, message, hint };
+    }
+  };
+
+  it('overscan: says nothing of sound in a game with none', () => {
+    const ir = game(readSilent('examples/rally/rally.p1'));
+    const [first = never('no hits rule')] = ir.collisions;
+    const found = refusal({ ...ir, collisions: Array.from({ length: 30 }, () => first) });
+    expect(found?.code).toBe('E705');
+    expect(found?.message).toContain('collision rules need 30 scanlines');
+    expect(found?.hint).not.toMatch(/sound|channel/);
+  });
+
+  /** A lanes game of 1-row sprites, whose vertical blank is 6 lines and one for each of `n` lanes. */
+  const HOPS = 'when frog hops:\n  play hop\n';
+  const SOUND = 'sound hop:\n  tone pitch 12 volume 6 for 4 frames\n\n';
+  const road = (n: number, sound: string, hops: string) =>
+    `game "Limit"
+target ntsc
+cartridge 4k
+
+palette road:
+  night = $00
+  hud = $0E
+  grass = $D2
+
+sprite dot 8x1:
+  XXXXXXXX
+
+${sound}scene crossing:
+  background night
+
+  band hud height 12:
+    score p0 at (60, 2) digits 1 start 0 color hud
+
+  lanes road:
+    lane goal color grass
+${'    lane color night with dot at 0 color hud moving right speed 1\n'.repeat(n)}    lane start color grass
+    actor frog uses dot at 76 in start color hud controls joystick1
+
+every frame:
+  traffic moves within road
+  frog hops with joystick1 within road
+
+${hops}`;
+
+  it('vertical blank: names the `hops` line, and the game fits without it, as it says', () => {
+    const found = refusal(game(road(30, SOUND, HOPS)));
+    expect(found?.code).toBe('E705');
+    expect(found?.message).toContain('vertical blank is only 37');
+    expect(found?.hint).toContain(
+      'One runs `when frog hops`: taking that rule out, and any sound that only it plays, ' +
+        'would give the line back.',
+    );
+    expect(build(game(road(30, '', ''))).budget.lines).toBe(36);
+  });
+
+  it('vertical blank: does not name it in a game with no such rule', () => {
+    const found = refusal(game(road(31, '', '')));
+    expect(found?.code).toBe('E705');
+    expect(found?.hint).not.toMatch(/hops|sound/);
+  });
+});
+
 describe('the bytes sound keeps', () => {
   const bytes = (text: string) => {
     const ir = game(text);
@@ -358,6 +431,20 @@ describe('LANG-1: sounds and plays that do not match, in an IR made by hand', ()
     expect([messageOf(made, false), messageOf(made, true)]).toEqual([want, want]);
   });
 
+  it('says which refusals of the checker it stands in for', () => {
+    expect(() => build({ ...ir, hops: null })).toThrow(
+      expect.objectContaining({
+        diagnostics: [
+          expect.objectContaining({
+            hint:
+              'the checker refuses this (E258, E259, E261 or E262), so this game IR was not made ' +
+              'by `check`',
+          }),
+        ],
+      }),
+    );
+  });
+
   it('refuses more frames than one byte numbers, rather than wrapping', () => {
     const [first = never('no sound')] = ir.sounds;
     const long = { ...first, lines: Array.from({ length: 5 }, () => line({ frames: 60 })) };
@@ -396,6 +483,42 @@ describe('E519 in a game with sound', () => {
     expect(hintOf(padded(long, rows))).toMatch(/^E519 /);
     expect(hintOf(padded(long, rows))).toContain(OFFER);
     expect(hintOf(padded(LANES, rows))).toBeNull();
+  });
+
+  /** Every sound of `text` cut to one line of one frame, which is as short as a sound can be. */
+  const shortest = (text: string) =>
+    text.replace(/^(sound .*:\n)(?: {2}.*\n)+/gm, '$1  tone pitch 12 volume 6 for 1 frames\n');
+
+  it('LANG-2: is offered only while some sound can be shorter', () => {
+    const least = shortest(LANES);
+    expect(framesOfSound(game(least))).toBe(game(least).sounds.length);
+    expect(hintOf(padded(least, 40))).toMatch(/^E519 /);
+    expect(hintOf(padded(least, 40))).not.toContain('sound');
+    const one = 'tone pitch 12 volume 6 for 1 frames\n';
+    for (const more of [one.replace('1 frames', '2 frames'), `${one}  ${one}`]) {
+      const longer = edit(
+        least,
+        `sound thud channel 0:\n  ${one}`,
+        `sound thud channel 0:\n  ${more}`,
+      );
+      expect(hintOf(padded(longer, 40))).toContain(OFFER);
+    }
+  });
+
+  it('LANG-2: is not offered to a `--static` build, which has no sound in it', () => {
+    const big = game(padded(LANES, 40));
+    const refused = (still: boolean) => {
+      try {
+        build(big, { static: still });
+        return null;
+      } catch (error) {
+        if (!(error instanceof P1Error)) throw error;
+        return `${error.diagnostics[0]?.code} ${error.diagnostics[0]?.hint}`;
+      }
+    };
+    expect(refused(false)).toContain(OFFER);
+    expect(refused(true)).toMatch(/^E519 /);
+    expect(refused(true)).not.toContain('sound');
   });
 
   it('is not offered to a game with none', () => {
