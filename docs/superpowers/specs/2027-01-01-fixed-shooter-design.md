@@ -4,6 +4,8 @@
 **24, with 12 as the fallback** the day before. Phase A comes first. The plan for the phases after it is
 written once its ROM has been measured, because it can change them.
 
+**Barriers were added on 2027-01-02, approved by the user if they fit.** Risk 8 below decides that.
+
 Nothing here has been measured for this game. Numbers marked *derived* are arithmetic from costs that
 other kernels measured. Phase A measures them, and can change the design before any compiler work.
 
@@ -22,6 +24,7 @@ step at each edge, and lets bombs fall. Clear the swarm and a faster one comes.
  |     O  O  O  |     O           |   your shot, one at a time
  |                                |
  |           :                    |   its bomb, one at a time
+ |   ####    ## #    ####   #  #  |   barriers, which lose a block at a time
  |                 A              |   you
  |              0 7               |   score, 00 to 99
  +--------------------------------+
@@ -29,13 +32,11 @@ step at each edge, and lets bombs fall. Clear the swarm and a faster one comes.
 
 The art, name and layout are our own (ORIG-1).
 
-**In:** one swarm of up to four rows of six, one shot, one bomb, three lives, a two-digit score, waves
-that get faster, and a game over when the lives run out or the swarm lands.
-**Sound** comes from [the sound design](2027-01-01-sound-design.md), which is built first, with a
-`when turret fires:` rule beside its `when frog hops:`. `gone` and `land` rules may hold `play` too.
-**Out, for now:** shields, a bonus ship, more points for some rows, two players, animated raiders,
-an explosion, and more than one shot or bomb. Shields need a playfield kept in RAM, which is the brick
-breaker's work.
+**In:** one swarm of up to four rows of six, one shot, one bomb, up to four barriers, three lives, a two-digit
+score, waves that get faster, and a game over when the lives run out or the swarm lands. **Sound** comes from
+[the sound design](2027-01-01-sound-design.md), which is built first, with a `when turret fires:` rule beside
+its `when frog hops:`. `gone` and `land` rules may hold `play` too. **Out, for now:** a bonus ship, more
+points for some rows, two players, animated raiders, raiders that explode, and more than one shot or bomb.
 
 ## What the author writes
 
@@ -44,16 +45,17 @@ scene attack:
   background space
 
   band top height 12:
-    lives ships at (60, 2) start 3 icon cannon color white
+    lives ships at (60, 2) start 3 uses cannon color white
 
   swarm raiders:
     row of 6 uses moth color red
     row of 6 uses crab color yellow
     row of 6 uses crab color green
     row of 6 uses beetle color blue
-    ship turret uses cannon at 76 color white controls joystick1
+    ship turret uses cannon at 76 color white
     shot bolt color white speed 4
     bomb egg color orange speed 2
+    barriers of 4 color green
 
   band bottom height 12:
     score hits at (72, 2) digits 2 start 0 color white
@@ -68,12 +70,19 @@ when bolt hits raiders:
   raiders lose one
   score hits += 1
 
+when bolt hits barriers:
+  barriers lose one
+
+when egg hits barriers:
+  barriers lose one
+
 when egg hits turret:
   lives ships -= 1
-  turret returns
+  turret returns after 45 frames as blast color orange
 
 when raiders are gone:
   raiders return faster
+  barriers return
 
 when raiders land:
   game over color red until joystick1 fires
@@ -82,10 +91,28 @@ when ships run out:
   game over color red until joystick1 fires
 ```
 
+The wording follows [one way to say it](2027-01-02-one-way-to-say-it-design.md), which is built first.
+
+`moth`, `crab`, `beetle`, `cannon` and `blast` are ordinary sprites that the author draws above the scene, as
+in every game today. The names are the author's own, and so are `space` and the colours, which come from a
+`palette`:
+
+```p1
+sprite moth 8x8:
+  X......X
+  XX.XX.XX
+  XXXXXXXX
+  XX.XX.XX
+  .XXXXXX.
+  ..X..X..
+  .X.XX.X.
+  X......X
+```
+
 ## What each form means
 
-**`swarm NAME:`** holds one to four `row` lines, drawn from the top down, then one `ship`, one `shot` and
-one `bomb`. It takes the lines that the bands leave, as `lanes` does.
+**`swarm NAME:`** holds one to four `row` lines, drawn from the top down, then one `ship`, one `shot` and one
+`bomb`, and last, if the game has them, `barriers`. It takes the lines that the bands leave, as `lanes` does.
 
 - **`row of N uses ART color C`.** N is 1 to 6, and every row has the same N. Art is 8 wide and 6 to 8 tall.
   Raiders stand 16 pixels apart, and the rows 14 lines apart. A wave starts with the whole swarm centred
@@ -138,6 +165,31 @@ so does the shot. One shot hits one raider.
 **`when egg hits turret:`** and **`turret returns`.** The ship goes back to the x it was declared with, and
 the shot and the bomb disappear.
 
+**`barriers of N color C`.** N is 1 to 4. A barrier is 4 blocks wide and 4 high, and a block is 4 pixels by 2
+lines. They stand between the swarm and the ship, spaced evenly. Phase A settles the exact places, and this
+document then states them.
+
+- **`barriers lose one`** belongs in a `bolt hits barriers` or an `egg hits barriers` rule. The block that was
+  touched disappears, and so does the shot or the bomb. Without such a rule, the shot or the bomb passes through,
+  as in any `hits` that has no rule.
+- **`barriers return`** belongs in a `gone` rule, and makes all of them whole. Without it the damage stays for the
+  next wave. A restart always makes them whole.
+- **The shot is drawn in the barriers' colour while it passes them.** The ball and the playfield have one colour
+  register. `p1 check` says so (LANG-5).
+
+**`turret returns after N frames as ART color C`** (added 2027-01-02, approved by the user). `after` and what follows
+it are left out together, and then the ship is back at once. N is 1 to 120. ART is a sprite as the ship's is.
+
+- The shot and the bomb disappear at once. The rest of that frame's rules run as always.
+- For the next N frames nothing moves and no rule runs, as in a game that is over. The ship is drawn as ART, in C,
+  where it was hit. Sounds that are playing go on.
+- On the frame after those the ship stands at its declared x and every rule runs again. The button counts as held, so
+  a press from before or during the pause does not fire.
+- **If it was the last life**, the `run out` rule ends the game on that same frame. ART stays where the ship was, and
+  there is no pause to wait for.
+
+A raider that is hit just disappears. Six raiders share two objects, so one cannot look different from its row.
+
 **`when raiders are gone:`** and **`raiders return faster`.** On the frame after the last one is hit, a whole
 swarm stands at its starting place, and N is 4 less than before, but not below 8. Without `faster`, N stays.
 Any shot or bomb in the air is gone.
@@ -150,10 +202,11 @@ It looks after the hits, so shooting the last raider of the lowest row on that v
 at X. It uses both of the band's objects, so it is alone in its band. Below a swarm its Y is at least 2: the
 band's first two lines are where the digits are placed.
 
-**The order of a frame:** march, ship, shot, bomb, then `when turret fires`, then the picture, then `bolt hits`,
-`egg hits`, `gone`, `land`, `run out`. "Shot" is reading the button and then moving the shot. SPEC 4.3 says that
-rules run in the order they are written, and that stays true: **the lines of `every frame`, and the two `hits`
-rules, have to be written in this order, and any other is refused**, naming the line to move.
+**The order of a frame:** march, ship, shot, bomb, then `when turret fires`, then the picture, then `bolt hits
+raiders`, `bolt hits barriers`, `egg hits barriers`, `egg hits turret`, `gone`, `land`, `run out`. "Shot" is
+reading the button and then moving the shot. SPEC 4.3 says that rules run in the order they are written, and
+that stays true: **the lines of `every frame`, and the `hits` rules, have to be written in this order, and any
+other is refused**, naming the line to move.
 
 If the last life and the last raider go in one frame, the game is over. A game ends in one way: `land` and
 `run out` must give the same colour and joystick. If both happen in one frame, both rules run, so the sound
@@ -192,6 +245,7 @@ ship returns in the middle of a wave, the next frame is the bomb's number 1.
 | Raiders 2, 4 and 6 | P1, the same, 16 pixels further right |
 | Your shot | **The ball** |
 | The bomb | **M1**, drawn only below the swarm |
+| The barriers | The playfield, kept in RAM: 4 bytes a row of blocks, 16 in all. Its two halves differ, so each line writes it twice |
 | The ship | P0 again, placed after the last living row |
 | Lives | P1's copies, in the band above, as in `frog-crossing`. That band turns red at the end |
 | Score | P0 and P1, one digit each, placed again below the ship |
@@ -236,14 +290,20 @@ Phase A is one hand-written ROM that answers these before anything else is built
 6. **The two digits below the ship,** placed in two lines. If it takes six, as today's routine does, the swarm
    has one drop less, and that is accepted.
 7. **Every frame is 262 lines**, wherever the swarm, the shot and the bomb are.
+8. **The barriers,** with the shot and the bomb on the same lines and every block able to go by itself, and
+   one right answer for which block was hit. They are tried last, and kept apart from the other seven.
 
 **Stella settles the first two, not our emulator**, which does not draw the black mark that placing a sprite
 leaves at the left edge.
 
-**The rule for falling back,** set now: 24 is kept if all seven hold, counting six lines for the digits as
-holding. If the only thing that fails is placing *two* sprites in the gap between rows, 12 is built: `row of
-3`, standing 32 pixels apart, with the same language otherwise. If anything else fails, I stop and ask. A shot
-that blinks is never the quiet answer (LANG-5).
+**The rule for falling back,** set now: 24 is kept if the first seven hold, counting six lines for the digits
+as holding. If the only thing that fails is placing *two* sprites in the gap between rows, 12 is built: `row
+of 3`, standing 32 pixels apart, with the same language otherwise. If anything else of the seven fails, I stop
+and ask. A shot that blinks is never the quiet answer (LANG-5).
+
+**Barriers are built if they fit** without taking a row or a drop from the swarm, and without a shot that
+blinks. If they cost one of those, the user chooses. If they cannot be drawn at all, the game is built without
+them.
 
 ## Refused, each with a message that says what to write
 
@@ -257,7 +317,10 @@ that blinks is never the quiet answer (LANG-5).
   always there and holds the lives, and one below.
 - Below a swarm, anything but one score, of one or two digits, with a Y of at least 2 and an X of at most 134.
 - Anywhere, a two-digit score with an X above 134.
-- The lines of `every frame`, or the two `hits` rules, in another order than the frame's.
+- The lines of `every frame`, or the `hits` rules, in another order than the frame's.
+- `returns after` with a number of frames outside 1 to 120, or with only one of `as ART` and `color C`.
+- More than four barriers; `barriers lose one` outside a rule in which something hits them; `barriers return`
+  outside a `gone` rule.
 - In a `when turret fires` rule, anything but `play`; a second such rule; one in a game where nothing fires.
 - `raiders lose one` outside a `bolt hits` rule; a swarm that can be cleared with no `gone` rule; one that
   marches with no `land` rule; one in a game with no lives, whose end nothing would show.
@@ -301,5 +364,6 @@ lives, and waves that do not get faster.
 1. The swarm speeds up as it shrinks.
 2. Every raider is worth one point, and the score goes back to 00 after 99.
 3. Bombs fall from under the swarm, in a fixed pseudo-random order.
-4. A hit ship goes straight back to the middle. There is no explosion or pause.
+4. A hit ship explodes and the game stands still for a moment, where the author asks for it. The user asked for this
+   on 2027-01-02. The draft had neither.
 5. The swarm landing ends the game, however many lives are left.
