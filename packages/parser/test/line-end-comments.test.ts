@@ -132,9 +132,14 @@ describe('a comment at the end of a line', () => {
 
   /** The last of two is the one that is used, and `p1 fmt` writes only that one. */
   it('is not lost with the first of two backgrounds', () => {
-    const src = `${HEAD}\nscene s:\n  background a  # one\n  background b  # two\n\n  band f:\n    score p0 at (1, 2) digits 1 start 0 color c\n`;
+    const src = `${HEAD}\nscene s:\n  # above one\n  background a  # one\n  # above two\n  background b  # two\n\n  band f:\n    score p0 at (1, 2) digits 1 start 0 color c\n`;
     const once = round(src);
     expect(once).toBe(src.replace('  background a  # one\n', '  # one\n'));
+    // A bare `#` beside the first is a comment too.
+    const bare = src.replace('a  # one', 'a  #');
+    expect(round(bare)).toBe(bare.replace('  background a  #\n', '  #\n'));
+    const kept = once.replace('b  # two', 'b  #');
+    expect(round(kept)).toBe(kept);
     expect(round(once)).toBe(once);
   });
 

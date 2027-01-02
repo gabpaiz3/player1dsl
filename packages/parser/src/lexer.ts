@@ -44,6 +44,19 @@ export function lex(source: string, file: string): Token[] {
   const indents: number[] = [0];
   const lines = source.split('\n');
 
+  // Past this, two numbers can read as one, so `p1 fmt` could not write back the author's.
+  const number = (kind: 'number' | 'hex', text: string, s: Span, value: number): void => {
+    if (value > Number.MAX_SAFE_INTEGER) {
+      diagnostics.push({
+        code: 'E005',
+        message: 'the number is too long to read exactly',
+        span: s,
+        hint: 'write a smaller one: a byte of the console holds no more than 255',
+      });
+    }
+    tokens.push({ kind, text, value, span: s });
+  };
+
   let offset = 0;
 
   for (let l = 0; l < lines.length; l += 1) {
@@ -58,8 +71,8 @@ export function lex(source: string, file: string): Token[] {
       line: lineNo,
       column,
     });
-    const push = (kind: TokenKind, text: string, s: Span, value?: number) => {
-      tokens.push(value === undefined ? { kind, text, span: s } : { kind, text, value, span: s });
+    const push = (kind: TokenKind, text: string, s: Span) => {
+      tokens.push({ kind, text, span: s });
     };
 
     offset += raw.length + 1;
@@ -129,7 +142,7 @@ export function lex(source: string, file: string): Token[] {
         let j = i + 1;
         while (j < raw.length && /[0-9A-Fa-f]/.test(raw[j] as string)) j += 1;
         const text = raw.slice(i, j);
-        push('hex', text, span(col, text.length), Number.parseInt(text.slice(1), 16));
+        number('hex', text, span(col, text.length), Number.parseInt(text.slice(1), 16));
         i = j;
         continue;
       }
@@ -137,7 +150,7 @@ export function lex(source: string, file: string): Token[] {
         let j = i;
         while (j < raw.length && /[0-9]/.test(raw[j] as string)) j += 1;
         const text = raw.slice(i, j);
-        push('number', text, span(col, text.length), Number(text));
+        number('number', text, span(col, text.length), Number(text));
         i = j;
         // `8x8` is a sprite dimension, not a number followed by an identifier.
         // Without this the name rule below swallows "x8", so `sprite tank 8x8:`

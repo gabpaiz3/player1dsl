@@ -300,9 +300,11 @@ function declarationLines(decl: Decl, out: string[]): void {
       return;
     case 'scene': {
       out.push(`scene ${decl.name}:`);
-      commented(decl.backgroundComments, 1, out, () => {
-        out.push(`${INDENT}background ${decl.background}`);
-      });
+      if (decl.background !== '') {
+        commented(decl.backgroundComments, 1, out, () => {
+          out.push(`${INDENT}background ${decl.background}`);
+        });
+      }
       // Each lanes block goes back where it was written, between the bands, so
       // a band below the lanes stays below them for the checker to refuse.
       const lanesAfter = (count: number) =>

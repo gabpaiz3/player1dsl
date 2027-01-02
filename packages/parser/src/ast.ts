@@ -400,6 +400,7 @@ export interface LanesDecl extends Node, Commented {
 export interface SceneDecl extends Node, Commented {
   readonly kind: 'scene';
   readonly name: string;
+  /** Empty when the scene has no `background` line, which the checker refuses. */
   readonly background: string;
   /** The comments of the `background` line, which has no node of its own. */
   readonly backgroundComments: Commented;

@@ -195,6 +195,10 @@ class Parser {
     if (token.kind !== 'number' && token.kind !== 'hex') {
       this.error(`expected a number, found "${token.text || token.kind}"`, code, token.span);
     }
+    if (Number.isNaN(token.value)) {
+      const hint = 'hex digits follow the `$`, as in `$0E`; a number without one is decimal';
+      this.error(`expected a number, found "${token.text}"`, code, token.span, hint);
+    }
     this.next();
     return { value: token.value ?? 0, hex: token.kind === 'hex' };
   }
@@ -362,6 +366,16 @@ class Parser {
     const width = this.number().value;
     this.punct('x');
     const height = this.number().value;
+    // The checker refuses a narrower one. A wider one has pixels that a row's byte cannot
+    // hold, so `p1 fmt` would write them back as dots.
+    if (width > 8) {
+      this.diagnostics.push({
+        code: 'E215',
+        message: `sprite "${name}" is ${width} pixels wide`,
+        span,
+        hint: 'a TIA player object is exactly 8 pixels wide',
+      });
+    }
     this.openBlock();
 
     const rows: number[] = [];
@@ -524,7 +538,8 @@ class Parser {
     this.openBlock();
 
     let background = '';
-    let backgroundComments: Commented = { leading: [] };
+    const aboveBackground: string[] = [];
+    let besideBackground: string | undefined;
     const bands: BandDecl[] = [];
     const lanes: LanesDecl[] = [];
     while (!this.atBlockEnd()) {
@@ -539,9 +554,9 @@ class Parser {
         background = this.name();
         this.endOfLine();
         // Only the last `background` is kept, and the comments of any before it go above it.
-        const { leading, beside } = backgroundComments;
-        const before = [...leading, ...(beside === undefined ? [] : [beside])];
-        backgroundComments = { ...itemNotes, leading: [...before, ...itemNotes.leading] };
+        if (besideBackground !== undefined) aboveBackground.push(besideBackground);
+        for (const text of itemNotes.leading) aboveBackground.push(text);
+        besideBackground = itemNotes.beside;
         continue;
       }
       if (keyword === 'band') {
@@ -566,7 +581,10 @@ class Parser {
       ...notes,
       name,
       background,
-      backgroundComments,
+      backgroundComments: {
+        leading: aboveBackground,
+        ...(besideBackground === undefined ? {} : { beside: besideBackground }),
+      },
       bands,
       lanes,
     };
@@ -626,7 +644,8 @@ class Parser {
   }
 
   private laneNumber(what: string): number {
-    if (!this.at('number') && !this.at('hex')) this.laneFail(what);
+    const { kind, value } = this.peek();
+    if ((kind !== 'number' && kind !== 'hex') || Number.isNaN(value)) this.laneFail(what);
     return this.next().value ?? 0;
   }
 
@@ -989,7 +1008,7 @@ class Parser {
   private signedNumber(): number {
     if (this.at('punct', '-')) {
       this.next();
-      return -this.number().value;
+      return 0 - this.number().value; // and not -0, which would be written back as 0
     }
     return this.number().value;
   }
