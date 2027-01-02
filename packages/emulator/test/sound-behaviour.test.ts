@@ -317,17 +317,43 @@ describe('the end of a game', () => {
     expect(play.long()).toEqual([]); // no frame's length shows it
   });
 
+  /** The same game whose end plays nothing, so that what was playing is not cut off. */
+  const QUIET_END = edit(LANES, '  play lost\n  play thud\n', '')
+    .replace(/\nsound lost channel 1:\n(?: {2}.*\n)+/, '\n')
+    .replace(/\nsound thud channel 0:\n(?: {2}.*\n)+/, '\n');
+
   it('a sound from before the end goes on when the end plays none on its channel', () => {
-    const text = edit(LANES, '  play lost\n  play thud\n', '')
-      .replace(/\nsound lost channel 1:\n(?: {2}.*\n)+/, '\n')
-      .replace(/\nsound thud channel 0:\n(?: {2}.*\n)+/, '\n');
-    const play = new LivesPlay(text);
+    const play = new LivesPlay(QUIET_END);
     play.write({ frogs_lives: 1, frog_x: 76, traffic_x_8: 78 });
     expect(listen(play, 20, { stick: 'up' })).toEqual([
       [...HOP, ...silence(16)],
       [...SPLAT, ...silence(6)],
     ]);
     expect(play.over).not.toBe(0);
+  });
+
+  /** A hop two frames old when the last life goes, and fire held from before either. */
+  const heldOver = (patched?: Patch) => {
+    const play = new LivesPlay(QUIET_END, patched);
+    listen(play, 3, { fire: true }, { fire: true });
+    const before = listen(play, 2, { stick: 'up', fire: true }, { fire: true });
+    expect([before, play.over]).toEqual([[HOP.slice(0, 2), silence(2)], 0]);
+    play.write({ frogs_lives: 1 });
+    squash(play);
+    return { play, after: listen(play, 30, { fire: true }, { fire: true }) };
+  };
+
+  it('a sound already playing finishes, with fire held since before the last life went', () => {
+    const { play, after } = heldOver();
+    expect(after).toEqual([
+      [...HOP.slice(2), ...silence(28)],
+      [...SPLAT, ...silence(16)],
+    ]);
+    expect([play.over, play.lives, play.long()]).toEqual([1, 0, []]); // not restarted
+  });
+
+  it('known positive: a player inside the gate never finishes it', () => {
+    expect(heldOver(insideTheGate).after).toEqual([held(30, '4/12/6'), held(30, '8/12/10')]);
   });
 });
 
