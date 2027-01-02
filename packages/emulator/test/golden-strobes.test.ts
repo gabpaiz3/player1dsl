@@ -3,6 +3,7 @@ import { assembleSource } from '@player1dsl/assembler';
 import { build, check } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
+import { SILENT_TANK } from '../../compiler/test/support/silent.ts';
 import {
   compareGolden,
   type GoldenFrame,
@@ -117,8 +118,11 @@ describe('the registers whose value is ignored', () => {
   });
 });
 
-const GAMES = ['tank-arena', 'rally'].map((game) => {
-  const path = `examples/${game}/${game}.p1`;
+/** Each golden and the game it is of: tank-arena's records a hand-written ROM, which is silent. */
+const GAMES = [
+  ['tank-arena', SILENT_TANK],
+  ['rally', 'examples/rally/rally.p1'],
+].map(([game = '', path = '']) => {
   const golden = parseGolden(readFileSync(`tests/goldens/${game}.trace`, 'utf8'));
   const script = JSON.parse(
     readFileSync(`tests/goldens/${game}.input.json`, 'utf8'),

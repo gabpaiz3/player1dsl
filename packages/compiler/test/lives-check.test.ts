@@ -10,6 +10,7 @@ import {
   scoreVariable,
 } from '../src/index.ts';
 import { edit, read, resize } from './support/lane-scenes.ts';
+import { readSilent } from './support/silent.ts';
 
 /**
  * Lives, `run out` and `game over` in the game IR, and every refusal
@@ -18,7 +19,8 @@ import { edit, read, resize } from './support/lane-scenes.ts';
  * mistake that is reported twice, or drags a second code in, fails too.
  */
 
-const FROG = read('tests/fixtures/p1/lives/frog-lives.p1');
+/** Silent, so each rule holds what the lives design gives it. sound-check.test.ts has `play`. */
+const FROG = readSilent('tests/fixtures/p1/lives/frog-lives.p1');
 const DIGIT = read('tests/fixtures/p1/lives/frog-lives-digit.p1');
 const RALLY = read('tests/fixtures/p1/lives/rally-lives.p1');
 /** frog-crossing as it was before it had lives: two counters, and no end. */

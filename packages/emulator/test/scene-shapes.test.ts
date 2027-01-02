@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { build, check } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
+import { SILENT_TANK } from '../../compiler/test/support/silent.ts';
 import { Machine, SWCHA_IDLE } from '../src/index.ts';
 
 /**
@@ -25,7 +26,8 @@ import { Machine, SWCHA_IDLE } from '../src/index.ts';
  * example's tanks at 40 and 110 sit at 43 and 113.
  */
 
-const SOURCE = 'examples/tank-arena/tank-arena.p1';
+/** Silent, for the scenes here that take its rules out. */
+const SOURCE = SILENT_TANK;
 const base = () => readFileSync(SOURCE, 'utf8');
 
 /** Object positions after the frame has drawn, which is where the field puts them. */

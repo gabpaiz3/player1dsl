@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { silent } from '../../compiler/test/support/silent.ts';
 import {
   compile,
   edit,
@@ -126,7 +127,7 @@ describe('the rules no fixture shows', () => {
   // not find its way up to the goal, and throws.
   it('agrees: the last life taken by reaching the goal', () => {
     const goal = 'when frog reaches goal:\n  score p0 += 1\n';
-    const text = edited(FROG, goal, `${goal}  lives frogs -= 1\n`);
+    const text = edited(silent(FROG), goal, `${goal}  lives frogs -= 1\n`);
     const subject = compile(text, 'reaches');
     const start = new Map(subject.game.variables.map(({ name, initial }) => [name, initial]));
     for (const [name, value] of [

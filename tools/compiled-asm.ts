@@ -111,6 +111,12 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
     p1: 'tests/fixtures/p1/sounds-field.p1',
     static: true,
   },
+  // Sound, phase 4: tank-arena with no sound, for the comparison with the hand-written ROM.
+  {
+    name: 'compiled-tank-arena-silent',
+    p1: 'tests/fixtures/p1/tank-arena-silent.p1',
+    static: false,
+  },
   { name: 'compiled-hits-only', p1: 'tests/fixtures/p1/lanes/hits-only.p1', static: false },
   {
     name: 'compiled-uneven.static',

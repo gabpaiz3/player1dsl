@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { readSilent } from '../../compiler/test/support/silent.ts';
 import {
   CI_VARIANTS,
   edit,
@@ -22,7 +23,8 @@ import { FROG_DIGIT, FROG_LIVES, RALLY_LIVES, readGame } from './support/playtes
  * that ends two games and starts both again.
  */
 
-const FROG = readFileSync(FROG_LIVES, 'utf8');
+/** Silent, so the last run planned is the one in which the game ends. */
+const FROG = readSilent(FROG_LIVES);
 
 /** The lines of `changed` that are not in the same place in `text`. */
 function changedLines(text: string, changed: string): string[] {

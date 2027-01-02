@@ -4,6 +4,7 @@ import { build, buildStatic, check } from '@player1dsl/compiler';
 import { P1Error, parse } from '@player1dsl/parser';
 import { POSITIONABLE_X_MAX, positionLines } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
+import { silent } from '../../compiler/test/support/silent.ts';
 import { Machine } from '../src/index.ts';
 import { registerName } from '../src/trace.ts';
 import {
@@ -228,7 +229,7 @@ describe("the compiler's rally field band, measured", () => {
  */
 describe('movement bounds in the ball kernel', () => {
   const SERVED = 'actor puck is block 2x4 at (14, 45) color white velocity (1, -1)';
-  const ruled = surface()
+  const ruled = silent(surface())
     .replace(SERVED, 'actor puck is block 2x4 at (75, 96) color white controls joystick2')
     .replace(
       /\nevery frame:[\s\S]*$/,

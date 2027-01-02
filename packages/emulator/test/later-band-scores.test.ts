@@ -3,6 +3,7 @@ import { build, check } from '@player1dsl/compiler';
 import { P1Error, parse } from '@player1dsl/parser';
 import { DIGIT_FONT, NTSC_VBLANK_LINES, positionLines } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
+import { SILENT_TANK } from '../../compiler/test/support/silent.ts';
 import { Machine } from '../src/index.ts';
 
 /**
@@ -22,7 +23,8 @@ import { Machine } from '../src/index.ts';
  *      and for four scores, static and with rules.
  */
 
-const SOURCE = 'examples/tank-arena/tank-arena.p1';
+/** Silent, for the scenes here that take its rules out. */
+const SOURCE = SILENT_TANK;
 const base = () => readFileSync(SOURCE, 'utf8');
 
 /** tank-arena with a second score band under the field, holding `names`. */

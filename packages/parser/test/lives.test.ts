@@ -203,7 +203,7 @@ describe('formatting lives, run out and game over', () => {
   it.each(FIXTURES)('LANG-3: reproduces %s byte for byte', (path) => {
     const text = readFileSync(path, 'utf8');
     expect(text).toMatch(/\n {4}lives \w+ at .*\n/); // the file is the one meant (testing.md 3)
-    expect(text).toContain(' run out:\n  game over color ');
+    expect(text).toMatch(/ run out:\n(?: {2}play \w+\n)* {2}game over color /);
     expect(round(text)).toBe(text);
   });
 

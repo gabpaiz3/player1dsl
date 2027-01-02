@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { P1Error } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
+import { SILENT_TANK } from '../../compiler/test/support/silent.ts';
 import { compile, formatFailure, plan, play } from '../src/index.ts';
-import { edited, RALLY, SOAK_SEED, SOAK_TIMEOUT, TANK } from './support/playtest-corpus.ts';
+import { edited, RALLY, SOAK_SEED, SOAK_TIMEOUT } from './support/playtest-corpus.ts';
 
 /**
  * Games the COMPILER once got wrong with no diagnostic. Each is now built
@@ -12,7 +13,8 @@ import { edited, RALLY, SOAK_SEED, SOAK_TIMEOUT, TANK } from './support/playtest
  * the compiler is fixed. There are none today.
  */
 
-const source = readFileSync(TANK, 'utf8');
+/** Silent, because most of these games replace its rules. */
+const source = readFileSync(SILENT_TANK, 'utf8');
 const rally = readFileSync(RALLY, 'utf8');
 
 /** The text from `from` up to `to`. */

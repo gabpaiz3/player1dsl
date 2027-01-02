@@ -61,7 +61,7 @@ describe('p1, on a game with sound', () => {
     const used = async (path: string) => /sound: .*/.exec((await p1('check', path)).out)?.[0];
     expect(await used('tests/fixtures/p1/sounds.p1')).toBe('sound: 80 of 240 frames');
     expect(await used('tests/fixtures/p1/sounds-field.p1')).toBe('sound: 43 of 240 frames');
-    expect(await used('examples/rally')).toBeUndefined();
+    expect(await used('tests/fixtures/p1/tank-arena-silent.p1')).toBeUndefined();
   });
 
   it.each(GAMES)('LANG-3: fmt leaves %s alone, and tidies a ragged one once', async (path) => {

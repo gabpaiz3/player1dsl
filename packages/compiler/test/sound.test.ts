@@ -19,6 +19,7 @@ import {
   soundStarts,
 } from '../src/index.ts';
 import { edit, REFERENCE, read, rules, sprite } from './support/lane-scenes.ts';
+import { readSilent } from './support/silent.ts';
 
 /**
  * Sound, from the lines to the ROM (docs/superpowers/specs/2027-01-01-sound-design.md): every
@@ -312,7 +313,7 @@ describe('the bytes sound keeps', () => {
 
   it('a game without sound says nothing of it at all', () => {
     for (const path of [REFERENCE, 'tests/fixtures/p1/lives/frog-lives.p1']) {
-      expect(build(game(read(path))).source).not.toMatch(/AUD|sound|hopMoved/i);
+      expect(build(game(readSilent(path))).source).not.toMatch(/AUD|sound|hopMoved/i);
     }
   });
 });

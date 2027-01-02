@@ -13,8 +13,10 @@ import {
 } from '../src/index.ts';
 import { edit as editOnce, NO_HUD, REFERENCE, read, rules } from './support/lane-scenes.ts';
 import { ENDINGS, mostThatFit } from './support/overscan-endings.ts';
+import { readSilent, SILENT_TANK } from './support/silent.ts';
 
-const SOURCE = 'examples/tank-arena/tank-arena.p1';
+/** tank-arena. What is edited here is its silent twin, whose rules hold what the edits look for. */
+const SOURCE = SILENT_TANK;
 
 /** tank-arena with one edit, after asserting the text it edits is there. */
 function variant(from: string, to: string) {
@@ -213,7 +215,7 @@ describe('an assigned position is held to the movement bounds', () => {
   const RESET = 'when puck touches field left:\n  score p1 += 1\n  puck.x = 134\n';
 
   function assigned(stmt: string): string | undefined {
-    const source = readFileSync(SURFACE, 'utf8');
+    const source = readSilent(SURFACE);
     expect(source).toContain(RESET);
     return buildCode(
       check(parse(source.replace(RESET, RESET.replace('puck.x = 134', stmt)), SURFACE)),
@@ -233,7 +235,7 @@ describe('an assigned position is held to the movement bounds', () => {
   });
 
   it('says why: the bounds, and the 263-line frame past 149', () => {
-    const source = readFileSync(SURFACE, 'utf8').replace(RESET, RESET.replace('134', '150'));
+    const source = readSilent(SURFACE).replace(RESET, RESET.replace('134', '150'));
     try {
       build(check(parse(source, SURFACE)));
       throw new Error('should have thrown');
@@ -275,6 +277,7 @@ describe('an assigned position is held to the movement bounds', () => {
  * emitted clamp, so they are the ones its movement stops at.
  */
 describe('an actor is placed where its band draws all of it', () => {
+  const EXAMPLE = 'examples/tank-arena/tank-arena.p1';
   const SURFACE = 'tests/fixtures/p1/rally-surface.p1';
   const PUCK = 'actor puck is block 2x4 at (14, 45)';
 
@@ -294,7 +297,7 @@ describe('an actor is placed where its band draws all of it', () => {
   }
 
   it.each([
-    ['a sprite', SOURCE, 'actor tank0 uses tank at (40, 120)', 'tank0', [9, 157]],
+    ['a sprite', EXAMPLE, 'actor tank0 uses tank at (40, 120)', 'tank0', [9, 157]],
     ['the ball', SURFACE, PUCK, 'puck', [5, 173]],
   ] as const)('holds %s to the bounds its clamp rests on', (_, file, from, actor, expected) => {
     const [yMin, yMax] = rests(file, actor);

@@ -1,4 +1,5 @@
 import { edit, REFERENCE, read, rules } from './lane-scenes.ts';
+import { readSilent, SILENT_TANK } from './silent.ts';
 
 /**
  * Ways a scene can end its picture, each with a first `hits` rule that holds
@@ -15,7 +16,6 @@ import { edit, REFERENCE, read, rules } from './lane-scenes.ts';
  * emulator's `overscan-opening.test.ts`, which runs the ROMs.
  */
 
-const TANKS = 'examples/tank-arena/tank-arena.p1';
 const RALLY = 'examples/rally/rally.p1';
 
 export interface Ending {
@@ -44,7 +44,7 @@ const PLAYFIELD = '    playfield border thickness 8, mode reflect, color walls\n
 
 /** tank-arena with the tanks level and 24 pixels apart, and `n` stores in its rule. */
 function tanks(n: number, change: (source: string) => string = (s) => s): string {
-  const near = edit(read(TANKS), 'at (40, 120) color red', 'at (86, 60) color red');
+  const near = edit(read(SILENT_TANK), 'at (40, 120) color red', 'at (86, 60) color red');
   return change(edit(near, '  score p0 += 1\n', '  tank1.x = 110\n'.repeat(n)));
 }
 
@@ -73,7 +73,7 @@ const RALLY_HIT = 'when puck hits paddle0:\n  puck.vx = -puck.vx\n';
 
 /** rally with `n` more stores in the rule that turns the puck at paddle 0. */
 const rally = (n: number, store: string): string =>
-  edit(read(RALLY), RALLY_HIT, RALLY_HIT + `  ${store}\n`.repeat(n));
+  edit(readSilent(RALLY), RALLY_HIT, RALLY_HIT + `  ${store}\n`.repeat(n));
 
 const TANK_RULE = {
   rule: 33,

@@ -17,6 +17,7 @@ import {
   runOutCheck,
 } from '../src/index.ts';
 import { edit, read, rules } from './support/lane-scenes.ts';
+import { readSilent } from './support/silent.ts';
 
 /**
  * The code that freezes a game and restarts it, read as text and, where it is
@@ -26,7 +27,8 @@ import { edit, read, rules } from './support/lane-scenes.ts';
  */
 
 const LIVES = 'tests/fixtures/p1/lives';
-const FROG = read(`${LIVES}/frog-lives.p1`);
+/** Silent: the predictions are of what lives cost, and sound.test.ts has what sound does. */
+const FROG = readSilent(`${LIVES}/frog-lives.p1`);
 const FROG_DIGIT = read(`${LIVES}/frog-lives-digit.p1`);
 const RALLY = read(`${LIVES}/rally-lives.p1`);
 

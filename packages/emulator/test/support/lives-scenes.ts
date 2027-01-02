@@ -1,4 +1,5 @@
 import { edit, read, rules } from '../../../compiler/test/support/lane-scenes.ts';
+import { SILENT_TANK } from '../../../compiler/test/support/silent.ts';
 
 /**
  * The games with lives the behaviour tests play: the three committed fixtures,
@@ -78,7 +79,7 @@ export const LOW_FROG = edit(
 /** tank-arena with lives, its tanks level and near: a wall under the HUD, and eight moves. */
 export const TANKS = edit(
   edit(
-    edit(read('examples/tank-arena/tank-arena.p1'), 'at (40, 120)', 'at (80, 60)'),
+    edit(read(SILENT_TANK), 'at (40, 120)', 'at (80, 60)'),
     'score p1 at (92, 2) digits 1 start 5 color hud',
     'lives tanks at (92, 2) start 2 color hud',
   ),
