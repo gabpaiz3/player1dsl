@@ -15,19 +15,25 @@ import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { compile } from './play.ts';
 import { type Fixture, type Players, playFixture, type Score } from './simulate.ts';
+import { playRoad, type RoadFixture, type RoadScore } from './simulate-lanes.ts';
 import { RALLY_PLAYERS } from './simulate-rally.ts';
 
-/** Every game somebody has written players for. */
+/** Every game of two players that somebody has written players for. */
 export const PLAYERS: Readonly<Record<string, Players>> = { rally: RALLY_PLAYERS };
+
+/** The one player who crosses roads, by the name a job gives it. */
+export const ROAD_PLAYER = 'road';
 
 /** The game and whose players play it, in a form that can be sent to a process. */
 export interface Job {
   readonly text: string;
   readonly file: string;
+  /** One of `PLAYERS`, or `ROAD_PLAYER`. */
   readonly players: string;
 }
 
 export type PlayAll = (job: Job, fixtures: readonly Fixture[]) => Promise<Score[]>;
+export type PlayRoads = (job: Job, fixtures: readonly RoadFixture[]) => Promise<RoadScore[]>;
 
 function playerOf({ text, file, players }: Job): (fixture: Fixture) => Score {
   const who = PLAYERS[players];
@@ -36,8 +42,14 @@ function playerOf({ text, file, players }: Job): (fixture: Fixture) => Score {
   return (fixture) => playFixture(subject, who, fixture);
 }
 
+function crosserOf({ text, file }: Job): (fixture: RoadFixture) => RoadScore {
+  const subject = compile(text, file);
+  return (fixture) => playRoad(subject, fixture);
+}
+
 /** All of them here, one after another. */
 export const playHere: PlayAll = async (job, fixtures) => fixtures.map(playerOf(job));
+export const playRoadsHere: PlayRoads = async (job, fixtures) => fixtures.map(crosserOf(job));
 
 /** The argument that says this file was started by `playOnCores`, and not imported. */
 const OURS = 'play-fixtures';
@@ -46,12 +58,12 @@ const OURS = 'play-fixtures';
  * Shared out, one fixture at a time, over all but two of the cores, or over `most`
  * processes where that is fewer. The order the scores come back in is the order asked.
  */
-export const playOnCores = async (
+async function shareOut<F extends object, S>(
   job: Job,
-  fixtures: readonly Fixture[],
-  most = Number.POSITIVE_INFINITY,
-): Promise<Score[]> => {
-  const scores: Score[] = [];
+  fixtures: readonly F[],
+  most: number,
+): Promise<S[]> {
+  const scores: S[] = [];
   let next = 0;
   const run = () =>
     new Promise<void>((resolve, reject) => {
@@ -65,7 +77,7 @@ export const playOnCores = async (
         else child.disconnect(); // and with nobody to listen to, it ends
       };
       child.on('message', (score) => {
-        scores[at] = score as Score;
+        scores[at] = score as S;
         give();
       });
       child.once('error', reject);
@@ -79,13 +91,29 @@ export const playOnCores = async (
   const processes = Math.min(Math.max(1, availableParallelism() - 2), most, fixtures.length);
   await Promise.all(Array.from({ length: processes }, run));
   return scores;
-};
+}
+
+export const playOnCores = (
+  job: Job,
+  fixtures: readonly Fixture[],
+  most = Number.POSITIVE_INFINITY,
+): Promise<Score[]> => shareOut(job, fixtures, most);
+
+export const playRoadsOnCores = (
+  job: Job,
+  fixtures: readonly RoadFixture[],
+  most = Number.POSITIVE_INFINITY,
+): Promise<RoadScore[]> => shareOut(job, fixtures, most);
 
 if (process.argv[2] === OURS) {
   // The job first, and then fixtures.
-  let play: ((fixture: Fixture) => Score) | null = null;
+  let play: ((fixture: never) => Score | RoadScore) | null = null;
   process.on('message', (message) => {
-    if (play) process.send?.(play(message as Fixture));
-    else play = playerOf(message as Job);
+    if (play) {
+      process.send?.(play(message as never));
+      return;
+    }
+    const job = message as Job;
+    play = job.players === ROAD_PLAYER ? crosserOf(job) : playerOf(job);
   });
 }

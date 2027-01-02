@@ -128,3 +128,35 @@ export function estimate(all: readonly Block[]): Estimate | null {
     points,
   };
 }
+
+/** One share less another, from two lots of blocks that share no luck. */
+export interface Difference {
+  readonly difference: number;
+  /** The 95% interval around it. */
+  readonly low: number;
+  readonly high: number;
+  /** The smallest true difference a run like this would show, above 0, four times in five. */
+  readonly detectable: number;
+}
+
+/**
+ * How much larger the first share is, or null where either says nothing. The interval is
+ * put together from the two shares' own (Newcombe's way, Statistics in Medicine 17, 1998,
+ * method 10; Zou and Donner, the same journal 27, 2008, for any two intervals): each end
+ * goes as far from the difference as the two nearest ends would together, as the
+ * hypotenuse of both. So it has the blocks' scatter in it, and is never narrower than
+ * separate points would give, because neither of the two is.
+ */
+export function difference(first: Estimate | null, second: Estimate | null): Difference | null {
+  if (!first || !second) return null;
+  const apart = first.share - second.share;
+  const below = Math.hypot(first.share - first.low, second.high - second.share);
+  const above = Math.hypot(first.high - first.share, second.share - second.low);
+  return {
+    difference: apart,
+    low: apart - below,
+    high: apart + above,
+    // `below` is what 1.96 errors come to, and this is 2.8 of them.
+    detectable: below * (1 + Z_POWER / Z_95),
+  };
+}

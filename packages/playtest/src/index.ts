@@ -9,6 +9,7 @@ export * from './play.ts';
 export * from './simulate.ts';
 export * from './simulate-cli.ts';
 export * from './simulate-cores.ts';
+export * from './simulate-lanes.ts';
 export * from './simulate-rally.ts';
 export * from './statistics.ts';
 export * from './variants.ts';
