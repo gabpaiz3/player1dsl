@@ -42,7 +42,7 @@ A browser-based beginner editor follows once the textual compiler and examples a
 
 ## Development
 
-`npm run check` lints, typechecks and runs every test. `npm run playtest` plays the example games against an independent reading of their source. Before changing architecture or adding dependencies, review [docs/SPEC.md](docs/SPEC.md) and [AGENTS.md](AGENTS.md).
+`npm run check` lints, typechecks and runs every test. `npm run playtest` plays the example games against an independent reading of their source. `npm run look` saves pictures of a game, for an agent that tests it by looking ([guide](docs/tester-agent.md)). Before changing architecture or adding dependencies, review [docs/SPEC.md](docs/SPEC.md) and [AGENTS.md](AGENTS.md).
 
 After cloning, enable the repository's git hooks:
 
