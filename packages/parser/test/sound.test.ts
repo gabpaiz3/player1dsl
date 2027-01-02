@@ -139,6 +139,17 @@ describe('parsing a sound', () => {
     expect(found.message).toContain(`"${kind}"`);
   });
 
+  /** The lexer calls it a block, and the line in it is a good one. */
+  it('LANG-2: says it is the indentation of a line too far in, once, and reads on', () => {
+    const far = sound(HOP, `  ${HOP.replace('12', '13')}`, `  ${HOP}`, 'beep', HOP);
+    const src = `${far}\nevery frame:\n  a moves by velocity within f\n`;
+    const found = refusals(src);
+    expect(found.map((d) => `${d.code}@${d.span.line}`)).toEqual(['E140@7', 'E141@9']);
+    expect(found[0]?.message).toContain('indented further');
+    expect(found[0]?.hint).toContain('same column');
+    expect(refusals(sound(HOP, HOP.replace('12', '13'), HOP))).toEqual([]);
+  });
+
   /** Each was read as a declaration once the line above it had failed. */
   it('reports each bad line of a sound, and none of the good ones', () => {
     const src = sound('tone', HOP, 'beep pitch 1 volume 1 for 2 frames', HOP);
@@ -225,6 +236,11 @@ describe('parsing a play', () => {
     ['two sounds', 'play hop splat'],
     ['two sounds and a comma', 'play hop, splat'],
     ['a channel', 'play hop channel 1'],
+    ['a sum', 'play hop + 1'],
+    ['a difference', 'play hop - 1'],
+    ['a name with a hyphen', 'play hop-up'],
+    ['a sound twice over', 'play hops twice'],
+    ['a sound named like a verb, and a channel', 'play moves channel 1'],
   ])('LANG-2: refuses a play of %s (E140)', (_, line) => {
     refused(rule(line), 'E140', line, PLAY_HINT);
   });
@@ -235,6 +251,13 @@ describe('parsing a play', () => {
 
   it('LANG-2: says `play` to an author who writes `sound hop` in a rule', () => {
     refused(rule('sound hop'), 'E140', 'sound hop', '`play hop`');
+  });
+
+  it('LANG-2: says where a sound goes when one is described in a rule, and not its lines', () => {
+    const src = `${rule('sound hop:', `  ${HOP}`, `  ${HOP}`, 'score p0 += 1')}\nevery frame:\n  a moves by velocity within f\n`;
+    refused(src, 'E140', 'sound hop:', 'beside the sprites');
+    refused(rule('sound hop channel 1:', `  ${HOP}`), 'E140', 'sound hop channel 1:', '`play hop`');
+    refused(rule('sound:'), 'E140', 'sound:', 'beside the sprites');
   });
 });
 
@@ -305,7 +328,7 @@ describe('formatting sound', () => {
   });
 
   it('tidies a ragged one once, and leaves the numbers in decimal', () => {
-    const src = sound('low   tone  pitch $0C to  2 volume 06 fading   for 4 frames # falls');
+    const src = sound('low   tone  pitch $0C to  2 volume 06 fading   for 4 frames');
     const once = round(src.replace('hop:', 'hop  channel $01 :'));
     expect(once).toBe(
       sound('low tone pitch 12 to 2 volume 6 fading for 4 frames').replace(
@@ -314,6 +337,11 @@ describe('formatting sound', () => {
       ),
     );
     expect(round(once)).toBe(once);
+  });
+
+  it('LANG-3: writes back a slide to pitch 0', () => {
+    const src = sound('tone pitch 12 to 0 volume 6 for 4 frames');
+    expect(round(src)).toBe(src);
   });
 
   it('puts in no channel that was not written, and takes out none that was', () => {

@@ -101,8 +101,12 @@ const PLAY_PLACE = 'a sound is played in a `when` rule: `play NAME`, indented be
 const SOUND_KINDS: ReadonlySet<string> = new Set<SoundKind>(['tone', 'buzz', 'noise', 'engine']);
 /** E141's hint. */
 const SOUND_KIND_WORDS = 'a line starts with tone, low tone, buzz, noise or engine';
-/** The words that make a statement of whatever name comes before them. */
-const VERBS: ReadonlySet<string> = new Set(['moves', 'hops', 'returns']);
+/** The words that make a statement of whatever name comes before them, and what follows each. */
+const VERBS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['moves', ['with', 'by', 'within', 'vertically', 'horizontally']],
+  ['hops', ['with']],
+  ['returns', ['to']],
+]);
 /** E138's hint: the one order a lane line is read in. */
 const LANE_FORM =
   'a lane reads `lane [NAME] [height N] color C [with ART at X color C moving left|right ' +
@@ -215,6 +219,16 @@ class Parser {
 
   private closeBlock(): void {
     if (this.at('dedent')) this.next();
+  }
+
+  /** Past an indented block, and every block in it. */
+  private skipBlock(): void {
+    let depth = 0;
+    do {
+      const { kind } = this.next();
+      if (kind === 'indent') depth += 1;
+      if (kind === 'dedent') depth -= 1;
+    } while (depth > 0 && !this.at('eof'));
   }
 
   // --- program -------------------------------------------------------------
@@ -414,10 +428,26 @@ class Parser {
     const lines: SoundLine[] = [];
     if (this.at('indent')) {
       this.next();
-      while (!this.atBlockEnd()) {
-        this.recover(() => {
-          lines.push(this.parseSoundLine());
-        });
+      // Blocks opened by a line too far in. Each is reported once, where it starts, and its
+      // lines are read: they are good ones in the wrong column.
+      let inner = 0;
+      while (!this.at('eof') && (inner > 0 || !this.at('dedent'))) {
+        if (this.at('indent')) {
+          inner += 1;
+          this.diagnostics.push({
+            code,
+            message: 'this line is indented further than the one above it',
+            span: this.next().span,
+            hint: 'start every line of a sound in the same column',
+          });
+        } else if (this.at('dedent')) {
+          inner -= 1;
+          this.next();
+        } else {
+          this.recover(() => {
+            lines.push(this.parseSoundLine());
+          });
+        }
       }
       this.closeBlock();
     } else if (opened) {
@@ -1159,11 +1189,15 @@ class Parser {
   /**
    * Whether a line that starts with `play` is about something of that name, which a game could
    * have before it could have sounds (LANG-6): `play moves by velocity within field`,
-   * `play.vx = 1` and `play += 1`. `play moves` and no more plays a sound named "moves".
+   * `play.vx = 1` and `play += 1`. Anything else is a `play`, right or wrong, so that
+   * `play hops twice` and `play hop-up` are told what one looks like.
    */
   private aboutPlay(): boolean {
-    if (this.at('punct', '.') || this.operatorAt(0) || this.operatorAt(1)) return true;
-    return VERBS.has(this.peek().text) && this.peek(1).kind !== 'newline';
+    const sets = (offset: number) =>
+      this.operatorAt(offset) &&
+      (this.peek(offset).text === '=' || this.peek(offset + 1).text === '=');
+    if (this.at('punct', '.') || sets(0) || sets(1)) return true;
+    return VERBS.get(this.peek().text)?.includes(this.peek(1).text) ?? false;
   }
 
   private operatorAt(offset: number): boolean {
@@ -1201,9 +1235,20 @@ class Parser {
       return { kind: 'loseLife', span, leading, target, value };
     }
     if (first === 'lives' && !this.at('punct', '=')) this.formFail('"-="', LIFE_FORM);
-    if (first === 'sound' && target.kind === 'member' && this.at('newline')) {
-      const hint = `to play it, write \`play ${target.member}\`. ${SOUND_PLACE}`;
-      this.error('a sound is not described in a rule', 'E140', span, hint);
+    const dotted = target.kind === 'member' && target.dotted;
+    if (first === 'sound' && !dotted && !this.at('punct', '=')) {
+      const name = target.kind === 'member' ? target.member : null;
+      this.diagnostics.push({
+        code: 'E140',
+        message: 'a sound is not described in a rule',
+        span,
+        hint: `${name === null ? '' : `to play it, write \`play ${name}\`. `}${SOUND_PLACE}`,
+      });
+      // Its lines are good ones, so they are passed over, and the rule goes on after them.
+      // What it is returned as is never used: the source is refused.
+      this.resync();
+      if (this.at('indent')) this.skipBlock();
+      return { kind: 'play', span, leading, sound: name ?? '' };
     }
     this.punct('=', 'E134');
     const value = this.parseExpr();

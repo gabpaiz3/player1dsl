@@ -305,6 +305,7 @@ class Checker {
 
     const everyFrame = {
       actions: everyFrameStmts.flatMap((stmt) => {
+        if (stmt.kind === 'play') return this.playEveryFrame(stmt, scope);
         const actions = this.lowerStmt(stmt, scope);
         // Here, and not E708 from the build as an add is: this is where the span is.
         if (stmt.kind === 'loseLife' && actions.length > 0) {
@@ -313,16 +314,6 @@ class Checker {
             `"${this.source(stmt.target)} -= 1" in "every frame" would take a life every frame`,
             stmt.span,
             'take it in the `when` rule for what costs one',
-          );
-        }
-        if (stmt.kind === 'play' && actions.length > 0) {
-          this.report(
-            'E261',
-            `"play ${stmt.sound}" in "every frame" would start it again on each frame, and it ` +
-              'would never get past its first frame',
-            stmt.span,
-            'play it in the `when` rule for what it marks: `hits`, `touches`, `reaches`, `hops` ' +
-              'or `run out`',
           );
         }
         return actions;
@@ -595,44 +586,51 @@ class Checker {
         channels.set(name, channel);
       }
     }
-    // The other channel is offered only to a sound no rule plays beside one already there, those
-    // offered it before included: taking every hint must leave a game with none of these.
+    // What has been offered a move so far, and where to. An offer must hold whether the author
+    // takes it alone or with all the others, so a sound moves only to a channel that no rule
+    // has it share, before those moves or after them.
     const moved = new Map<string, number>();
     const canMove = (name: string, to: number) =>
       rules.every(
         (plays) =>
           !plays.some((play) => play.sound === name) ||
           !plays.some(
-            ({ sound }) => sound !== name && (moved.get(sound) ?? channels.get(sound)) === to,
+            ({ sound }) =>
+              sound !== name && (channels.get(sound) === to || moved.get(sound) === to),
           ),
       );
     for (const plays of rules) {
-      const heard = new Map<number, PlayStmt>();
-      for (const play of plays) {
-        const channel = channels.get(play.sound);
+      const heard = new Map<number, string[]>();
+      for (const { sound, span } of plays) {
+        const channel = channels.get(sound);
         if (channel === undefined) continue;
-        const first = heard.get(channel);
-        if (!first) {
-          heard.set(channel, play);
-          continue;
-        }
-        if (first.sound === play.sound) {
+        const before = heard.get(channel) ?? [];
+        heard.set(channel, [...before, sound]);
+        const last = before.at(-1);
+        if (last === undefined) continue;
+        if (before.includes(sound)) {
           this.report(
             'E256',
-            `"${play.sound}" is played twice in one rule, and would only start again`,
-            play.span,
+            `"${sound}" is played twice in one rule, and would only start again`,
+            span,
             'play it once',
           );
           continue;
         }
+        // Of those before it, one that no offer has parted from this yet. An offer made for
+        // another line says nothing here unless it parts these two as well.
+        const other = before.filter((name) => moved.get(name) === moved.get(sound)).at(-1);
+        const cut = other ?? last;
         const to = 1 - channel;
-        const mover = [play.sound, first.sound].find((name) => canMove(name, to));
+        const mover = [sound, cut].find((name) =>
+          other === undefined ? moved.has(name) : canMove(name, to),
+        );
         if (mover !== undefined) moved.set(mover, to);
         this.report(
           'E256',
-          `"${play.sound}" would cut off "${first.sound}", on the same channel in the same rule, ` +
+          `"${sound}" would cut off "${cut}", on the same channel in the same rule, ` +
             'before any of it is heard',
-          play.span,
+          span,
           'remove one of the two, and its `sound` too if no other rule plays it' +
             (mover === undefined
               ? ''
@@ -665,12 +663,11 @@ class Checker {
       } else if (crosser && !everyFrame.some((stmt) => stmt.kind === 'hop')) {
         // Only in `every frame`: nothing builds a hop in a `when` rule (E708). One that names
         // another actor or block has its own refusal, and is most likely this one misspelt.
-        const control = FIRE_CONTROLS.find((known) => known === crosser.controls) ?? 'joystick1';
         this.report(
           'E262',
           `"when ${actor} hops" never happens, because nothing makes "${actor}" hop`,
           span,
-          `add "${actor} hops with ${control} within ${scope.lanes?.name}" to "every frame"`,
+          `add ${this.hopForm(crosser, scope)} to "every frame"`,
         );
       }
       const plays = rule.body.flatMap((stmt) => this.hopsPlay(stmt, actor, scope));
@@ -686,14 +683,68 @@ class Checker {
       this.lowerStmt(stmt, scope); // E249, which says where it goes
       return [];
     }
-    const moves = stmt.kind === 'move' || stmt.kind === 'hop';
+    // Tried as any other rule would read it, and what that reports taken back: a line that no
+    // rule can hold must not be sent to another one.
+    const reported = this.diagnostics.length;
+    this.lowerStmt(stmt, scope);
+    const [refused] = this.diagnostics.splice(reported);
     this.report(
       'E264',
       `"when ${actor} hops" can only play sounds`,
       stmt.span,
-      moves
-        ? 'what moves, moves in "every frame"'
-        : `it holds \`play NAME\` and nothing else. What a hop into a lane does goes in "when ${actor} reaches LANE:"`,
+      refused ? this.noRuleHolds(stmt, refused, actor, scope) : this.ruleFor(stmt, actor),
+    );
+    return [];
+  }
+
+  /** E264's hint for a statement that is right, and in the wrong rule. */
+  private ruleFor(stmt: Stmt, actor: string): string {
+    return stmt.kind === 'move' || stmt.kind === 'hop'
+      ? 'what moves, moves in "every frame"'
+      : `it holds \`play NAME\` and nothing else. What a hop into a lane does goes in "when ${actor} reaches LANE:"`;
+  }
+
+  /** E264's hint for a statement that is wrong in every rule: `why`, and what to write instead. */
+  private noRuleHolds(stmt: Stmt, why: Diagnostic, actor: string, scope: Scope): string {
+    const { lanes } = scope;
+    const crosser = lanes?.crosser;
+    if (crosser && stmt.kind === 'move' && stmt.actor === crosser.name) {
+      return `"${crosser.name}" hops and does not move: ${this.hopForm(crosser, scope)}, in "every frame"`;
+    }
+    const start = lanes?.start == null ? undefined : lanes.lanes[lanes.start]?.name;
+    const back =
+      crosser && start && why.code === 'E236'
+        ? `. "${crosser.name} returns to ${start}" puts it back where it began`
+        : '';
+    const moves = stmt.kind === 'move' || stmt.kind === 'hop';
+    const place = moves ? '"every frame"' : `"when ${actor} reaches LANE:"`;
+    return (
+      `no rule can hold this: ${why.message}${why.hint ? `. ${why.hint}` : ''}${back}. ` +
+      `Put right, it goes in ${place}`
+    );
+  }
+
+  /** The statement that makes the crosser hop, quoted, with a joystick that can be read. */
+  private hopForm(crosser: CrosserIr, scope: Scope): string {
+    const control = FIRE_CONTROLS.find((known) => known === crosser.controls) ?? 'joystick1';
+    return `"${crosser.name} hops with ${control} within ${scope.lanes?.name}"`;
+  }
+
+  /**
+   * E261, whatever the play names. That there is no such sound is said in the hint: by itself
+   * (E258) it would have the author describe one, only to be told this next.
+   */
+  private playEveryFrame({ sound, span }: PlayStmt, scope: Scope): RuleAction[] {
+    this.report(
+      'E261',
+      `"play ${sound}" in "every frame" would start it again on each frame, and it would never ` +
+        'get past its first frame',
+      span,
+      'play it in the `when` rule for what it marks: `hits`, `touches`, `reaches`, `hops` or ' +
+        '`run out`' +
+        (scope.sounds.has(sound)
+          ? ''
+          : `. No sound has that name yet: describe it beside the sprites, "sound ${sound}:"`),
     );
     return [];
   }
