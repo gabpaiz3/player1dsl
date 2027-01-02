@@ -157,7 +157,10 @@ class Parser {
   /** The comments of the construct starting here: those above it, and the one that ends its line. */
   private takeNotes(): Commented {
     const leading = this.takeComments();
-    const end = this.tokens.slice(this.index).find(({ kind }) => kind === 'newline');
+    // Walked and not copied: a copy for each line made a game with much art take seconds.
+    let at = this.index;
+    while (at < this.tokens.length && this.tokens[at]?.kind !== 'newline') at += 1;
+    const end = this.tokens[at];
     return end?.comment === undefined ? { leading } : { leading, beside: end.comment };
   }
 
