@@ -38,6 +38,9 @@ the name of any new test that proves one.
   - the old spelling is refused, with the new one in the hint. It never gets another meaning without a word.
 
   `docs/language-changes.md` says which changes need this, and when the language gets versions.
+- **LANG-7** One way to say it. One meaning has one spelling, and the same idea uses the same word everywhere.
+  Every word does something, and no word is asked for that can have only one answer. A new form is set beside the
+  ones that exist, and compared with them, before its design is approved.
 
 ## The ROM
 

@@ -45,14 +45,14 @@ scene attack:
   background space
 
   band top height 12:
-    lives ships at (60, 2) start 3 icon cannon color white
+    lives ships at (60, 2) start 3 uses cannon color white
 
   swarm raiders:
     row of 6 uses moth color red
     row of 6 uses crab color yellow
     row of 6 uses crab color green
     row of 6 uses beetle color blue
-    ship turret uses cannon at 76 color white controls joystick1
+    ship turret uses cannon at 76 color white
     shot bolt color white speed 4
     bomb egg color orange speed 2
     barriers of 4 color green
@@ -90,6 +90,8 @@ when raiders land:
 when ships run out:
   game over color red until joystick1 fires
 ```
+
+The wording follows [one way to say it](2027-01-02-one-way-to-say-it-design.md), which is built first.
 
 `moth`, `crab`, `beetle`, `cannon` and `blast` are ordinary sprites that the author draws above the scene, as
 in every game today. The names are the author's own, and so are `space` and the colours, which come from a
