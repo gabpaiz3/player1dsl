@@ -404,6 +404,26 @@ describe('golden comparison', () => {
   });
 
   /**
+   * Two ROMs are compared as driven by the SAME script (SPEC 11.1). Until
+   * 2027-01-01 a button changed in a committed trace compared clean whenever it did
+   * nothing to the picture, and `npm run golden` called the two equivalent.
+   */
+  it('reports frames that were not given the same input, and nothing else about them', () => {
+    const [frame] = goldenFor('golden-base', 1);
+    if (!frame) throw new Error('no frame');
+    const against = (over: Partial<GoldenFrame>) =>
+      compareGolden([frame], [{ ...frame, ...over }]).map((m) => `${m.kind}: ${m.detail}`);
+    expect(against({ fire0: true })).toEqual([
+      'input: expected swcha=$ff swchb=$3f, got swcha=$ff swchb=$3f fire=0',
+    ]);
+    expect(against({ fire1: true })).toHaveLength(1);
+    expect(against({ swcha: 0xfe })).toHaveLength(1);
+    expect(against({ swchb: 0x3e })).toHaveLength(1);
+    // A button that was up is the same whether it is said or left out.
+    expect(against({ fire0: false, fire1: false })).toEqual([]);
+  });
+
+  /**
    * GRP0, GRP1 and ENABL are read where their object sits, so their deadline
    * moves with it. golden-objects writes all three in the VISIBLE region, each
    * one pixel before its object: in time, though a bound that only asked "is it
