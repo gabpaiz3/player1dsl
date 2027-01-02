@@ -32,9 +32,9 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-2576 tests across 108 files (59 of them skipped where DASM has not been run), regenerated from
-the suite's JSON report on 2027-01-01, when a game too big for the
-cartridge was refused and a review's findings were met. It had said 2521 across 107 when the frame after power-on was put right, 2471
+2666 tests across 110 files (59 of them skipped where DASM has not been run), regenerated from
+the suite's JSON report on 2027-01-01, when frog-crossing got its golden. It had said 2576 across 108 when a game too big for the
+cartridge was refused and a review's findings were met, 2521 across 107 when the frame after power-on was put right, 2471
 across 106 at phase 4 of lives and game over, which was merged after phase 5, 2238 across 98 after phase 5, 2236 at phase 5, 2206 at phase 3, 2023 across 94
 and 1838 across 90 earlier the same day, 1775 across 89
 on 2026-12-31, when the emulator learned the fire buttons, 1753 across 88 on 2026-12-22, at lane
@@ -60,7 +60,7 @@ layer they need.
 | `objects.test.ts` | 22 | Player position, NUSIZ copies, HMOVE motion, and the playfield's bit order; the first pixel the beam reads an object at, wrapped and copied objects included; the runtime's player and ball positioning offsets held to the strobe delays |
 | `collision.test.ts` | 12 | The fifteen collision latches: level rather than edged, and cleared by CXCLR |
 | `fire-button.test.ts` | 22 | The fire buttons, `INPT4` and `INPT5`: bit 7 set while released and clear while pressed, each on its own register and for its own frame, read by a ROM written in the test; `INPT0` to `INPT3` still 0; the button latch (`VBLANK` bit 6) refused; ` fire=0`, ` fire=1` and ` fire=01` in a golden frame line, nothing there when neither is pressed, and any other value refused; an input script's press reaching the ROM and the trace on its phase's frames only; a script that presses one refused by `expandScript`, which would drop it; a button that is not true or false, and a phase key no phase has, refused |
-| `golden.test.ts` | 40 | Controller injection, the golden trace format, and the comparator; its GRP0, GRP1 and ENABL deadlines, read from where each object sits, against `golden-objects.asm` (three visible writes, each one pixel inside) and its twin with ENABL one `nop` late |
+| `golden.test.ts` | 41 | Controller injection, the golden trace format, and the comparator, which reports frames given different sticks, switches or buttons; its GRP0, GRP1 and ENABL deadlines, read from where each object sits, against `golden-objects.asm` (three visible writes, each one pixel inside) and its twin with ENABL one `nop` late |
 | `kernel-fixtures.test.ts` | 35 | The kernel fixtures' measured line costs, including the reposition rule: 3n at n = 2 (tank-arena) and n = 3 (`ball-and-paddles-separated.asm`), while `ball-and-paddles.asm` still records the old back-to-back 2n + 1. Rally's phase B: a ball placed in vertical blank held through a paddles-only boundary, with its no-HMCLR known-positive, and both candidate field kernels' per-line cycles, hblank write placement, boundary and entry cost, page placement, the absolute lines each object renders on, (b)'s pairing of paddle y, and ball-against-paddle contact edges |
 | `rally-field-reference.test.ts` | 30 | `examples/rally/reference/field.asm`, the field kernel the compiler is held to, with top-referenced y: 262 lines in six RAM-set cases (both field edges included), the band at lines 58-231, each object's lines and position, the art top row first, every GRP0/GRP1/ENABL write in blank at its pinned clock, ENABL's exact values, 74 cycles a line, page placement. The field-band comparison in `support/field-band.ts` (records, per-line drawn values, starting register state, object positions) accepts the reference and rejects its one-instruction known-positive, a single moved ENABL record, an ENABL out of blank, an entry row computing counter 173, and the ten wrong ROMs review built (a position put back in overscan, and two that flicker, caught because two consecutive frames are compared) |
 | `rally-field-emitted.test.ts` | 22 | The compiler's field band (a static build of the rally surface fixture) against the reference in all six cases, through `compareFieldBands`; 262 lines with three objects placed in vertical blank, the first check of `positionLines(3)`; the ball at x + 2 and RESBL only in vertical blank; 74 cycles a loop line and 73 on the last, from the trace; the loop count from the ledger; page placement; CTRLPF and COLUPF; a sprite drawn top row first; ENABL off after the band; movement bounds read from a ruled build, asserted to steer the puck, and checked on the trace, whole at each bound and a row short one step past; a 263-line frame at x = 150 and `E510` for an authored actor or score there |
@@ -88,8 +88,10 @@ layer they need.
 | `rally-behaviour.test.ts` | 13 | `examples/rally/` played by joystick script and read from the trace, with no RAM read or written: the puck reversing whole at the top and bottom; one reversal over a three-frame contact with paddle 1, and one from paddle 0; a long rally that turns on paddle 1, paddle 0 and paddle 1 again; a miss on each side scoring once for the other and serving from in front of the scorer's paddle, at y 45 heading down, towards the side that missed; the same room for the puck behind each paddle, and serves that cross 121 and 120 columns to the paddle that missed; both paddles stopping whole at both bounds and never moving sideways; each beside a test that the thing moves at all; the example and the surface fixture compiling to the same assembly |
 | `rally-golden.test.ts` | 12 | Rally against its golden, recorded from the COMPILER (see "Goldens" below): the frames and inputs are the committed script's; today's ROM matches all 521; every GRP0, GRP1 and ENABL write is in horizontal blank, so none can miss a deadline; the header says whose output it is. Seven faults edited into the emitted assembly, each rejected on the frame it first matters, and a field loop that overruns its line. One cycle more in that loop is not seen, which is asserted too |
 | `rally-golden-coverage.test.ts` | 13 | That golden's input script, read from the drawn frames and not from its notes: each paddle held at each bound with the joystick still pushing, left and right held and doing nothing, a top and a bottom bounce, a one-frame return from paddle 1, a three-frame contact with paddle 0 that turns the puck once, and a miss on each side scored and served. Its frame numbers are pinned here |
+| `frog-golden.test.ts` | 17 | Frog-crossing against its golden, recorded from the COMPILER: the frames, sticks and both fire buttons are the committed script's; today's ROM matches all 195; the header says whose output it is; the tests it rests on are there, with both halves of the lane kernel. A button or a stick changed in the committed text is an `input` mismatch on its frame, through `parseGolden` and `compareGolden`. Seven faults edited into the emitted assembly in as many bytes, each rejected on the frame it first matters: a car one pixel off once it has wrapped, a life not taken, the bar's colour, one frog too many, a restart that leaves a car, a fire button that need not be let go, and joystick 2's button read for joystick 1's |
+| `frog-golden-coverage.test.ts` | 47 | That golden's input script, read from the drawn frames and not from its notes, no RAM and no trace: a hop each way, and one refused at each edge and at the start; up held, hopping once; up and right, where up wins; two crossings and three squashes, one with up held through it; joystick 2 and its button in play and in the game over, and fire in play, doing nothing; fire held through the last squash, let go, and pressed for a new game with a crossing and a squash in it. Each of the 23 readings then fails on the script with its item taken out and every other frame in its place, and where the item does nothing the edited script draws the same frames. Its frame numbers are pinned here |
 | `golden-strobes.test.ts` | 57 | The ten registers whose value the hardware ignores, held to what the emulator does with all 256 values of every TIA register. On both goldens: three edits that only change what a strobe is left holding are accepted; a strobe missing, doubled or a line late is rejected, and so is a wrong value in each register that carries one |
-| `golden-generator.test.ts` | 41 | `npm run golden` itself, run on copies of both traces in a temporary directory: both kept byte for byte; a change refused unless asked, and one the comparison allows left alone; a review named outside a recording, or `--golden-dir` with no directory (`--golden-dir=` too), refused before any work, run in an empty working directory that stays empty; `--golden-dir=<dir>` and `--stella-review=<text>` read like their spaced forms, and an argument it does not know (`--record-rally=yes`), or a flag given twice in either form, refused before any work, with neither directory written; `--stella-review` with no review after it (`--stella-review=`, or another flag next) refused with nothing written; a missing trace refused rather than crashed on; frames that fail against themselves never recorded; a recording refused past a missing gating test or a gate that skipped one, and made, marked NOT YET REVIEWED and saying so, past one that passed. Real vitest runs show what the gate's verdict reads: a run with every test filtered out is refused, and so is one that ran one of two and filtered out the other ("1 passed | 1 skipped", exit 0: the real incident's shape), and a report counting one test more than passed with every listed one passed, which only the count guard sees, and so is a gating file (`gate-fixture.test.ts`) that throws at import, throws in `afterAll`, holds no tests, skips its test, or leaves a promise rejected unhandled, which only vitest's exit status shows. The default runner is real vitest, and the script itself exits 1 on a refusal |
+| `golden-generator.test.ts` | 66 | `npm run golden` itself, run on copies of the three traces in a temporary directory: all kept byte for byte; a change refused unless asked, and one the comparison allows left alone; a review named outside a recording, or `--golden-dir` with no directory (`--golden-dir=` too), refused before any work, run in an empty working directory that stays empty; `--golden-dir=<dir>` and `--stella-review=<text>` read like their spaced forms, and an argument it does not know (`--record-rally=yes`), or a flag given twice in either form, refused before any work, with neither directory written; `--stella-review` with no review after it (`--stella-review=`, or another flag next) refused with nothing written; a missing trace refused rather than crashed on; frames that fail against themselves never recorded; a recording refused past a missing gating test or a gate that skipped one, and made, marked NOT YET REVIEWED and saying so, past one that passed. Real vitest runs show what the gate's verdict reads: a run with every test filtered out is refused, and so is one that ran one of two and filtered out the other ("1 passed | 1 skipped", exit 0: the real incident's shape), and a report counting one test more than passed with every listed one passed, which only the count guard sees, and so is a gating file (`gate-fixture.test.ts`) that throws at import, throws in `afterAll`, holds no tests, skips its test, or leaves a promise rejected unhandled, which only vitest's exit status shows. The default runner is real vitest, and the script itself exits 1 on a refusal. The guards are driven again for frog-crossing, which has its own flag and gate: each of the two is recorded alone while the other is still checked, both flags together are refused before any work, and a trace with a button left out of a frame is refused |
 | `gate-fixture.test.ts` | 1 | Not a test of anything on its own: a gating file that `golden-generator.test.ts` makes fail, through `P1_GATE_FIXTURE`, in the ways a gating file has failed without failing a test, an unhandled rejection among them; or holds a second test, so a filter can leave one of two unrun |
 | `rally-recording.test.ts` | 11 | The guards on `--record-rally`: every test it rests on exists, and a renamed one is noticed; new frames are marked NOT YET REVIEWED until a review is named, and the committed frames keep the committed text byte for byte. New frames get the committed provenance, NOT INDEPENDENT EVIDENCE and the COMPILER line among it, all but the review line, and naming a review changes that line and nothing else |
 | `tank-arena-rows.test.ts` | 3 | tank-arena's vertical bounds held to what the tank kernel draws: both clamps read from the compiled source, a whole tank mid-field, whole at yMin and yMax and a row short one step past either |
@@ -356,45 +358,54 @@ silently. That is the worst failure mode a golden has, and it is the reason
 - **Human-readable artifacts** — TIA write traces, listings, reports — are stored whole,
   because those diff usefully when a test fails.
 
-**The two goldens are different kinds of evidence.**
+**The three goldens are of two different kinds of evidence.**
 
-| | `tank-arena.trace` | `rally.trace` |
+| | `tank-arena.trace` | `rally.trace`, `frog-crossing.trace` |
 |---|---|---|
 | Records | the hand-written reference ROM | the compiler's own ROM |
 | A match means | the compiler agrees with something written apart from it | the compiler still does what it did when this was recorded |
 | A mismatch means | the compiler is wrong, or the reference changed | something changed, rightly or wrongly |
 
-`rally.trace` is worth comparing against only because of what held that output to account:
-`rally-field-emitted.test.ts` against the hand-written `examples/rally/reference/field.asm`, the
-behaviour and rule tests, the playtester's soak, and a review in Stella. Never cite it as
-independent proof that something is right.
+The compiler's two are worth comparing against only because of what held that output to account.
+For rally: `rally-field-emitted.test.ts` against the hand-written `examples/rally/reference/field.asm`,
+the behaviour and rule tests, the playtester's soak, and a review in Stella. For frog-crossing:
+`lanes-emitted.test.ts` against the hand-written `examples/frog-crossing/reference/lanes.asm`, the
+behaviour, lives and power-on tests, and the playtester's soak of the fixture that compiles to the same
+assembly. Its header says whether anybody has looked at it in Stella. Never cite either as independent
+proof that something is right.
 
-**Neither trace can see `COLUBK`, `COLUPF` or `CTRLPF`**, because they are written once at reset,
-before recording starts: `playtest-tank-soak.test.ts` holds tank-arena's, and
-`rally-field-emitted.test.ts` holds rally's.
+**What is written once at reset, before recording starts, is in no trace.** That is `COLUPF` and
+`CTRLPF` in all three, and `COLUBK` in tank-arena's and rally's: `playtest-tank-soak.test.ts` holds
+tank-arena's, and `rally-field-emitted.test.ts` holds rally's. Frog-crossing writes `COLUBK` all the way
+down every frame, so its trace does hold the lanes' colours and the game over's red bar.
+
+**What was pressed is compared too**, since 2027-01-01. A press that does nothing leaves no write to
+show it, so a trace with a button missing from a frame used to compare clean.
 
 A strobe's recorded value is not compared, because the hardware ignores it and it is only what A,
 X or Y was left holding ([SPEC §11.1](SPEC.md)).
 
 **Never regenerate a golden to make a test pass.** Find why the two disagree first. `npm run
-golden` writes tank-arena's, which no compiler change can alter. It only *checks* rally's: if the
-two are not equivalent it prints the first difference, leaves the file alone and exits 1.
+golden` writes tank-arena's, which no compiler change can alter. It only *checks* rally's and
+frog-crossing's: for each that is not equivalent it prints the first difference, leaves the file alone,
+and exits 1.
 
-Recording rally's again is legitimate when all of these hold:
+Recording one of those two again is legitimate when all of these hold:
 
 1. The difference is explained, and it is the change you meant to make: the game or its input
    script changed on purpose, or the compiler now emits something different on purpose.
-2. The field band still matches the reference, and the behaviour, rule, coverage and soak tests
-   pass without having been loosened for it. If the field kernel itself is meant to change, change
-   `field.asm` by hand first.
+2. The kernel still matches its hand-written reference, and the tests the golden rests on
+   (`restsOn`, in `support/rally-golden.ts` and `support/frog-golden.ts`) pass without having been
+   loosened for it. If the kernel itself is meant to change, change `field.asm` or `lanes.asm` by hand first.
 3. If the picture changed, somebody has looked at it in Stella.
 
-Then run `npm run golden -- --record-rally`. It runs the tests in point 2 and refuses unless
+Then run `npm run golden -- --record-rally`, or `-- --record-frog-crossing`. One is recorded a run, and the
+other is still checked. It runs the tests in point 2 and refuses unless
 vitest exits 0, reports success, and every gating file passed as a file with every test in it run
 and passed: one that fails, is missing, holds no tests, throws at import or in a hook, or has a
 test skipped, filtered out or marked todo is refused. It cannot check points 1 and 3. So say in the commit why the recording
 changed; and the new header says the picture is NOT YET REVIEWED, until somebody has looked and
-runs `npm run golden -- --record-rally --stella-review "who, when, what"`. A difference nobody can explain is a
+runs the same command with `--stella-review "who, when, what"`. A difference nobody can explain is a
 finding, not a reason to record.
 
 Input scripts are committed alongside their goldens and must exercise the rules they claim

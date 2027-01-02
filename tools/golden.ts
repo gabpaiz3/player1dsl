@@ -12,29 +12,31 @@ import { fileURLToPath } from 'node:url';
 import { assemble } from '../packages/assembler/src/index.ts';
 import {
   compareGolden,
-  expandInputs,
   type GoldenFrame,
   type InputScript,
-  Machine,
   parseGolden,
-  SWCHB_IDLE,
   serialiseGolden,
-  toGoldenFrame,
 } from '../packages/emulator/src/index.ts';
 import {
   bodyOf,
-  compileRally,
+  type CompiledGolden,
+  framesOf,
   missingFiles,
-  playRally,
-  RALLY_RESTS_ON,
-  rallyScript,
-  rallyTraceText,
-} from '../packages/emulator/test/support/rally-golden.ts';
+  playScript,
+  traceText,
+} from '../packages/emulator/test/support/compiled-golden.ts';
+import { FROG_CROSSING } from '../packages/emulator/test/support/frog-golden.ts';
+import { RALLY } from '../packages/emulator/test/support/rally-golden.ts';
 import { argValue, names, repeatedFlag, unknownArg } from './args.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const TANK_SOURCE = 'examples/tank-arena/reference/tank-arena.asm';
 const TANK_INPUT = 'tests/goldens/tank-arena.input.json';
+
+/** The goldens recorded from the compiler, each replaced only under its own flag. */
+const COMPILED: readonly CompiledGolden[] = [RALLY, FROG_CROSSING];
+const RECORDS = COMPILED.map((golden) => golden.flag);
+const VALUED = ['--golden-dir', '--stella-review'];
 
 /** What vitest's JSON reporter says of a run, and how the process ended. */
 export interface GateReport {
@@ -149,19 +151,22 @@ export function runVitest(paths: readonly string[], options: VitestOptions = {})
  */
 export const GOLDEN_DEFAULTS = {
   dir: `${root}tests/goldens`,
-  gate: RALLY_RESTS_ON,
   runGate: runVitest as (paths: readonly string[]) => GateReport,
 } as const;
 
 export interface GoldenOptions {
   readonly argv: readonly string[];
-  /** Where the two traces are read and written. The repository's by default. */
+  /** Where the traces are read and written. The repository's by default. */
   readonly dir?: string;
-  /** The tests a rally recording rests on, repository-relative. */
+  /**
+   * The tests the recording asked for rests on, repository-relative. By default
+   * that golden's own (`CompiledGolden.restsOn`).
+   */
   readonly gate?: readonly string[];
   readonly runGate?: (paths: readonly string[]) => GateReport;
-  /** Rally's frames, if the caller has them already. */
+  /** Rally's frames, and frog-crossing's, if the caller has them already. */
   readonly rallyFrames?: readonly GoldenFrame[];
+  readonly frogFrames?: readonly GoldenFrame[];
   readonly log?: (line: string) => void;
   readonly error?: (line: string) => void;
 }
@@ -173,6 +178,77 @@ function keepCommitted(fresh: string, committed: string | null): string {
 
 const readIfThere = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 
+/** What checking or recording one golden needs, once the arguments have been read. */
+interface Job {
+  readonly golden: CompiledGolden;
+  readonly frames: readonly GoldenFrame[];
+  readonly dir: string;
+  /** Replace the trace, if the gate passes, rather than only check it. */
+  readonly record: boolean;
+  readonly review: string | undefined;
+  readonly gate: readonly string[];
+  readonly runGate: (paths: readonly string[]) => GateReport;
+  readonly log: (line: string) => void;
+  readonly error: (line: string) => void;
+}
+
+/** One golden from the compiler. Only ever checked, unless asked and allowed. */
+function checkOrRecord(job: Job): number {
+  const { golden, frames, record, gate, log } = job;
+  const path = join(job.dir, `${golden.name}.trace`);
+  const refuse = (...why: string[]): number => {
+    job.error([`REFUSED to replace ${path}`, ...why].join('\n'));
+    return 1;
+  };
+
+  const self = compareGolden(frames, frames);
+  if (self.length > 0) throw new Error(`${golden.name} fails against itself: ${self[0]?.detail}`);
+
+  const committed = readIfThere(path);
+  const recorded = traceText(golden, frames, committed, record ? job.review : undefined);
+  if (committed === recorded) {
+    log(`${path}: unchanged`);
+    return 0;
+  }
+
+  if (!record) {
+    if (committed === null) return refuse('It does not exist.');
+    const found = compareGolden(parseGolden(committed), frames);
+    const [first] = found;
+    if (!first) {
+      log(`${path}: equivalent, so left as it is. What differs is only what the`);
+      log('comparison allows (SPEC 11.1): the line of a write in vertical sync or blank;');
+      log('what a strobe was left holding; and the clock of a write, except a strobe that');
+      log('places an object, so long as PF0-PF2, GRP0, GRP1 and ENABL still beat their');
+      log('deadlines and HMOVE and RSYNC stay in horizontal blank.');
+      return 0;
+    }
+    return refuse(
+      `The compiler no longer does what it recorded. First of ${found.length}:`,
+      `  [frame ${first.frame}] ${first.kind}: ${first.detail}`,
+      'Find out why before anything else. If the change is intended, read docs/testing.md,',
+      `"Goldens", and then: npm run golden -- ${golden.flag}`,
+    );
+  }
+
+  const missing = missingFiles(gate);
+  if (missing.length > 0) return refuse(`A test it rests on is gone: ${missing.join(', ')}`);
+  const verdict = gateVerdict(job.runGate(gate), gate);
+  if (verdict !== null) {
+    return refuse(
+      `The tests it rests on did not all run and pass, so it is not worth keeping: ${verdict}`,
+    );
+  }
+
+  writeFileSync(path, recorded, 'utf8');
+  log(`wrote ${path}: ${frames.length} frames`);
+  if (recorded.includes('NOT YET REVIEWED')) {
+    log('Its header says the picture is NOT YET REVIEWED. Look at it in Stella, then');
+    log(`npm run golden -- ${golden.flag} --stella-review "who, when, what"`);
+  }
+  return 0;
+}
+
 /**
  * `npm run golden`. Returns the exit code. `--golden-dir <dir>` (or
  * `--golden-dir=<dir>`) reads and writes the traces somewhere else, which is how
@@ -183,68 +259,56 @@ export function runGolden(options: GoldenOptions): number {
   const {
     argv,
     dir = dirArg ?? GOLDEN_DEFAULTS.dir,
-    gate = GOLDEN_DEFAULTS.gate,
     runGate = GOLDEN_DEFAULTS.runGate,
     log = console.log,
     error = console.error,
   } = options;
-  const rallyPath = join(dir, 'rally.trace');
-  const record = argv.includes('--record-rally');
+  const recording = COMPILED.filter((golden) => argv.includes(golden.flag));
   const review = argValue(argv, '--stella-review');
-  const refuse = (...why: string[]): number => {
-    error([`REFUSED to replace ${rallyPath}`, ...why].join('\n'));
+  const refuse = (why: string): number => {
+    error(`REFUSED: ${why}`);
     return 1;
   };
 
   // The arguments first, before minutes of work. One it does not know is
   // refused rather than ignored: `--record-rally=yes` would have checked and
   // not recorded. An empty directory would be the current one, wherever that is.
-  const unknown = unknownArg(argv, ['--record-rally'], ['--golden-dir', '--stella-review']);
+  const unknown = unknownArg(argv, RECORDS, VALUED);
   if (unknown !== null) {
-    error(
-      `REFUSED: unknown argument ${unknown}; expected --record-rally, --golden-dir <dir> ` +
+    return refuse(
+      `unknown argument ${unknown}; expected ${RECORDS.join(', ')}, --golden-dir <dir> ` +
         'and --stella-review "who, when, what"',
     );
-    return 1;
   }
-  const twice = repeatedFlag(argv, ['--record-rally'], ['--golden-dir', '--stella-review']);
-  if (twice !== null) {
-    error(`REFUSED: ${twice} is given twice.`);
-    return 1;
-  }
+  const twice = repeatedFlag(argv, RECORDS, VALUED);
+  if (twice !== null) return refuse(`${twice} is given twice.`);
   if (dirArg !== undefined && !names(dirArg)) {
-    error('REFUSED: --golden-dir needs a directory after it.');
-    return 1;
+    return refuse('--golden-dir needs a directory after it.');
   }
   // Unchecked, `--stella-review --record-rally` took the flag as the review, and
   // `--stella-review=` an empty one: tank-arena's trace was written, then the
   // run crashed.
   if (review !== undefined && !names(review)) {
-    error('REFUSED: --stella-review needs the review after it: "who, when, what".');
-    return 1;
+    return refuse('--stella-review needs the review after it: "who, when, what".');
   }
-  if (review !== undefined && !record) {
-    return refuse('--stella-review names a review in a recording, so it needs --record-rally too.');
+  // A review is of one picture, and each recording has its own reason to be made.
+  if (recording.length > 1) {
+    return refuse(`${RECORDS.join(' and ')} are both given. Record one golden a run.`);
+  }
+  if (review !== undefined && recording.length === 0) {
+    return refuse(
+      `--stella-review names a review in a recording, so it needs ${RECORDS.join(' or ')} too.`,
+    );
   }
 
   // tank-arena's, from the hand-written reference. Nothing a compiler does can
-  // change it, so it is simply written.
+  // change it, so it is simply written. Its two settle frames: frame 0 is cut
+  // short by reset code and frame 1 begins with VBLANK never having been set, so
+  // its blanked lines misclassify as visible. Frame 2 on is steady state -- the
+  // same reason frame-timing.test.ts discards two.
   const tankScript = JSON.parse(readFileSync(`${root}${TANK_INPUT}`, 'utf8')) as InputScript;
   const { rom } = assemble(`${root}${TANK_SOURCE}`, { includeDirs: [`${root}kernels/include`] });
-  const machine = new Machine(rom);
-  // Frame 0 is cut short by reset code and frame 1 begins with VBLANK never
-  // having been set, so its blanked lines misclassify as visible. Frame 2 on is
-  // steady state -- the same reason frame-timing.test.ts discards two.
-  for (let i = 0; i < tankScript.settleFrames; i += 1) machine.runFrame();
-  const tankFrames = expandInputs(tankScript).map((input, index) =>
-    toGoldenFrame(
-      index,
-      input.swcha,
-      SWCHB_IDLE,
-      machine.runFrame({ ...input, trace: true }),
-      input,
-    ),
-  );
+  const tankFrames = [...playScript(rom, tankScript)].map((f) => f.golden);
   const tankPath = join(dir, 'tank-arena.trace');
   const tankText = serialiseGolden(tankFrames, {
     rom: TANK_SOURCE,
@@ -256,53 +320,24 @@ export function runGolden(options: GoldenOptions): number {
   const records = tankFrames.reduce((n, f) => n + f.records.length, 0);
   log(`wrote ${tankPath}: ${tankFrames.length} frames, ${records} records`);
 
-  // Rally's, from the compiler. Only ever checked, unless asked and allowed.
-  const rallyFrames =
-    options.rallyFrames ?? [...playRally(compileRally().rom, rallyScript())].map((f) => f.golden);
-  const self = compareGolden(rallyFrames, rallyFrames);
-  if (self.length > 0) throw new Error(`rally fails against itself: ${self[0]?.detail}`);
-
-  const committed = readIfThere(rallyPath);
-  const recorded = rallyTraceText(rallyFrames, committed, review);
-  if (committed === recorded) {
-    log(`${rallyPath}: unchanged`);
-    return 0;
-  }
-
-  if (!record) {
-    if (committed === null) return refuse('It does not exist.');
-    const found = compareGolden(parseGolden(committed), rallyFrames);
-    const [first] = found;
-    if (!first) {
-      log(`${rallyPath}: equivalent, so left as it is. What differs is only what the`);
-      log('comparison allows (SPEC 11.1): the line of a write in vertical sync or blank;');
-      log('what a strobe was left holding; and the clock of a write, except a strobe that');
-      log('places an object, so long as PF0-PF2, GRP0, GRP1 and ENABL still beat their');
-      log('deadlines and HMOVE and RSYNC stay in horizontal blank.');
-      return 0;
-    }
-    return refuse(
-      `The compiler no longer does what it recorded. First of ${found.length}:`,
-      `  [frame ${first.frame}] ${first.kind}: ${first.detail}`,
-      'Find out why before anything else. If the change is intended, read docs/testing.md,',
-      '"Goldens", and then: npm run golden -- --record-rally',
-    );
-  }
-
-  const missing = missingFiles(gate);
-  if (missing.length > 0) return refuse(`A test it rests on is gone: ${missing.join(', ')}`);
-  const verdict = gateVerdict(runGate(gate), gate);
-  if (verdict !== null) {
-    return refuse(
-      `The tests it rests on did not all run and pass, so it is not worth keeping: ${verdict}`,
-    );
-  }
-
-  writeFileSync(rallyPath, recorded, 'utf8');
-  log(`wrote ${rallyPath}: ${rallyFrames.length} frames`);
-  if (recorded.includes('NOT YET REVIEWED')) {
-    log('Its header says the picture is NOT YET REVIEWED. Look at it in Stella, then');
-    log('npm run golden -- --record-rally --stella-review "who, when, what"');
-  }
-  return 0;
+  // The compiler's. All are looked at, whatever becomes of one: a recording of one
+  // does not say that the others still hold.
+  const given = new Map([
+    [RALLY, options.rallyFrames],
+    [FROG_CROSSING, options.frogFrames],
+  ]);
+  const codes = COMPILED.map((golden) =>
+    checkOrRecord({
+      golden,
+      frames: given.get(golden) ?? framesOf(golden),
+      dir,
+      record: recording.includes(golden),
+      review,
+      gate: options.gate ?? golden.restsOn,
+      runGate,
+      log,
+      error,
+    }),
+  );
+  return Math.max(...codes);
 }
