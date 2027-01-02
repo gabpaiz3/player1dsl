@@ -22,13 +22,17 @@ import {
   P1Error,
   type PaletteDecl,
   type PlayfieldDecl,
+  type PlayStmt,
   type Program,
   type SceneDecl,
   type ScoreDecl,
+  type SoundDecl,
+  type SoundLine,
   type Span,
   type SpriteDecl,
   type Stmt,
   type TrafficDecl,
+  type WhenHopsDecl,
   type WhenReachesDecl,
   type WhenRunOutDecl,
   type WhenTouchesDecl,
@@ -46,14 +50,18 @@ import {
   type LaneIr,
   type LanesIr,
   type PlayfieldIr,
+  type PlayRule,
   type RuleAction,
   type SceneIr,
   type ScoreIr,
+  type SoundIr,
+  type SoundLineIr,
   type SpriteIr,
   scoreVariable,
   type TrafficIr,
   type Variable,
   type WhenHitsIr,
+  type WhenHopsIr,
   type WhenReachesIr,
   type WhenRunOutIr,
   type WhenTouchesIr,
@@ -95,8 +103,20 @@ const FIRE_CONTROLS = ['joystick1', 'joystick2'] as const;
 const GLYPH_LINES = DIGIT_HEIGHT + 1;
 /** What the console shows of a colour byte: bit 0 of a colour register is not connected. */
 const SHOWN_COLOUR = 0xfe;
-/** The one line of a `run out` rule, in E247's and E249's hints. */
+/** The last line of a `run out` rule, in E247's and E249's hints. */
 const GAME_OVER_FORM = '`game over color C until joystickN fires`';
+
+/**
+ * What a sound's numbers can be (E254), and how many frames all the sounds of a game can have
+ * together (E257): one byte counts them, and the rest of its values are the lowering's.
+ */
+const PITCHES = [0, 31] as const;
+const VOLUMES = [1, 15] as const;
+const LINE_FRAMES = [1, 60] as const;
+const CHANNELS = [0, 1] as const;
+const SOUND_FRAMES = 240;
+/** A sound's second line, in the hints that say how to describe one. */
+const SOUND_EXAMPLE = '`tone pitch 12 volume 6 for 4 frames` indented below it';
 
 /**
  * What a rule needs to know of the lanes block: its lanes by name, and the
@@ -125,6 +145,8 @@ interface Scope {
   readonly scores: ReadonlySet<string>;
   /** Every counter of lives, by its state. More than one is E248. */
   readonly lives: ReadonlyMap<string, ScoreIr>;
+  /** By name, in the order written. Of two with one name, the first (E260). */
+  readonly sounds: ReadonlyMap<string, SoundIr>;
   /** Null in a scene without lanes, where every lanes form is E239. */
   readonly lanes: LanesScope | null;
   /**
@@ -152,6 +174,9 @@ function unreachable(node: never): never {
   throw new Error(`the checker has no case for ${JSON.stringify(node)}`);
 }
 
+const inRange = (value: number, [least, most]: readonly [number, number]): boolean =>
+  value >= least && value <= most;
+
 class Checker {
   readonly diagnostics: Diagnostic[] = [];
   private lanes: LanesScope | null = null;
@@ -166,10 +191,12 @@ class Checker {
     let cartridgeSpan: Span = program.span;
     const palette = new Map<string, number>();
     const sprites: SpriteIr[] = [];
+    const soundDecls: SoundDecl[] = [];
     let scene: SceneDecl | null = null;
     const everyFrameStmts: Stmt[] = [];
     const whenHits: { decl: { a: string; b: string; span: Span }; body: readonly Stmt[] }[] = [];
     const whenTouches: WhenTouchesDecl[] = [];
+    const whenHops: WhenHopsDecl[] = [];
     const whenReaches: WhenReachesDecl[] = [];
     const whenRunOut: WhenRunOutDecl[] = [];
 
@@ -205,6 +232,9 @@ class Checker {
         case 'sprite':
           sprites.push(this.collectSprite(decl));
           break;
+        case 'sound':
+          soundDecls.push(decl);
+          break;
         case 'scene':
           if (scene) this.report('E212', 'a project declares one scene in phase 1', decl.span);
           else scene = decl;
@@ -217,6 +247,9 @@ class Checker {
           break;
         case 'whenTouches':
           whenTouches.push(decl);
+          break;
+        case 'whenHops':
+          whenHops.push(decl);
           break;
         case 'whenReaches':
           whenReaches.push(decl);
@@ -236,6 +269,7 @@ class Checker {
     }
 
     const sceneIr = this.collectScene(scene, palette, sprites);
+    const sounds = this.collectSounds(soundDecls);
     const variables = this.collectVariables(sceneIr);
     const known = new Map(variables.map((v) => [v.name, v]));
     // Allocated after `known` is built, as the debounce flags are, so no rule
@@ -253,6 +287,11 @@ class Checker {
       ),
       scores: new Set(sceneIr.scores.filter((s) => !s.lives).map(scoreVariable)),
       lives: new Map(sceneIr.scores.filter((s) => s.lives).map((s) => [scoreVariable(s), s])),
+      sounds: new Map(
+        sounds
+          .filter((sound, i) => sounds.findIndex(({ name }) => name === sound.name) === i)
+          .map((sound) => [sound.name, sound]),
+      ),
       lanes: this.lanes,
       laneState,
     };
@@ -266,6 +305,7 @@ class Checker {
 
     const everyFrame = {
       actions: everyFrameStmts.flatMap((stmt) => {
+        if (stmt.kind === 'play') return this.playEveryFrame(stmt, scope);
         const actions = this.lowerStmt(stmt, scope);
         // Here, and not E708 from the build as an add is: this is where the span is.
         if (stmt.kind === 'loseLife' && actions.length > 0) {
@@ -327,6 +367,8 @@ class Checker {
       };
     });
 
+    const hops = this.collectHops(whenHops, everyFrameStmts, scope);
+
     // No debounce: it fires on the frame a hop enters the lane, and a hop
     // cannot enter the lane it is already in.
     const reaches: WhenReachesIr[] = whenReaches.map((decl) => {
@@ -346,9 +388,21 @@ class Checker {
 
     const taken = [
       ...everyFrameStmts,
-      ...[...whenHits, ...whenTouches, ...whenReaches].flatMap((rule) => rule.body),
+      // One in a `hops` rule is refused there (E264), and is no reason to say nothing takes any.
+      ...[...whenHits, ...whenTouches, ...whenHops, ...whenReaches].flatMap((rule) => rule.body),
     ].filter((stmt) => stmt.kind === 'loseLife');
     const runOut = this.collectRunOut(whenRunOut, taken, scope, palette, sceneIr);
+
+    const whens = [...whenHits, ...whenTouches, ...whenHops, ...whenReaches, ...whenRunOut];
+    const everyPlay = [...everyFrameStmts, ...whens.flatMap((rule) => rule.body)].flatMap((stmt) =>
+      stmt.kind === 'play' ? [stmt.sound] : [],
+    );
+    this.checkUnplayed(everyPlay, scope);
+    this.checkChannels(
+      soundDecls,
+      whens.map((rule) => this.playsIn(rule.body)),
+      scope,
+    );
 
     if (this.diagnostics.length > 0) throw new P1Error(this.diagnostics);
     return {
@@ -362,15 +416,356 @@ class Checker {
       collisions,
       touches,
       reaches,
+      sounds,
+      hops,
       runOut,
       variables,
     };
   }
 
+  /** Every sound, with the refusals that are about what it says: E254, E255, E257 and E260. */
+  private collectSounds(decls: readonly SoundDecl[]): SoundIr[] {
+    const names = new Set<string>();
+    const sounds = decls.map((decl): SoundIr => {
+      if (names.has(decl.name)) {
+        this.report(
+          'E260',
+          `two sounds are named "${decl.name}"`,
+          decl.span,
+          'a `play` names one sound: give this one another name and play it by that, or remove it',
+        );
+      }
+      names.add(decl.name);
+      const channel = decl.channel ?? 0;
+      if (!inRange(channel, CHANNELS)) {
+        this.report(
+          'E254',
+          `sound "${decl.name}" is on channel ${channel}`,
+          decl.span,
+          'the chip has two channels, 0 or 1. A sound cuts off only what plays on its own',
+        );
+      }
+      return {
+        name: decl.name,
+        channel: channel === 1 ? 1 : 0,
+        lines: decl.lines.map((line) => this.soundLine(line)),
+        span: decl.span,
+      };
+    });
+
+    // A length that is refused has its own answer, and would make this total mean nothing.
+    const lines = sounds.flatMap((sound) => sound.lines);
+    if (lines.some((line) => !inRange(line.frames, LINE_FRAMES))) return sounds;
+    const lasts = (sound: SoundIr) => sound.lines.reduce((sum, line) => sum + line.frames, 0);
+    const total = sounds.reduce((sum, sound) => sum + lasts(sound), 0);
+    if (total <= SOUND_FRAMES) return sounds;
+    let sum = 0;
+    const passes = sounds.find((sound) => {
+      sum += lasts(sound);
+      return sum > SOUND_FRAMES;
+    });
+    const [longest] = [...sounds].sort((a, b) => lasts(b) - lasts(a));
+    const over = total - SOUND_FRAMES;
+    if (passes && longest) {
+      this.report(
+        'E257',
+        `the sounds of this game last ${total} frames together, and there is room for ` +
+          `${SOUND_FRAMES}, which is four seconds`,
+        passes.span,
+        `shorten them by ${over} frame${over === 1 ? '' : 's'} between them, or remove some. ` +
+          `The longest is "${longest.name}", at ${lasts(longest)}`,
+      );
+    }
+    return sounds;
+  }
+
+  /**
+   * One line of a sound: E254 for a number out of range, and E255 for a `to` or a `fading` that
+   * can do nothing, where every number is one that could be heard. The line is kept as written:
+   * its frames are worked out by each side that needs them (TRUTH-4).
+   */
+  private soundLine(line: SoundLine): SoundLineIr {
+    const { kind, pitch, toPitch, volume, fading, frames, span } = line;
+    const refused = this.diagnostics.length;
+    for (const value of [pitch, ...(toPitch === null ? [] : [toPitch])]) {
+      if (inRange(value, PITCHES)) continue;
+      const hint = `a pitch is ${PITCHES.join(' to ')}, and a higher number is a higher sound`;
+      this.report('E254', `a pitch of ${value}`, span, hint);
+    }
+    if (!inRange(volume, VOLUMES)) {
+      const hint = `a volume is ${VOLUMES.join(' to ')}, and ${VOLUMES[1]} is the loudest`;
+      this.report('E254', `a volume of ${volume}`, span, hint);
+    }
+    if (!inRange(frames, LINE_FRAMES)) {
+      const [least, most] = LINE_FRAMES;
+      const hint =
+        `a line lasts ${least} to ${most} frames, and there are 60 in a second. A longer sound ` +
+        'has more lines';
+      this.report('E254', `a line of ${frames} frames`, span, hint);
+    }
+    if (this.diagnostics.length === refused) this.idleWords(line);
+    return { kind, pitch, toPitch, volume, fading, frames, span };
+  }
+
+  /** E255: a `to` or a `fading` with nothing to do (LANG-1). */
+  private idleWords({ pitch, toPitch, volume, fading, frames, span }: SoundLine): void {
+    const flat = toPitch === pitch;
+    const faint = fading && volume === 1;
+    const words = [
+      ...(toPitch === null ? [] : [`"to ${toPitch}"`]),
+      ...(fading ? ['"fading"'] : []),
+    ];
+    if (frames === 1 && words.length > 0) {
+      const one = words.length === 1;
+      this.report(
+        'E255',
+        `${words.join(' and ')} ${one ? 'does' : 'do'} nothing on a line of one frame`,
+        span,
+        // More frames are no way out for a word that would do nothing in those either.
+        `leave ${one ? 'it' : 'them'} out` +
+          (flat || faint ? '' : ', or make the line 2 frames or more'),
+      );
+      return;
+    }
+    if (flat) {
+      this.report(
+        'E255',
+        `"to ${toPitch}" does nothing on a line that starts at pitch ${pitch}`,
+        span,
+        'leave it out, or slide to another pitch',
+      );
+    }
+    if (faint) {
+      this.report(
+        'E255',
+        '"fading" does nothing to a volume of 1, the quietest there is',
+        span,
+        'leave it out, or start from a volume of 2 or more',
+      );
+    }
+  }
+
+  /** The plays a rule can hold: in a `run out` rule one after the game over is E249's alone. */
+  private playsIn(body: readonly Stmt[]): PlayStmt[] {
+    const end = body.findIndex((stmt) => stmt.kind === 'gameOver');
+    return (end < 0 ? body : body.slice(0, end)).filter((stmt) => stmt.kind === 'play');
+  }
+
+  /**
+   * E259. `plays` is every `play` in the game, those refused for where they are included. One
+   * that names no sound has its own refusal (E258), and is most likely a sound misspelt, so
+   * nothing is said then of a sound that seems unplayed.
+   */
+  private checkUnplayed(plays: readonly string[], scope: Scope): void {
+    if (plays.some((name) => !scope.sounds.has(name))) return;
+    for (const sound of scope.sounds.values()) {
+      if (plays.includes(sound.name)) continue;
+      this.report(
+        'E259',
+        `nothing plays sound "${sound.name}"`,
+        sound.span,
+        `play it from a \`when\` rule with "play ${sound.name}", or remove it`,
+      );
+    }
+  }
+
+  /**
+   * E256: a second sound on a channel in one rule, which would cut off the first before any of
+   * it was heard. A sound whose channel is not known, because its `sound` was refused for it
+   * (E254, E260), is left out.
+   */
+  private checkChannels(
+    decls: readonly SoundDecl[],
+    rules: readonly (readonly PlayStmt[])[],
+    scope: Scope,
+  ): void {
+    const channels = new Map<string, number>();
+    for (const { name, channel } of scope.sounds.values()) {
+      const named = decls.filter((decl) => decl.name === name);
+      if (named.length === 1 && inRange(named[0]?.channel ?? 0, CHANNELS)) {
+        channels.set(name, channel);
+      }
+    }
+    // What has been offered a move so far, and where to. A sound is offered only a channel that
+    // no rule has it share once those moves are made, so the offers hold together. Each holds
+    // alone as well: a sound that had to leave first could not have moved to where this one is.
+    const moved = new Map<string, number>();
+    const canMove = (name: string, to: number) =>
+      rules.every(
+        (plays) =>
+          !plays.some((play) => play.sound === name) ||
+          !plays.some(
+            ({ sound }) => sound !== name && (moved.get(sound) ?? channels.get(sound)) === to,
+          ),
+      );
+    for (const plays of rules) {
+      const heard = new Map<number, string[]>();
+      for (const { sound, span } of plays) {
+        const channel = channels.get(sound);
+        if (channel === undefined) continue;
+        const before = heard.get(channel) ?? [];
+        heard.set(channel, [...before, sound]);
+        const last = before.at(-1);
+        if (last === undefined) continue;
+        if (before.includes(sound)) {
+          this.report(
+            'E256',
+            `"${sound}" is played twice in one rule, and would only start again`,
+            span,
+            'play it once',
+          );
+          continue;
+        }
+        // Of those before it, one that no offer has parted from this yet. An offer made for
+        // another line says nothing here unless it parts these two as well.
+        const other = before.filter((name) => moved.get(name) === moved.get(sound)).at(-1);
+        const cut = other ?? last;
+        const to = 1 - channel;
+        const mover = [sound, cut].find((name) =>
+          other === undefined ? moved.has(name) : canMove(name, to),
+        );
+        if (mover !== undefined) moved.set(mover, to);
+        this.report(
+          'E256',
+          `"${sound}" would cut off "${cut}", on the same channel in the same rule, ` +
+            'before any of it is heard',
+          span,
+          'remove one of the two, and its `sound` too if no other rule plays it' +
+            (mover === undefined
+              ? ''
+              : `, or use the other channel: "sound ${mover} channel ${to}:"`),
+        );
+      }
+    }
+  }
+
+  /**
+   * `when CROSSER hops:` and what it plays: E262 when nothing makes the crosser hop, E263 for a
+   * second rule and E264 for anything in it but `play`.
+   */
+  private collectHops(
+    rules: readonly WhenHopsDecl[],
+    everyFrame: readonly Stmt[],
+    scope: Scope,
+  ): WhenHopsIr | null {
+    let hops: WhenHopsIr | null = null;
+    for (const rule of rules) {
+      const { actor, span } = rule;
+      const crosser = this.laneSubject(actor, 'hops', span, scope) ? scope.lanes?.crosser : null;
+      if (crosser && hops) {
+        this.report(
+          'E263',
+          `a second rule for when "${actor}" hops`,
+          span,
+          'put what both play in one rule, a sound for each channel',
+        );
+      } else if (crosser && !everyFrame.some((stmt) => stmt.kind === 'hop')) {
+        // Only in `every frame`: nothing builds a hop in a `when` rule (E708). One that names
+        // another actor or block has its own refusal, and is most likely this one misspelt.
+        this.report(
+          'E262',
+          `"when ${actor} hops" never happens, because nothing makes "${actor}" hop`,
+          span,
+          `add ${this.hopForm(crosser, scope)} to "every frame"`,
+        );
+      }
+      const plays = rule.body.flatMap((stmt) => this.hopsPlay(stmt, actor, scope));
+      if (crosser) hops ??= { actor, plays, span };
+    }
+    return hops;
+  }
+
+  /** One line of a `hops` rule, which holds only `play`. */
+  private hopsPlay(stmt: Stmt, actor: string, scope: Scope): PlayRule[] {
+    if (stmt.kind === 'play') return this.lowerPlay(stmt, scope);
+    if (stmt.kind === 'gameOver') {
+      this.lowerStmt(stmt, scope); // E249, which says where it goes
+      return [];
+    }
+    // Tried as any other rule would read it, and what that reports taken back: a line that no
+    // rule can hold must not be sent to another one.
+    const reported = this.diagnostics.length;
+    this.lowerStmt(stmt, scope);
+    const [refused] = this.diagnostics.splice(reported);
+    this.report(
+      'E264',
+      `"when ${actor} hops" can only play sounds`,
+      stmt.span,
+      refused ? this.noRuleHolds(stmt, refused, actor, scope) : this.ruleFor(stmt, actor),
+    );
+    return [];
+  }
+
+  /** E264's hint for a statement that is right, and in the wrong rule. */
+  private ruleFor(stmt: Stmt, actor: string): string {
+    return stmt.kind === 'move' || stmt.kind === 'hop'
+      ? 'what moves, moves in "every frame"'
+      : `it holds \`play NAME\` and nothing else. What a hop into a lane does goes in "when ${actor} reaches LANE:"`;
+  }
+
+  /** E264's hint for a statement that is wrong in every rule: `why`, and what to write instead. */
+  private noRuleHolds(stmt: Stmt, why: Diagnostic, actor: string, scope: Scope): string {
+    const { lanes } = scope;
+    const crosser = lanes?.crosser;
+    if (crosser && stmt.kind === 'move' && stmt.actor === crosser.name) {
+      return `"${crosser.name}" hops and does not move: ${this.hopForm(crosser, scope)}, in "every frame"`;
+    }
+    const start = lanes?.start == null ? undefined : lanes.lanes[lanes.start]?.name;
+    const back =
+      crosser && start && why.code === 'E236'
+        ? `. "${crosser.name} returns to ${start}" puts it back where it began`
+        : '';
+    const moves = stmt.kind === 'move' || stmt.kind === 'hop';
+    const place = moves ? '"every frame"' : `"when ${actor} reaches LANE:"`;
+    return (
+      `no rule can hold this: ${why.message}${why.hint ? `. ${why.hint}` : ''}${back}. ` +
+      `Put right, it goes in ${place}`
+    );
+  }
+
+  /** The statement that makes the crosser hop, quoted, with a joystick that can be read. */
+  private hopForm(crosser: CrosserIr, scope: Scope): string {
+    const control = FIRE_CONTROLS.find((known) => known === crosser.controls) ?? 'joystick1';
+    return `"${crosser.name} hops with ${control} within ${scope.lanes?.name}"`;
+  }
+
+  /**
+   * E261, whatever the play names. That there is no such sound is said in the hint: by itself
+   * (E258) it would have the author describe one, only to be told this next.
+   */
+  private playEveryFrame({ sound, span }: PlayStmt, scope: Scope): RuleAction[] {
+    this.report(
+      'E261',
+      `"play ${sound}" in "every frame" would start it again on each frame, and it would never ` +
+        'get past its first frame',
+      span,
+      'play it in the `when` rule for what it marks: `hits`, `touches`, `reaches`, `hops` or ' +
+        '`run out`' +
+        (scope.sounds.has(sound)
+          ? ''
+          : `. No sound has that name yet: describe it beside the sprites, "sound ${sound}:"`),
+    );
+    return [];
+  }
+
+  /** `play NAME`, or E258 for a name that is no sound. */
+  private lowerPlay(stmt: PlayStmt, scope: Scope): PlayRule[] {
+    if (scope.sounds.has(stmt.sound)) return [{ kind: 'play', sound: stmt.sound, span: stmt.span }];
+    const known = [...scope.sounds.keys()].join(', ');
+    this.report(
+      'E258',
+      `no sound named "${stmt.sound}"`,
+      stmt.span,
+      (known === '' ? '' : `the sounds are ${known}. To add this one, `) +
+        `describe it beside the sprites: "sound ${stmt.sound}:", with ${SOUND_EXAMPLE}`,
+    );
+    return [];
+  }
+
   /**
    * `when NAME run out:` and its game over, with every refusal that is about the two
    * halves agreeing: E208 for a name that is no lives, E248 for a second rule, E249 for a
-   * body that is not exactly one game over, and E247 for lives without the rule or a rule
+   * body that is not any plays and then one game over, and E247 for lives without the rule or a rule
    * whose lives nothing takes. `taken` is every `-=` outside a `run out` rule.
    */
   private collectRunOut(
@@ -409,7 +804,7 @@ class Checker {
           `take one in the \`when\` rule for what costs one: "lives ${rule.lives} -= 1"`,
         );
       }
-      const end = this.gameOver(rule, palette);
+      const end = this.gameOver(rule, palette, scope);
       if (lives && !runOut) {
         const over = rule.body.find((stmt) => stmt.kind === 'gameOver');
         if (over) this.hidingColour(over, end.color, lives, scene);
@@ -437,22 +832,38 @@ class Checker {
     return name === scoreVariable(lives) || !scope.variables.has(name);
   }
 
-  /** A `run out` rule's one game over, checked. Every other statement in it is E249. */
+  /**
+   * A `run out` rule's body: what it plays, and then its one game over, checked. Every other
+   * statement in it is E249, and so is a rule that plays and never ends the game.
+   */
   private gameOver(
     rule: WhenRunOutDecl,
     palette: ReadonlyMap<string, number>,
-  ): Pick<WhenRunOutIr, 'color' | 'control'> {
+    scope: Scope,
+  ): Pick<WhenRunOutIr, 'plays' | 'color' | 'control'> {
+    const name = `"when ${rule.lives} run out"`;
+    const plays: PlayRule[] = [];
     let end: Pick<WhenRunOutIr, 'color' | 'control'> | null = null;
+    let refused = false;
     for (const stmt of rule.body) {
+      if (stmt.kind === 'play' && !end) {
+        plays.push(...this.lowerPlay(stmt, scope));
+        continue;
+      }
       if (stmt.kind !== 'gameOver' || end) {
+        refused = true;
         this.report(
           'E249',
-          end && stmt.kind === 'gameOver'
-            ? `a second game over in "when ${rule.lives} run out"`
-            : `"when ${rule.lives} run out" ends the game, and does nothing besides`,
+          stmt.kind === 'gameOver'
+            ? `a second game over in ${name}`
+            : stmt.kind === 'play'
+              ? `"play ${stmt.sound}" comes after the game over in ${name}`
+              : `${name} ends the game, and before that can only play sounds`,
           stmt.span,
-          `the rule holds one ${GAME_OVER_FORM} and nothing else. What should happen each ` +
-            'time a life goes belongs in the rule that takes it',
+          stmt.kind === 'play'
+            ? 'put it above the `game over` line, which comes last'
+            : `the rule holds any \`play NAME\` first, then one ${GAME_OVER_FORM}, and nothing ` +
+                'else. What should happen each time a life goes belongs in the rule that takes it',
         );
         continue;
       }
@@ -470,7 +881,16 @@ class Checker {
         control: control ?? 'joystick1',
       };
     }
-    return end ?? { color: 0, control: 'joystick1' };
+    // With nothing but plays in it, the rule would end the game in a colour nobody wrote.
+    if (!end && !refused && rule.body.length > 0) {
+      this.report(
+        'E249',
+        `${name} plays a sound, and never ends the game`,
+        rule.span,
+        `add ${GAME_OVER_FORM} below what it plays`,
+      );
+    }
+    return { plays, ...(end ?? { color: 0, control: 'joystick1' }) };
   }
 
   /**
@@ -512,15 +932,13 @@ class Checker {
   }
 
   /** E204, which says what to write when the name is not an actor's but the lives'. */
-  private noActor(name: string, span: Span, scope: Scope): void {
+  private noActor(name: string, span: Span, scope: Scope, hint?: string): void {
     const lives = [...scope.lives.values()].some((counter) => counter.name === name);
     this.report(
       'E204',
       `no actor named "${name}"`,
       span,
-      lives
-        ? `"${name}" are lives, and the one rule about them is "when ${name} run out:"`
-        : undefined,
+      lives ? `"${name}" are lives, and the one rule about them is "when ${name} run out:"` : hint,
     );
   }
 
@@ -585,7 +1003,12 @@ class Checker {
         `the crosser of lanes block "${lanes.name}" is "${crosser.name}"`,
       );
     } else {
-      this.noActor(actor, span, scope);
+      this.noActor(
+        actor,
+        span,
+        scope,
+        `the crosser of lanes block "${lanes.name}" is "${crosser.name}"`,
+      );
     }
     return false;
   }
@@ -1443,13 +1866,15 @@ class Checker {
       }
       case 'loseLife':
         return this.loseLife(stmt, scope);
+      case 'play':
+        return this.lowerPlay(stmt, scope);
       case 'gameOver':
         // A `run out` rule's body never comes through here.
         this.report(
           'E249',
           'a game over outside a `run out` rule',
           stmt.span,
-          'a game ends when lives run out: put it, alone, under "when NAME run out:"',
+          'a game ends when lives run out: put it under "when NAME run out:", as the last line',
         );
         return [];
       case 'addAssign': {

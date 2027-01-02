@@ -882,6 +882,9 @@ function lowerRules(
       case 'loseLife':
         // The checker refuses it here (E246), so only a hand-built IR arrives.
         throw unlowered(`${describe(action)} in "every frame"`, LIVES_HINT);
+      case 'play':
+        // `refuseSounds` has refused the game, and the checker a play here for good (E261).
+        throw unlowered(`${describe(action)} in "every frame"`, SOUNDS_UNLOWERED);
       case 'return':
         // Refused for good (Decision 5), not waiting on a lowering.
         throw refused(
@@ -908,6 +911,9 @@ function lowerRules(
         // The checker holds it to lives (E246), so only a hand-built IR is refused.
         if (livesVariables.has(action.variable)) return lowerLoseLife(action, label);
         throw unlowered(`${describe(action)} in ${rule}`, LIVES_HINT);
+      case 'play':
+        // `refuseSounds` has refused the game before any rule is lowered.
+        throw unlowered(`${describe(action)} in ${rule}`, SOUNDS_UNLOWERED);
       case 'assign':
         return assign(action);
       case 'return':
@@ -1013,6 +1019,32 @@ function refuseUnendingLives(game: GameIr): void {
       hint:
         'lives and their `run out` rule come together: the checker refuses one without the ' +
         'other (E247), so this game IR was not made by `check`',
+    } satisfies Diagnostic,
+  ]);
+}
+
+const SOUNDS_UNLOWERED =
+  'sounds are read and checked, and cannot be built yet: `p1 check` accepts this game. To build ' +
+  'it today, take out every `sound` and `play`, and any rule that leaves empty';
+
+/**
+ * E708 for a game with sound in it, `--static` or not, until sound is lowered (sound, phase 2):
+ * built without it, the game would be silent and nothing would say so. Every form is looked for,
+ * since a game IR made by hand can have one without the others, and only the type of a rule's
+ * actions makes the compiler ask about any of them.
+ */
+function refuseSounds(game: GameIr): void {
+  const { sounds, everyFrame, collisions, touches, reaches, hops, runOut } = game;
+  const actions = [everyFrame, ...collisions, ...touches, ...reaches].flatMap((r) => r.actions);
+  const [play] = [...actions.filter((a) => a.kind === 'play'), ...(runOut?.plays ?? [])];
+  const first = sounds[0] ?? hops ?? play;
+  if (!first) return;
+  throw new P1Error([
+    {
+      code: 'E708',
+      message: 'sounds are not built yet',
+      span: first.span,
+      hint: SOUNDS_UNLOWERED,
     } satisfies Diagnostic,
   ]);
 }
@@ -1182,6 +1214,8 @@ function describe(action: RuleAction): string {
       return `adding to "${action.variable}"`;
     case 'loseLife':
       return `taking a life from "${action.variable}"`;
+    case 'play':
+      return `playing "${action.sound}"`;
     case 'assign':
       return `assigning "${action.variable}"`;
     case 'traffic':
@@ -1230,6 +1264,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
 
   checkLayout(game, ir, ledger);
   refuseUnendingLives(game);
+  refuseSounds(game);
   const lives = scene.scores.find((score) => score.lives);
   const icon = livesIcon(game, ir);
   // How the game ends, for a build that runs rules. A static one never ends.

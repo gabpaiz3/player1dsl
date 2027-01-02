@@ -1,0 +1,96 @@
+# Sound in a game with no lanes and no end: rally, with a play in `hits` and `touches`
+# rules, and every sound on channel 1, so channel 0 is never used. The rules for a miss are
+# the longest here, and play a sound besides.
+game "Rally"
+target ntsc
+cartridge 4k
+
+palette court:
+  background = $00
+  hud = $0E
+  red = $46
+  blue = $86
+  white = $0E
+
+sprite paddle 8x16:
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+  ...XX...
+
+sound knock channel 1:
+  tone pitch 8 volume 6 for 3 frames
+
+# Slides up.
+sound wall channel 1:
+  low tone pitch 18 to 22 volume 5 for 4 frames
+
+sound miss channel 1:
+  buzz pitch 10 to 1 volume 8 for 12 frames
+  engine pitch 9 volume 8 fading for 24 frames
+
+scene court:
+  background background
+
+  band hud height 12:
+    score p0 at (60, 2) digits 1 start 0 color hud
+    score p1 at (92, 2) digits 1 start 0 color hud
+
+  # No playfield, so no walls: the field is open and takes every line the HUD leaves.
+  # The paddles look off-centre, and on the full screen they are. They are centred on
+  # the court the puck can reach: an x stops at 149, so its right edge is further in
+  # than its left, and these leave the puck the same room behind each paddle.
+  band field:
+    actor paddle0 uses paddle at (8, 90) color red controls joystick1
+    actor paddle1 uses paddle at (133, 90) color blue controls joystick2
+    # A block has no art. The compiler draws it with the one object that is a block
+    # already, and p1 check says which.
+    actor puck is block 2x4 at (14, 45) color white velocity (1, -1)
+
+every frame:
+  paddle0 moves vertically with joystick1 speed 1 within field
+  paddle1 moves vertically with joystick2 speed 1 within field
+  puck moves by velocity within field
+
+# Once per contact, like every `when`: the puck overlaps a paddle for as long as it
+# takes to leave, and must turn round once.
+when puck hits paddle0:
+  play knock
+  puck.vx = -puck.vx
+
+when puck hits paddle1:
+  play knock
+  puck.vx = -puck.vx
+
+when puck touches field top or bottom:
+  play wall
+  puck.vy = -puck.vy
+
+# Past a paddle: the other side scores, and serves. The puck starts again just in front of
+# the scorer's paddle, at y 45 and heading down, still travelling towards the side that
+# missed, so whoever missed can reach it from anywhere.
+when puck touches field left:
+  play miss
+  score p1 += 1
+  puck.x = 134
+  puck.y = 45
+  puck.vy = -1
+
+when puck touches field right:
+  play miss
+  score p0 += 1
+  puck.x = 14
+  puck.y = 45
+  puck.vy = -1

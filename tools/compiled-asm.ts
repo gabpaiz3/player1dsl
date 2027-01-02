@@ -142,6 +142,9 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
  */
 export const REFUSED_SCENES: readonly RefusedScene[] = [
   { p1: 'tests/fixtures/p1/lanes/one-lane.p1', code: 'E517' },
+  // Checked, and not built until sound's phase 2.
+  { p1: 'tests/fixtures/p1/sounds.p1', code: 'E708' },
+  { p1: 'tests/fixtures/p1/sounds-field.p1', code: 'E708' },
 ];
 
 /** One scene, built as `p1 build` builds it. */
