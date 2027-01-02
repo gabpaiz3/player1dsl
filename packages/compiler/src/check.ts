@@ -586,17 +586,16 @@ class Checker {
         channels.set(name, channel);
       }
     }
-    // What has been offered a move so far, and where to. An offer must hold whether the author
-    // takes it alone or with all the others, so a sound moves only to a channel that no rule
-    // has it share, before those moves or after them.
+    // What has been offered a move so far, and where to. A sound is offered only a channel that
+    // no rule has it share once those moves are made, so the offers hold together. Each holds
+    // alone as well: a sound that had to leave first could not have moved to where this one is.
     const moved = new Map<string, number>();
     const canMove = (name: string, to: number) =>
       rules.every(
         (plays) =>
           !plays.some((play) => play.sound === name) ||
           !plays.some(
-            ({ sound }) =>
-              sound !== name && (channels.get(sound) === to || moved.get(sound) === to),
+            ({ sound }) => sound !== name && (moved.get(sound) ?? channels.get(sound)) === to,
           ),
       );
     for (const plays of rules) {
