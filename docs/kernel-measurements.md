@@ -1998,6 +1998,107 @@ crossings, ends and restarts staged in `sounds.p1`:
   tables to the next page. So that ROM ends 388 bytes later, and not 178. `sounds.p1` ends 243 later: its code fitted in
   the gap before the font. They end at `$F725` and `$F684`, which leaves 2,263 and 2,424 bytes before the vectors at `$FFFC`.
 
+## A wide player starts one pixel late
+
+**Measured against Stella 7.0c on 2027-01-01, and our model was wrong.** A player two or four times as
+wide (`NUSIZ` 5 and 7) is drawn from the pixel after the one it would start on at its normal width. The
+emulator drew it from that pixel itself. Only `examples/new-year-2027` uses these widths, and no `.p1` can.
+
+### Method
+
+Two cards, each read off one still with `tools/look-stella.ts`:
+
+- `wide-players.asm` for the picture: 16 bands, with both players at both widths, reflected and not, up to
+  the right edge and round it, and with the missiles on. The first band has both one wide, as a control.
+- `collide-wide.asm` for the latches: 32 bands, each with one lit column beside one playfield block, and its
+  answer as a colour. Each four step the player over the block.
+
+### Predicted and measured
+
+One clock late for every width was predicted from Stella's source, and after the two rows of the test card that
+had shown the fault. It was written down before either card was run.
+
+| | Predicted | Stella | Ours, before |
+|---|---|---|---|
+| P0 and P1, 2 and 4 wide, reflected or not | the position + 1 | **as predicted** | the position |
+| At the right edge | (the position + 1) mod 160: at 159, all of it from pixel 0 | **as predicted** | from 159 |
+| Both one wide, and the missiles of wide players, 1, 2, 4 and 8 wide | not moved | **as predicted** | the same |
+| The latches, every four bands | apart, touch, touch, apart | **as predicted**, in all 32 | apart, apart, touch, touch |
+| `new-year-2027`, two stills | the same in every pixel on some frame | frames 264 and 394 | none of 500: 192 and 84 pixels differ on those two |
+
+With the one pixel put in, both cards, and the test card with its first player at 5 and at 7, agree in all 160 by 228 pixels.
+
+### Why
+
+[Stella 7.0's source](https://github.com/stella-emu/stella/blob/7.0/src/emucore/tia/Player.cxx) has a counter for each copy.
+It starts at -5, and the graphics are read from 0, or from 1 when the player's clock is divided by two or four
+(`myRenderCounterTripPoint`). So the delay is one clock for both widths, and not half a wide pixel. The missiles have a
+counter of their own. **That explains Stella, and is no second witness**: a still and the source of one program cannot
+disagree. Developers on two forums say the same of the hardware, as far as a search shows it, and none was seen to have
+checked a console. Andrew Towers' *Atari 2600 TIA Hardware Notes* describe the divided clock, and no delay was found in them.
+
+### A size changed as a copy begins
+
+That counter begins five clocks before the copy's first pixel, and stands still in horizontal blank. So a copy that starts
+on the first pixels of a line began on the line before, and a `NUSIZ` written in that horizontal blank comes too late for
+part of it. The emulator has no such counter: it draws the whole line with the new size.
+
+Predicted from the source: a difference below about pixel 6. Measured with cards that were not kept, each band
+four lines with the size changed before the second and back before the fourth, and the player's graphics `$D3`.
+Player 0 was measured first. Player 1, and player 0 reflected, were predicted to differ at the same places, and did in
+every line of every card:
+
+| Sizes, both ways | Positions tried | Stella differs from us |
+|---|---|---|
+| 0 and 5, 0 and 7, 1 and 5, 1 and 7 | 0 to 7 | at 0 and 1 |
+| 5 and 7 | 0 to 7 | nowhere |
+| 0 and 5, 0 and 7 | 152 to 159 | at all of them |
+| 5 and 7 | 152 to 159 | at 152 to 158 |
+| 0 and 1 | 141 to 155 | at 141 to 147, whose second copy starts on 157 to 159 and 0 to 3. At 148, where it starts on 4, from 0 to 1 and not back |
+| 0 and 3 | 125 to 132 | at 125 to 131, whose third copy starts on the same pixels. At 132, from 0 to 3 and not back |
+| 2 and 5, 6 and 7 | 2 to 5 | nowhere |
+
+**All of that is for a line with no `HMOVE`.** An `HMOVE` clocks the copies on in horizontal blank, so ones well past pixel 4
+have begun when the size is stored. A review found it, and it was missing from this table. Player 0, `HMOVE` at the start
+of both lines on which the size changes, and the picture compared from pixel 8 on, because the comb hides the rest:
+
+| Sizes, both ways | `HMP0` | `NUSIZ0` stored on cycle | Stella differs from us for a player, or a later copy, that the `HMOVE` leaves at |
+|---|---|---|---|
+| 0 and 5 | 0 | 14 | up to 8. At 8, from 0 to 5: 8-10, 13-14 and 19-22 where we draw 9-12, 15-16 and 21-24, as the review had it |
+| 0 and 7 | 0 | 14 | up to 8 |
+| 5 and 7 | 0 | 14 | up to 5 |
+| 0 and 5 | 0 | 20 | up to 9 |
+| 0 and 2, the second copy | 0 | 20 | up to 12, and at 12 from 0 to 2 only |
+| 0 and 5 | `$70` | 14 | up to 1 |
+| 0 and 5 | `$70` | 20 | up to 5. From 5 to 0, no further was tried |
+| 0 and 2, the second copy | `$70` | 20 | up to 8, and at 8 from 0 to 2 only |
+
+Predicted before these: the review's case, about 9 with no motion, and past 13 with `$70`. The last was wrong, when counted
+from where the `HMOVE` leaves the player. Counted from where it stood before, 7 pixels right, it is 15. How far along the
+fault reaches depends on the motion and on the cycle, so no number of pixels is safe.
+
+**The same when the player is turned on later on the line.** A review found this too: the size stored in the blank, the
+graphics off at the first pixel, and on at pixel 4, as `$01`. With no `HMOVE`, the same copies were predicted to differ as when
+the player is on throughout, and did:
+
+| Sizes, both ways | Positions tried | Stella differs from us |
+|---|---|---|
+| 0 and 1 | 141 to 152 | at 142 to 147. At 141 and 148, from 0 to 1 and not back: at 148 we draw pixel 11 and Stella does not |
+| 0 and 5 | 0 to 11 | at 0 and 1 |
+
+So `npm run look` refuses any change of size on a line with an `HMOVE` if the thing is on, wherever it is. On other lines it
+refuses a size changed in the blank before a line with a copy on any of its first five pixels, which is more than the first table. It had refused only a copy on both edges, and so it drew the last of 0 and 1 wrongly and said nothing.
+It remembers such a copy when the thing is off at the first pixel, and refuses the line if the thing comes on. And it refuses
+every wide player, because not everything that a change of size does near one is modelled. Only the tests and
+`tools/look-stella.ts` can ask for one to be drawn, for the cards above.
+The missiles and the ball are refused alike, and were not measured. Nor was a size changed in the middle of a line.
+
+### Found beside it: a collision in vertical blank
+
+`collide-wide.asm` first had its players touch the block on a blanked line. Stella was blue in all 32 bands, and ours red in
+16. With that line not blanked, and black, Stella's latches were as above. So **Stella latches nothing in vertical blank, and
+our emulator does**. Not changed: it is another fault than this one.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
@@ -2013,6 +2114,8 @@ Carried forward. Nothing in this list may be treated as zero.
   Stella. It was recorded as pending here for three weeks after the fact. See
   [Not a guess, and never was](#not-a-guess-and-never-was-tim64ts-t). The frame driver still
   counts WSYNCs, for a reason that does not depend on this.
+- **Collisions in vertical blank.** Stella 7.0c latches none and our emulator does. Which is a console's was not looked up.
+  See [Found beside it](#found-beside-it-a-collision-in-vertical-blank).
 - **Strobes inside horizontal blank.** The golden format stores the pixel, so the comparator's
   new `exact` rule compares two RESPx strobes at different clocks inside blank as equal -- both
   are pixel -1. Coarse positioning happens in the visible region, so nothing in this repo hits
