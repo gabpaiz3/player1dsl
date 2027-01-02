@@ -2212,6 +2212,21 @@ Nothing touches a barrier and a raider, or a barrier and the ship, in one frame:
 of blocks they can reach have to go. They go for good, as if trampled: if only the picture left them out, they would come
 back a frame later when the shot that clears the lowest row saves the game.
 
+### The ship's art and colour from RAM
+
+Asked for after everything above had been measured: a ship that is hit is drawn as another sprite in another colour while the game
+stands still. So neither can be fixed in the code. **Predicted before the ROM was changed:**
+
+| | Before | Predicted |
+|---|---|---|
+| The third line below the swarm, which sets the colour and now the art's pointer too | 31 cycles | 38: the colour is read from RAM (1) and the art's low byte is copied to `art0` (6) |
+| A line of the ship, `lda (art0),y` and not `lda Cannon,y` | 29, and 44 on the last | 30, and 45 on the last; `GRP0` ends on 8 and not 7 |
+| The two lines that place the ship, and every line above | | no change |
+| RAM | 50 bytes, 67 with barriers | 2 more: the art's low byte and the colour. The pause needs a third, for its count |
+| Vertical blank | | no change: whatever hits the ship writes them, in overscan |
+
+`art0` is free once the last row is drawn, and its high byte is already the page that all art is on.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
