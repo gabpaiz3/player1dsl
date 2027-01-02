@@ -302,7 +302,9 @@ known.
 **What it can detect.** 400 games a player show a true difference of 5 points or less four times in five.
 That was measured by resampling 400 games of each skill on two roads written for it: 4.8 points at the
 most, and one skill under two names was called better about one time in 40 and NOT better nearly all
-the rest. No committed game's road was used for it, because nearly all have the example's lanes.
+the rest. No committed game's road was used for it, because nearly all have the example's lanes. The two
+roads share no lane with the example, but they are not strangers to it: three of the long one's seven
+traffic lanes, and two of the short one's three, are left-right mirrors of lanes of the example.
 
 **What it says of `frog-crossing`** (400 games a player, on the ROM, 2027-01-01): one who never moves scores
 nothing, and **the better player gets across more often**, at both seeds tried.
@@ -339,6 +341,21 @@ No lane stops everybody: the strong player gets through all eight. But **the gam
 players.** Just over half of the strong player's hops into lane 6, three cars 32 pixels apart, end in a
 squash there, and so do three in four of the beginner's into lane 8. Whether that is the game or the
 guesses about people cannot be told from this. The user, who has played it, said that it plays well.
+
+**Why the shares are low.** This is a diagnosis made after the run, by its reviewer, on the playtester's
+interpreter at seed 1 with 400 games. Nothing was changed for it, and none of it speaks about people.
+
+- **The road can be crossed.** The same player with no delay and no error gets across in 99.9% of 14,506 attempts.
+- **Either guess alone costs most of it.** With the strong player's delay and no error it is 19.5%, and with its
+  error and no delay 20.0%.
+- **The player takes the first gap that looks long enough**, and does not wait for a better one. That is a third
+  cause, beside the guesses and the game. Of the strong player's 397 hops up into lane 6's two short gaps, 301
+  were squashed within 15 frames, and of its 340 into the long gap, 30.
+
+**It sees a car one pixel too wide on each side.** It compares the columns that the frog and the car have a pixel
+in on any row, so one car keeps it out of 15 places, and the ROM squashes in 13 of them. That was found after the run
+too, so it is written here and not changed. It matters little: over both seeds strong crosses 344 of 2,744 as
+built, and 338 of 2,738 with exact contact.
 
 **Which games.** Any with one goal above the start, a goal rule that scores and returns the crosser, and a
 `hits traffic` rule that takes a life and returns it. The command says which of these a game lacks. A

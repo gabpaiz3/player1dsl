@@ -11,8 +11,10 @@ import {
  * Roads for the simulated crosser, written for it. The number of games the command plays
  * was chosen on `DEVELOPMENT_ROAD`, before any player had been run on the lanes of
  * `examples/frog-crossing`, and no committed road would do for that: nearly all have most
- * of that game's lanes. No lane of these has the speed,
- * direction and copies of any lane of the example.
+ * of that game's lanes. No lane of these has the speed, direction and copies of any lane of
+ * the example. Some are left-right mirrors of its lanes, in speed and copies: here the first
+ * (of its lanes 1 and 7), the third (of 5) and the fifth (of 8), three of the seven with
+ * traffic.
  */
 export const DEVELOPMENT_ROAD = [
   'lane color tarmac with cart at 30 color yellow moving left speed 1',
@@ -25,7 +27,10 @@ export const DEVELOPMENT_ROAD = [
   'lane color tarmac with cart at 110 color yellow moving left speed 1 copies 2 wide',
 ];
 
-/** Three lanes, so that an attempt is short. */
+/**
+ * Three lanes, so that an attempt is short. The first two are mirrors of the example's lanes 5
+ * and 8, as above.
+ */
 export const SHORT_ROAD = [
   'lane color tarmac with cart at 30 color yellow moving left speed 3',
   'lane color verge with cart at 50 color blue moving right speed 2 copies 2 wide',

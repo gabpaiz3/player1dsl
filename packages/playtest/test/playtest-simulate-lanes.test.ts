@@ -198,34 +198,62 @@ describe('the player', () => {
     expect(goes).toEqual(Array.from({ length: 160 }, (_, i) => i).filter((c) => !met.includes(c)));
   });
 
+  const cart = 'lane color tarmac with cart at 0 color red moving left speed 1';
+  const wide = roadOf(roadSubject([cart, cart, cart]).game);
+  /**
+   * What one does in the middle of three lanes, with a cart so far right of the hen in the lane
+   * above, in its own and below. From 5 to its left to 22 to its right, a cart is on the hen
+   * before it could hop again.
+   */
+  const does = (
+    x: number,
+    carts: readonly [number, number, number],
+    skill: Skill = PERFECT,
+    seed = 1,
+  ) => {
+    const known: Record<string, number> = { [wide.lane]: 2, [wide.x]: x };
+    for (const [i, right] of carts.entries()) known[`traffic_x_${i + 1}`] = (x + right + 160) % 160;
+    const who = new RoadPlayer(wide, skill, new Random(seed));
+    for (let frame = 0; frame < WAIT; frame += 1) {
+      const stick = who.hold((variable) => known[variable] ?? Number.NaN);
+      if (pressed(stick)) return (['up', 'down', 'left', 'right'] as const).filter((d) => stick[d]);
+    }
+    return [];
+  };
+
   it('does the first that looks clear: up, stays, down, left, right, and else stays', () => {
-    const cart = 'lane color tarmac with cart at 0 color red moving left speed 1';
-    const wide = roadOf(roadSubject([cart, cart, cart]).game);
-    /** In the middle lane, a cart so far right of the hen in the lane above, in its own and below. */
-    const does = (x: number, ...carts: readonly [number, number, number]) => {
-      const known: Record<string, number> = { [wide.lane]: 2, [wide.x]: x };
-      for (const [i, right] of carts.entries())
-        known[`traffic_x_${i + 1}`] = (x + right + 160) % 160;
-      const who = new RoadPlayer(wide, PERFECT, new Random(1));
-      for (let frame = 0; frame < WAIT; frame += 1) {
-        const stick = who.hold((variable) => known[variable] ?? Number.NaN);
-        if (pressed(stick))
-          return (['up', 'down', 'left', 'right'] as const).filter((d) => stick[d]);
-      }
-      return [];
-    };
-    // From 5 to its left to 22 to its right, a cart is on the hen before it could hop again.
-    expect(does(76, 60, 5, 5)).toEqual(['up']);
-    expect(does(76, 5, 60, 60)).toEqual([]);
-    expect(does(76, 5, 18, 60)).toEqual(['down']);
-    expect(does(76, 5, 18, 5)).toEqual(['left']);
-    expect(does(76, 5, -3, 5)).toEqual(['right']);
-    expect(does(76, 5, 5, 5)).toEqual([]);
+    expect(does(76, [60, 5, 5])).toEqual(['up']);
+    expect(does(76, [5, 60, 60])).toEqual([]);
+    expect(does(76, [5, 18, 60])).toEqual(['down']);
+    expect(does(76, [5, 18, 5])).toEqual(['left']);
+    expect(does(76, [5, -3, 5])).toEqual(['right']);
+    expect(does(76, [5, 5, 5])).toEqual([]);
     // Off the screen is no way out, though it looks clear.
-    expect(does(8, 5, 18, 5)).toEqual(['left']);
-    expect(does(7, 5, 18, 5)).toEqual([]);
-    expect(does(141, 5, -3, 5)).toEqual(['right']);
-    expect(does(142, 5, -3, 5)).toEqual([]);
+    expect(does(8, [5, 18, 5])).toEqual(['left']);
+    expect(does(7, [5, 18, 5])).toEqual([]);
+    expect(does(141, [5, -3, 5])).toEqual(['right']);
+    expect(does(142, [5, -3, 5])).toEqual([]);
+  });
+
+  /** Everything that 400 players with an error of up to 12 pixels do there. */
+  const mistaken = (...carts: readonly [number, number, number]) => {
+    const all = Array.from({ length: 400 }, (_, seed) =>
+      does(76, carts, { ...PERFECT, error: 12 }, seed + 1),
+    );
+    return [...new Set(all.map(([way]) => way ?? 'stays'))].sort();
+  };
+
+  it('misjudges each of the three lanes by an amount of its own', () => {
+    // The same cart in all three, seen past or not by the error alone, and 8 further off it
+    // always is. One error for all three would only ever go up, or left: staying needs the
+    // lane above misjudged and its own not, and down needs both misjudged and that below not.
+    expect(mistaken(27, 27, 27)).toEqual(['down', 'left', 'stays', 'up']);
+  });
+
+  it('misjudges the cars of its own lane too', () => {
+    // No error sees past the carts above and below. A player with none about its own lane
+    // would always see that it could stay.
+    expect(mistaken(9, 27, 9)).toEqual(['left', 'stays']);
   });
 
   it('misjudges by one amount until it hops, and by another after', () => {
@@ -569,6 +597,16 @@ describe('the interval of a difference', () => {
     expect(part(passed)).toBeLessThan(0.04);
   });
 
+  it('goes as far as the two nearest ends of the two shares, and not the two furthest', () => {
+    const all = (won: number) => estimate(Array.from({ length: 20 }, () => ({ won, of: 10 })));
+    // By hand: 200 of 200 may be as few as 200 / (200 + 1.96^2) = 0.98115, and 0 of 200 as
+    // many as 0.01885. Together 0.01885 * sqrt(2) = 0.02665 from a difference of 1. The
+    // other two ends are at 1 and at 0, and would leave it no room at all.
+    const [whole, none] = [difference(all(10), all(0)), difference(all(0), all(10))];
+    expect([whole?.low, whole?.high]).toEqual([expect.closeTo(0.97335, 4), 1]);
+    expect([none?.low, none?.high]).toEqual([-1, expect.closeTo(-0.97335, 4)]);
+  });
+
   it('is never of no width, and says nothing where either share does not', () => {
     const all = (won: number) => estimate(Array.from({ length: 20 }, () => ({ won, of: 10 })));
     expect(difference(all(10), all(10))?.low).toBeLessThan(-0.01);
@@ -712,8 +750,34 @@ describe('the command line', () => {
     expect(code).toBe(2);
   });
 
-  it('knows no --games for rally, as before', async () => {
-    expect(await run(['--games', '3', RALLY])).toEqual({ code: 2, text: 'unknown option --games' });
+  it.each([
+    [['--games', '3'], 'unknown option --games'],
+    [['--games', '3', '--pairs', '0'], 'unknown option --games'],
+    [['--games', '3', '--fast'], 'unknown option --games'],
+    [['--pairs', '0', '--games', '3'], '--pairs needs a whole number, 1 or more'],
+    [['--fast', '--games', '3'], 'unknown option --fast'],
+  ])('says of %j for rally what it said before there were roads', async (args, says) => {
+    expect(await run([...args, RALLY])).toEqual({ code: 2, text: says });
+  });
+
+  it.each([
+    [['--games', '3', '--pairs', '0', '--fast'], '--pairs needs a whole number, 1 or more'],
+    [['--games', '0', '--fast', '--pairs', '0'], 'unknown option --fast'],
+  ])('names the first bad option of %j for a road', async (args, says) => {
+    expect(await run([...args, file])).toEqual({ code: 2, text: says });
+  });
+
+  it.each([
+    ['is not there', 'nofile.p1'],
+    ['is a folder', '.'],
+  ])('exits 2 and names a game that %s, with --games and without', async (_, name) => {
+    const missing = join(folder, name);
+    for (const args of [[missing], ['--games', '3', missing]]) {
+      const { code, text } = await run(args);
+      expect(text).toContain(`cannot read ${missing}: `);
+      expect(text.split('\n')).toHaveLength(1);
+      expect(code).toBe(2);
+    }
   });
 
   it.each([

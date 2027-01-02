@@ -95,6 +95,8 @@ export async function simulate(
   /** The options given, and `--games` as it was: a game of two players has none. */
   const given: string[] = [];
   let games: string | undefined;
+  /** The first bad option. After a `--games`, the game says which of the two to name. */
+  let wrong: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? '';
     if (Object.hasOwn(options, arg)) {
@@ -102,8 +104,7 @@ export async function simulate(
       const value = Number(args[i] ?? Number.NaN);
       const least = arg === '--seed' ? 0 : 1;
       if (!Number.isInteger(value) || value < least) {
-        print(`${arg} needs a whole number, ${least} or more`);
-        return 2;
+        wrong ??= `${arg} needs a whole number, ${least} or more`;
       }
       options[arg as keyof typeof options] = value;
       given.push(arg);
@@ -111,10 +112,13 @@ export async function simulate(
       i += 1;
       games = args[i] ?? '';
     } else if (arg.startsWith('-')) {
-      print(`unknown option ${arg}`);
-      return 2;
+      wrong ??= `unknown option ${arg}`;
     } else {
       files.push(arg);
+    }
+    if (wrong && games === undefined) {
+      print(wrong);
+      return 2;
     }
   }
   const [file] = files;
@@ -124,10 +128,21 @@ export async function simulate(
     return 2;
   }
 
-  const text = readFileSync(file, 'utf8');
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (error) {
+    // Node's own message says it all, and then the file again.
+    print(`cannot read ${file}: ${(error as Error).message.split(',')[0]}`);
+    return 2;
+  }
   const { title, game } = compile(text, file);
   const noRoad = whyNotRoad(game);
   if (noRoad === null) {
+    if (wrong) {
+      print(wrong);
+      return 2;
+    }
     const other = given.find((option) => option !== '--seed');
     if (other) {
       print(`${other} is for a game of two players, and ${title} has one: it takes --games`);
