@@ -86,7 +86,7 @@ How the delay is spent, and `pause`, are **new guesses, written down with their 
 - The PASS is the approved sentence and no more: "a larger share". The size is printed beside it, so that a small difference is not read as a large one. The 0.10 only says when a run was long enough to call the difference missing.
 - The average player's share is printed between the two and judged by nothing.
 - The interval of the difference comes from blocks, like `estimate`, and is never narrower than separate attempts would give. Fewer than `LEAST_BLOCKS` or `LEAST_POINTS` in either group judges nothing. Hold it to simulated streaky games whose true difference is known: it contains it about 95 times in 100.
-- **Choose the number of games** by resampling a pilot on a road that is not the example's. `frog-lives`, `frog-lives-digit` and the surface fixture all have the example's lane lines, so none of them will do: put lives on `frog-crossing-reference.p1`'s road, which has other lanes. Say what difference the default detects four times in five.
+- **Choose the number of games** by resampling a pilot on a road written for it, with other speeds, directions, copies and order. No committed road will do: `frog-lives`, `frog-lives-digit`, the surface fixture and `max-art` have all eight of the example's traffic lanes, and the reference, `uneven`, `no-hud`, `hits-only` and `one-score` have seven of them. (*Review:* the first version of this plan sent the builder to the reference road.) Say what difference the default detects four times in five.
 - Also print, and judge nothing by it: attempts a game, attempts left open at the limit and seconds an attempt, because a player who hardly hops would look skilled; and for each lane and each skill, times entered and squashes there. A lane that nobody gets through is the design's open risk about wide traffic.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -97,7 +97,7 @@ How the delay is spent, and `pause`, are **new guesses, written down with their 
   - The same result every time, and in other processes.
   - The refusals: rally's players on a lanes game, `tank-arena`, a lanes game without lives.
 - [ ] **Step 2: Known verdicts on real ROMs.** Write what each should say before running it: the same skill under both names does not pass on a fixed seed, and over many resampled runs passes about 1 time in 40; on a road with a lane nobody can cross, skill does not pass; a road with no traffic at all, which compiles, does not pass either, or is refused if the rules above refuse it: say which; a player with no delay and no error beats one that ignores the traffic.
-- [ ] **Step 3: Implement** until they pass. Commit the player, `pause`, the default number of games and the verdict rules. **This commit comes before any run on a game with the example's lane lines.**
+- [ ] **Step 3: Implement** until they pass. Commit the player, `pause`, the default number of games and the verdict rules. **This commit comes before any run on the example, or on a road that shares most of its lanes.**
 - [ ] **Step 4: Run it on the example**, seeds 1 and 2 at the default length. Record both, whatever they say, with the lane table, in the README and the pull request.
 - [ ] **Step 5:** CI plays a few short games only. Full suite, lint, typecheck. Commit, push, open the pull request.
 
@@ -109,5 +109,5 @@ How the delay is spent, and `pause`, are **new guesses, written down with their 
 ## Left out, and why
 
 - **The digit going from 9 to 0 in the golden.** Ten crossings on one script would be long, and T5 and the playtester cover it.
-- **A golden of the `--static` build.** It has no rules, and its picture is held to the hand-written reference.
+- **A golden of the `--static` build.** It has no rules, and the lane kernel that draws it is held to the hand-written reference.
 - **Checking check 4 again.** `npm run variants` already plays edited lanes games. G3 only reports it.
