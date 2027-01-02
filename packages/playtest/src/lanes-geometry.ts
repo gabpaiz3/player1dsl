@@ -256,7 +256,7 @@ function columns(sprite: Sprite, row: number, start: number): number[] {
  * 160 and sorted: a simulated player's view of where a car is, with no gap inside
  * one. Empty for a lane with no traffic.
  */
-export function carSpans(game: GameIr, state: Interpreter, lane: number): number[] {
+export function carSpans(game: GameIr, state: Pick<Interpreter, 'get'>, lane: number): number[] {
   const traffic = game.scene.lanes?.lanes[lane]?.traffic ?? null;
   if (traffic === null) return [];
   const sprite = spriteOf(game, traffic.sprite);
