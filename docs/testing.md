@@ -35,7 +35,7 @@ is its guide.
 
 ## What exists
 
-1953 tests across 125 files (67 of them skipped where DASM has not been run), regenerated from
+3555 tests across 131 files (67 of them skipped where DASM has not been run), regenerated from
 the suite's JSON report on 2027-01-02, when the playtester learned sound. It had said 3357 across 122 when wide players
 were put a pixel right, 3271 when sound's hints were held by tests, 3263 across 121 when sound was first played, 3159
 across 118 when sound was first read and checked and its review met, 2937 across 114 when an

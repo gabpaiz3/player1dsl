@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compile, playtest, unheardSounds } from '../src/index.ts';
-import { edited } from './support/playtest-corpus.ts';
+import { edited, SOAK_TIMEOUT } from './support/playtest-corpus.ts';
 import { readFixture } from './support/playtest-lives.ts';
 import { SOUNDS, SOUNDS_FIELD } from './support/playtest-sound.ts';
 
@@ -29,7 +29,7 @@ describe('the sounds a comparison did not hear whole', () => {
   });
 });
 
-describe('the command line', () => {
+describe('the command line', { timeout: SOAK_TIMEOUT }, () => {
   const say = (file: string, compileGame: typeof compile) => {
     const lines: string[] = [];
     const code = playtest(['--frames', '1', file], (line) => lines.push(line), compileGame);

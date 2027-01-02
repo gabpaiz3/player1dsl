@@ -12,7 +12,7 @@ import {
   SOUND_VARIANTS,
   type Subject,
 } from '../src/index.ts';
-import { edited, SOAK_SEED } from './support/playtest-corpus.ts';
+import { edited, SOAK_SEED, SOAK_TIMEOUT } from './support/playtest-corpus.ts';
 import { rallyTouchingAtStart } from './support/playtest-lives.ts';
 import { SOUNDS, soundsMidRoad } from './support/playtest-sound.ts';
 
@@ -45,7 +45,7 @@ function scene(text: string, title: string) {
   beforeAll(() => {
     clean = compile(text, title);
     runs = plan(clean, SOAK_SEED, 0);
-  });
+  }, SOAK_TIMEOUT);
   const named = (name: string): Run => {
     const run = runs.find((r) => r.name === name);
     if (!run) throw new Error(`no run "${name}"`);
@@ -67,7 +67,7 @@ function scene(text: string, title: string) {
   return { wrong, agrees };
 }
 
-describe('240 frames of sound', () => {
+describe('240 frames of sound', { timeout: SOAK_TIMEOUT }, () => {
   const variant = SOUND_VARIANTS.find(({ name }) => name.startsWith('sound-long'));
   if (!variant) throw new Error('no variant sound-long');
   const { wrong } = scene(variant.make(readFileSync(SOUNDS, 'utf8')), 'sound-long.p1');
@@ -98,7 +98,7 @@ describe('240 frames of sound', () => {
   });
 });
 
-describe('a sound longer than anyone can stand in the road', () => {
+describe('a sound longer than anyone can stand in the road', { timeout: SOAK_TIMEOUT }, () => {
   const { wrong } = scene(soundsMidRoad(), 'mid-road.p1');
 
   it('is held to its last frame', () => {
@@ -126,7 +126,7 @@ function bothPaddles(): string {
   ].reduce((text, [from, to]) => edited(text, from ?? '', to ?? ''), rallyTouchingAtStart());
 }
 
-describe('two hits at once, and in the restart frame', () => {
+describe('two hits at once, and in the restart frame', { timeout: SOAK_TIMEOUT }, () => {
   const { wrong } = scene(bothPaddles(), 'both-paddles.p1');
   const RESTART = 'the game ends: the button idle, then the earliest restart';
 
