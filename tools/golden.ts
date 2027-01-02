@@ -171,6 +171,8 @@ export interface GoldenOptions {
   /** Rally's frames, and frog-crossing's, if the caller has them already or makes them. */
   readonly rallyFrames?: Frames;
   readonly frogFrames?: Frames;
+  /** What tank-arena's reference is played with: its committed script by default. */
+  readonly tankScript?: InputScript;
   readonly log?: (line: string) => void;
   readonly error?: (line: string) => void;
 }
@@ -355,9 +357,11 @@ export function runGolden(options: GoldenOptions): number {
   // short by reset code and frame 1 begins with VBLANK never having been set, so
   // its blanked lines misclassify as visible. Frame 2 on is steady state -- the
   // same reason frame-timing.test.ts discards two.
-  const tankScript = JSON.parse(readFileSync(`${root}${TANK_INPUT}`, 'utf8')) as InputScript;
+  const tankScript =
+    options.tankScript ?? (JSON.parse(readFileSync(`${root}${TANK_INPUT}`, 'utf8')) as InputScript);
   const { rom } = assemble(`${root}${TANK_SOURCE}`, { includeDirs: [`${root}kernels/include`] });
   const tankFrames = [...playScript(rom, tankScript)].map((f) => f.golden);
+  if (tankFrames.length === 0) throw new Error(`${TANK_INPUT} plays no frames`);
   const tankPath = join(dir, 'tank-arena.trace');
   const tankText = serialiseGolden(tankFrames, {
     rom: TANK_SOURCE,

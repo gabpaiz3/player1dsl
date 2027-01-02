@@ -301,6 +301,13 @@ describe('npm run golden, for a game that plays no frames', { timeout: 30_000 },
     expect(() => run([`--record-${name}`], none)).toThrow(`${name} plays no frames`);
     expect(inDir(`${name}.trace`)).toBe('');
   });
+
+  /** tank-arena's is the one trace written unasked, so an emptied script replaced it. */
+  it("never writes an emptied script's trace over tank-arena's", () => {
+    const tankScript = { rom: 'tank-arena', settleFrames: 2, phases: [] };
+    expect(() => run([], { tankScript })).toThrow('tank-arena.input.json plays no frames');
+    expect(inDir('tank-arena.trace') === committed('tank-arena.trace')).toBe(true);
+  });
 });
 
 /**

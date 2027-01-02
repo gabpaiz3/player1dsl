@@ -333,8 +333,10 @@ traffic one way, taller art, other speeds and copies, and no counters.
 - **The game has no ending**, so "play it to a score" is the bar for now. *Settled 2027-01-01: three lives, then a game over.*
 - **Wide traffic may be unfair.** Three medium copies at speed 3 may leave gaps nobody can cross. The
   simulated player can measure that. *Measured 2027-01-01:* nobody is shut out. The same player with no delay and no
-  error crosses 99.9% of the time. The lane of three medium copies is the hardest: the strong player is squashed on a
-  little over half of its hops into it.
+  error crosses 99.9% of the time. In the example the lane of three medium copies moves at speed 1, and is the
+  hardest: the strong player is squashed on a little over half of its hops into it. At speed 3, which is what this
+  risk names, the review of #79 played 25 games: the player with no delay and no error made 422 of 423 attempts, and
+  the strong one 5 of 185. So it can be crossed, but is far harder for a player who is slow and makes errors.
 - **Coordinate semantics.** The plan was to fix them before a third game. This one states no `y`, so I
   recommend not waiting. They still come before the language reference.
 
