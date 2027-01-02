@@ -94,6 +94,8 @@ ALIVE_2      = %111111
 ALIVE_3      = %111111
 LIVING       = 24
 SHIP_X       = 76
+SHIP_ART     = Cannon       ; or Blast, and
+SHIP_COLOUR  = WHITE        ; ORANGE with it
 SHOT_X       = 76
 SHOT_Y       = NONE
 BOMB_X       = 76
@@ -136,6 +138,8 @@ bomb_line   ds 1            ; the bomb's index into Ball on the second
 below_count ds 1
 ship_pos    ds 1
 ship_turns  ds 1
+ship_art    ds 1            ; the low byte of what the ship is drawn as, on Art's page
+ship_colour ds 1
 row         ds 1
 art0        ds 2
 art1        ds 2
@@ -728,10 +732,12 @@ RowGap subroutine
     sta ENAM1               ; 17
     inx
     iny                     ; 21
-    lda #WHITE
-    sta COLUP0              ; 26
+    lda ship_colour         ; 24
+    sta COLUP0              ; 27
+    lda ship_art            ; 30
+    sta art0                ; 33
     lda #0
-    sta NUSIZ0              ; 31
+    sta NUSIZ0              ; 38
 .plain
     sta WSYNC               ; 9 lines or more
     lda Ball,x              ;  4
@@ -954,22 +960,22 @@ RowGap subroutine
     ldy #7                  ; 31
 .ship
     sta WSYNC
-    lda Cannon,y            ;  4
-    sta GRP0                ;  7
-    lda Ball,x              ; 11
-    sta ENAM1               ; 14
-    lda #0                  ; 16
-    sta ENABL               ; 19
+    lda (art0),y            ;  5
+    sta GRP0                ;  8
+    lda Ball,x              ; 12
+    sta ENAM1               ; 15
+    lda #0                  ; 17
+    sta ENABL               ; 20
     inx
     dey
-    bpl .ship               ; 26, and 25 on the last
-    lda #HM_TENS            ; 27
-    sta HMP0                ; 30
+    bpl .ship               ; 27, and 26 on the last
+    lda #HM_TENS            ; 28
+    sta HMP0                ; 31
     lda #HM_ONES
-    sta HMP1                ; 35
-    ldy #SCORE_TURNS+2      ; 37
-    ldx #WHITE              ; 39
-    lda #0                  ; 41
+    sta HMP1                ; 36
+    ldy #SCORE_TURNS+2      ; 38
+    ldx #WHITE              ; 40
+    lda #0                  ; 42
 
     ; === The score: visible lines 180-191 ====================================
     sta WSYNC               ; line 0: both digits' strobes
@@ -983,17 +989,18 @@ RowGap subroutine
     sta RESP1               ; 29 + 5 * SCORE_TURNS
     sta WSYNC               ; line 1
     sta HMOVE               ;  3
-    lda score               ;  6
-    and #$F0                ;  8
-    lsr                     ; 10  the tens, times 8
-    sta art0                ; 13  the font is at the start of its page
-    lda score               ; 16
-    asl                     ; 18
-    asl                     ; 20
-    asl                     ; 22
-    and #$78                ; 24  the ones, times 8
-    sta art1                ; 27
-    ldy #0                  ; 29
+    stx COLUP0              ;  6  the tens, and the ship had a colour of its own
+    lda score               ;  9
+    and #$F0                ; 11
+    lsr                     ; 13  the tens, times 8
+    sta art0                ; 16  the font is at the start of its page
+    lda score               ; 19
+    asl                     ; 21
+    asl                     ; 23
+    asl                     ; 25
+    and #$78                ; 27  the ones, times 8
+    sta art1                ; 30
+    ldy #0                  ; 32
 .digits
     sta WSYNC               ; lines 2-9
     lda (art0),y            ;  5
@@ -1237,6 +1244,10 @@ NewGame subroutine
     sta march_every
     lda #SHIP_X
     sta ship_x
+    lda #<SHIP_ART
+    sta ship_art
+    lda #SHIP_COLOUR
+    sta ship_colour
     lda #SHOT_X
     sta shot_x
     lda #BOMB_X
@@ -1290,7 +1301,8 @@ CodeEnd
 ; HMOVE moves it from 8 right to 7 left. The ones are strobed 3 cycles after
 ; the tens, 9 pixels further right, and are wanted 8. So the tens' move runs
 ; from 6 left to 8 right, and the ones' is one more to the left.
-; For SCORE_X 6 to 140; docs/kernel-measurements.md has 0 to 5.
+; For SCORE_X 6 to 140. For 0 to 5 the strobe ends 2 cycles earlier, by one turn
+; and 3 cycles; LEFT_DIGITS in the tests' support/swarm.ts is that.
 ; ---------------------------------------------------------------------------
 SCORE_PIXEL  = SCORE_X + 3
 SCORE_TURNS  = (SCORE_PIXEL - 9) / 15
@@ -1432,6 +1444,15 @@ Cannon
     .byte %00011000         ; ...XX...
     .byte %00011000         ; ...XX...
     .byte %00011000         ; ...XX...
+Blast                       ; the ship when it is hit
+    .byte %01000010         ; .X....X.
+    .byte %10011001         ; X..XX..X
+    .byte %00111100         ; ..XXXX..
+    .byte %11101110         ; XXX.XXX.
+    .byte %01110111         ; .XXX.XXX
+    .byte %00111100         ; ..XXXX..
+    .byte %10010010         ; X..X..X.
+    .byte %01001001         ; .X..X..X
 
 ; ---------------------------------------------------------------------------
 ; Small tables, and Place on the same page as Place-5, which is what is read.

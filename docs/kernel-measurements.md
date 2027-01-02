@@ -2091,7 +2091,8 @@ refuses a size changed in the blank before a line with a copy on any of its firs
 It remembers such a copy when the thing is off at the first pixel, and refuses the line if the thing comes on. And it refuses
 every wide player, because not everything that a change of size does near one is modelled. Only the tests and
 `tools/look-stella.ts` can ask for one to be drawn, for the cards above.
-The missiles and the ball are refused alike, and were not measured. Nor was a size changed in the middle of a line.
+The ball is refused alike and was not measured. Missile 1 was, later, for a change from copies to one: it does the same
+("The fixed shooter's kernel", below). Nor was a size changed in the middle of a line.
 
 ### Found beside it: a collision in vertical blank
 
@@ -2170,6 +2171,38 @@ The worst vertical blank is not the fullest swarm. It is one that drops while a 
   pixel 128 to 132, and 96 to 100. So `ENAM1` is stored on cycle 27, at pixel 10, and the ghost is over before it. A copy of the ROM that
   stores it in the blank should show the ghost, and our emulator should show it in neither.
 
+### Measured
+
+**All seven risks hold, and 24 raiders stay.** Our emulator ran every position ([`tools/swarm-sweep.ts`](../tools/swarm-sweep.ts)),
+and Stella 7.0 stood beside it with 198 stills ([`tools/swarm-stella.ts`](../tools/swarm-stella.ts)). Both were held to
+a picture drawn from the design and the state alone, so neither was held to the other.
+
+| Risk | Our emulator | Stella |
+|---|---|---|
+| 1. Two sprites placed in the gap while the shot is drawn | The shot at every x (12 to 138) and every y (0 to 156), and every y at every height of the swarm: 29,045 frames, none wrong | The shot and the bomb on *every* line in one still, and on every other: 30 stills, none wrong |
+| 2. The lines below the swarm | The ship at every x under the swarm at its lowest, 12 clear lines: 8,128 frames | `lines-low-*`, 12 of those 30 |
+| 3. Any survivors at any x | All 64 sets in each row, at every x of the swarm from -72 to 134, as far as the edges allow: 8,352 frames | Every x of the swarm from -8 to 70, its rows at different sets: 79 stills. All 64 sets: 16 stills |
+| 4. Empty rows at the bottom | Part of 1 and 2: each row the lowest one, at every height | `lines-low-1` to `-4` |
+| 5. Vertical blank | 818 cycles and the 5 lines of placing: done on the 16th line of 37, so **21 left, and 20 with the one kept** for `when turret fires` | |
+| 6. The digits below the ship | **2 lines**, at x 6 to 140. At x 0 to 5 the strobe has to end 2 cycles earlier, and does | x 0, 5, 6, 7 and sixteen more |
+| 7. 262 lines | Every frame above, and in 64 games of 6,000 frames, through the ends of games, new ones and new waves | |
+
+**Predicted and not so:**
+
+| | Predicted | Measured |
+|---|---|---|
+| The last line of a row that another follows | 49 | 48 |
+| Vertical blank at its worst | 823 | 818. The fix in the next row took 6 cycles away, so 817 was expected. Where the last one is was not looked for |
+| The first frame after a restart | not thought of | The rules for the ship, shot and bomb ran on it, so the first bomb came a frame early. `SwarmRules`, written from the design, found it |
+
+Everything else in the first table was as predicted, to the cycle, and so were the overscan (305), RAM and the ROM (2,432 bytes to
+the end of the tables).
+
+**The ghost is real.** With `ENAM1` stored in the blank, Stella drew a second bomb on pixels 0 to 5 of that line, with the bomb at
+pixel 96 to 100 and 128 to 132 and at none of five other places tried. So the rule for players, above, is a rule for missiles too. The ROM
+that stores it on cycle 27 shows one bomb at all fifteen. Our emulator shows one in both, as predicted, so only a test
+that reads the clock of that store can hold it: `swarm-reference.test.ts` does.
+
 ### Barriers
 
 Risk 8, tried after the other seven, in a file of its own:
@@ -2212,6 +2245,27 @@ Nothing touches a barrier and a raider, or a barrier and the ship, in one frame:
 of blocks they can reach have to go. They go for good, as if trampled: if only the picture left them out, they would come
 back a frame later when the shot that clears the lowest row saves the game.
 
+**Measured: they fit, and cost the swarm nothing.** No row, drop or line of it changed, and the shot has no gap.
+
+| | Predicted | Measured |
+|---|---|---|
+| Every line and every store | 61, and 39 on the line after | the same, to the cycle |
+| One to four barriers, blocks missing at random, the shot and the bomb at every x and every y beside them, the swarm at any height, landed ones among them | | 17,272 frames, none wrong |
+| The same in Stella, and every other block and no two barriers alike | | 20 stills, none wrong |
+| The block that goes, with the shot moving 4 and the bomb 3, close together in half of them | one answer | 34,544 frames as `SwarmRules` has it. In 2,478 both hit a block, and in 875 the same one |
+| RAM | 67 | 67. Now 69, with the ship's art and colour |
+| ROM | about 620 bytes more | 867 more to the end of the tables, alignment included: 3,299 of 4,096 |
+| Vertical blank in play | about 25 more | 26 more: 844, done on the 17th line |
+| On the frame that lands | about 110 more | 96 more: 912, about a line later |
+| Overscan, two blocks | about 650 | **531**. Two that are both in the last place looked cannot be had at once |
+| Overscan at its worst | about 790 | 796: 11 lines |
+
+**Predicted and not so:** the first ROM got the trampling wrong in two ways. It took a count of plain lines above 127 for a negative
+one, and so trampled a row under a swarm that was high up. And it tested the flags of the wrong instruction, so a frame
+whose swarm had landed on the lowest line had 518 lines. The sweep of pictures and the games found both, and the count of cycles had not.
+
+**What an author sees:** the shot is in the barriers' colour while it passes them (LANG-5), and on the frame that lands the top one or two rows of blocks are gone.
+
 ### The ship's art and colour from RAM
 
 Asked for after everything above had been measured: a ship that is hit is drawn as another sprite in another colour while the game
@@ -2226,6 +2280,10 @@ stands still. So neither can be fixed in the code. **Predicted before the ROM wa
 | Vertical blank | | no change: whatever hits the ship writes them, in overscan |
 
 `art0` is free once the last row is drawn, and its high byte is already the page that all art is on.
+
+**Measured:** as predicted, 38, 30 and 45. And **one thing nobody had predicted**: the tens of the score are P0 too, and had been
+white only because the ship was. They were drawn in the ship's colour. So `COLUP0` is set on the second line of the score, which is now 35 cycles and not 32.
+Nothing moves, and the digits' strobes are where they were. Held in Stella with the blast in a third of the 79 stills.
 
 ## What is still unmeasured
 

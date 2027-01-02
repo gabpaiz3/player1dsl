@@ -116,6 +116,8 @@ jobs:
           sh tools/build-asm.sh tests/fixtures/tia/lane-position.asm
           sh tools/build-asm.sh examples/frog-crossing/reference/lanes.asm
           sh tools/build-asm.sh examples/frog-crossing/reference/lanes-no-hud.asm
+          sh tools/build-asm.sh examples/space-swarm/reference/swarm.asm
+          sh tools/build-asm.sh examples/space-swarm/reference/swarm-barriers.asm
 
       # The compiler's own output, which no second assembler had read before:
       # every scene in COMPILED_SCENES, written exactly as build() returns it.

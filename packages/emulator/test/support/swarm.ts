@@ -42,6 +42,8 @@ export interface SwarmState {
   readonly lives: number;
   /** 0 to 99. */
   readonly score: number;
+  /** The ship is drawn as its blast, and orange. */
+  readonly blast?: boolean;
   /**
    * The barriers, in `swarm-barriers.asm` only: four rows from the top down, and in each the blocks of
    * every barrier from the left, as four bits with the leftmost block highest.
@@ -103,6 +105,8 @@ const BEETLE = art('..X..X.. .XXXXXX. XXX.XXXX XXX.XXXX .XXXXXX. X.X..X.X ......
 export const CANNON = art(
   '...XX... ...XX... ...XX... ..XXXX.. .XXXXXX. XX.XXXXX XXXXXXXX XXXXXXXX',
 );
+/** What a ship is drawn as while the game stands still after it was hit. */
+const BLAST = art('.X..X..X X..X..X. ..XXXX.. .XXX.XXX XXX.XXX. ..XXXX.. X..XX..X .X....X.');
 export const ROWS = [
   { rows: MOTH, colour: 0x46 },
   { rows: CRAB, colour: 0x1e },
@@ -189,7 +193,8 @@ export function expectedPicture(
       sprite(SPACE + state.swarmY + 14 * r, state.swarmX + 16 * column, rows, colour);
     }
   }
-  sprite(SPACE + SHIP_LINE, state.shipX, CANNON, WHITE);
+  const ship = state.blast ? ([BLAST, ORANGE] as const) : ([CANNON, WHITE] as const);
+  sprite(SPACE + SHIP_LINE, state.shipX, ship[0], ship[1]);
   const band = SPACE + SPACE_LINES + 2;
   sprite(band, scoreX, DIGITS[Math.floor(state.score / 10)] ?? [], WHITE);
   sprite(band, scoreX + 8, DIGITS[state.score % 10] ?? [], WHITE);
@@ -204,6 +209,19 @@ export interface SwarmRom {
   readonly rom: Uint8Array;
   readonly symbols: ReadonlyMap<string, number>;
 }
+
+/**
+ * For a score at x 0 to 5: the wait is one turn and 3 cycles, so RESP0 ends on cycle 24 and not 26.
+ * Then the digits' moves are 6 less to the left than the ROM's own sum has them.
+ */
+export const LEFT_DIGITS: readonly Edit[] = [
+  ['    ldy #SCORE_TURNS+2 ', '    ldy #1 '],
+  [
+    '    sta RESP0               ; 26 + 5 * SCORE_TURNS',
+    '    bit $80\n    sta RESP0               ; 24',
+  ],
+  ['SCORE_LEFT   = 15 + (15 * SCORE_TURNS)', 'SCORE_LEFT   = 9'],
+];
 
 /** The ROM with equates set and with text replaced. Each must be there exactly once. */
 export function swarmSource(
@@ -325,7 +343,7 @@ const living = (state: SwarmState) =>
   state.alive.reduce((sum, row) => sum + row.toString(2).replaceAll('0', '').length, 0);
 
 /** The equates that make a ROM which shows one state and nothing else. */
-export function staged(state: SwarmState): Record<string, number> {
+export function staged(state: SwarmState): Record<string, number | string> {
   return {
     SWARM_X: state.swarmX & 0xff,
     SWARM_Y: state.swarmY,
@@ -342,6 +360,7 @@ export function staged(state: SwarmState): Record<string, number> {
     LIVES: state.lives,
     SCORE: bcd(state.score),
     OVER: HOLD,
+    ...(state.blast ? { SHIP_ART: 'Blast', SHIP_COLOUR: ORANGE } : {}),
   };
 }
 
@@ -452,6 +471,8 @@ export class SwarmMachine {
     this.write('lives', state.lives);
     this.write('score', bcd(state.score));
     this.write('over', over);
+    this.write('ship_art', this.address(state.blast ? 'Blast' : 'Cannon') & 0xff);
+    this.write('ship_colour', state.blast ? ORANGE : WHITE);
     if (this.barriers === 0) return;
     for (const [i, byte] of barrierBytes(state.barriers ?? whole(this.barriers)).entries()) {
       this.write('barriers', byte, i);

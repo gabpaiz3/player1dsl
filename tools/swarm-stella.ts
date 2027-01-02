@@ -25,6 +25,7 @@ import {
   type Edit,
   expectedPicture,
   FIRST_LINE,
+  LEFT_DIGITS,
   LINES,
   NONE,
   type PictureOptions,
@@ -41,7 +42,7 @@ interface Still {
   readonly name: string;
   readonly state: SwarmState;
   readonly options?: PictureOptions;
-  readonly set?: Readonly<Record<string, number>>;
+  readonly set?: Readonly<Record<string, number | string>>;
   readonly edits?: readonly Edit[];
   /** A ROM with a fault in it: what its still should show. */
   readonly fault?: string;
@@ -229,6 +230,7 @@ const places: readonly Still[] = Array.from({ length: 79 }, (_, i) => {
       bombY: 142 + (i % 23),
       lives: i % 4,
       score: (i * 13) % 100,
+      blast: i % 3 === 0,
     },
   };
 });
@@ -247,12 +249,13 @@ const patterns: readonly Still[] = Array.from({ length: 16 }, (_, i) => ({
 }));
 
 /** The digits at each x they can be placed at, where the places wrap from one turn to the next. */
-const SCORES = [6, 7, 20, 21, 35, 36, 50, 66, 72, 80, 96, 111, 125, 126, 133, 134, 139, 140];
+const SCORES = [0, 5, 6, 7, 20, 21, 35, 36, 50, 66, 72, 80, 96, 111, 125, 126, 133, 134, 139, 140];
 const scores: readonly Still[] = SCORES.map((scoreX) => ({
   name: `scores-${scoreX}`,
   state: { ...START, score: (scoreX * 7) % 100 },
   options: { scoreX },
   set: { SCORE_X: scoreX },
+  ...(scoreX < 6 ? { edits: LEFT_DIGITS } : {}),
 }));
 
 /** One to four barriers, the shot and the bomb on every line of them, and blocks missing every way. */

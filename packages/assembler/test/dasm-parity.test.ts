@@ -61,6 +61,8 @@ describe('DASM parity', () => {
     ['lane-position', 'tests/fixtures/tia/lane-position.asm'],
     ['lanes', 'examples/frog-crossing/reference/lanes.asm'],
     ['lanes-no-hud', 'examples/frog-crossing/reference/lanes-no-hud.asm'],
+    ['swarm', 'examples/space-swarm/reference/swarm.asm'],
+    ['swarm-barriers', 'examples/space-swarm/reference/swarm-barriers.asm'],
   ];
 
   for (const [name, source] of cases) {
