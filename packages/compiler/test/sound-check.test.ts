@@ -1,3 +1,4 @@
+import { Machine, registerName } from '@player1dsl/emulator';
 import { type Diagnostic, P1Error, parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
 import {
@@ -22,7 +23,7 @@ import { edit, read } from './support/lane-scenes.ts';
 const LANES = read('tests/fixtures/p1/sounds.p1');
 const FIELD = read('tests/fixtures/p1/sounds-field.p1');
 
-/** The same game without a sound in it, as E708's hint says to make it until sound is built. */
+/** The same game without a sound in it. */
 const silent = (text: string) =>
   text
     .replace(/\nsound \w+[^\n]*:\n(?: {2}[^\n]*\n)+/g, '')
@@ -549,19 +550,29 @@ describe('E249: sound in a run out rule', () => {
   });
 });
 
-describe('E708: sound is checked, and not built yet', () => {
+/** Every write of a sound register in 20 frames, after the reset, which clears them all. */
+function soundWrites(rom: Uint8Array): number {
+  const machine = new Machine(rom);
+  machine.runFrame();
+  return Array.from({ length: 20 }, () => machine.runFrame({ trace: true }))
+    .flatMap((frame) => frame.writes ?? [])
+    .filter(({ register }) => registerName(register).startsWith('AUD')).length;
+}
+
+describe('sound is built, and E708 if its forms do not match', () => {
   const builds = (text: string, still: boolean) =>
     refusals(() => build(checked(text), { static: still }));
 
   it.each([
-    ['sounds.p1', LANES, 'sound hop:'],
-    ['sounds-field.p1', FIELD, 'sound knock channel 1:'],
-  ])('refuses %s full and --static, at its first sound', (_, text, at) => {
+    // Both channels' three registers a frame, and one channel's.
+    ['sounds.p1', LANES, 6],
+    ['sounds-field.p1', FIELD, 3],
+  ])('builds %s full and --static, and only the full build plays', (_, text, each) => {
     for (const still of [false, true]) {
-      const found = builds(text, still);
-      expect(found.map((d) => d.code)).toEqual(['E708']);
-      expect(text.split('\n')[(found[0]?.span.line ?? 0) - 1]).toBe(at);
-      expect(found[0]?.hint).toContain('`p1 check` accepts');
+      expect(builds(text, still)).toEqual([]);
+      const { rom } = build(checked(text), { static: still });
+      expect(rom).toHaveLength(4096);
+      expect(soundWrites(rom)).toBe(still ? 0 : 20 * each);
     }
   });
 

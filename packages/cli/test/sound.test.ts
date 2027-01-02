@@ -1,6 +1,7 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Machine, registerName } from '@player1dsl/emulator';
 import { describe, expect, it, vi } from 'vitest';
 import { run } from '../src/index.ts';
 
@@ -26,19 +27,41 @@ describe('p1, on a game with sound', () => {
     expect(out).toContain('192 of 192 visible scanlines');
   });
 
-  it.each(GAMES)('build refuses %s, --static too, and writes no ROM', async (path) => {
+  /** The registers written in 20 frames after the reset, which clears them all. */
+  const soundWrites = (rom: Uint8Array) => {
+    const machine = new Machine(rom);
+    machine.runFrame();
+    const frames = Array.from({ length: 20 }, () => machine.runFrame({ trace: true }));
+    const names = frames.flatMap((f) => (f.writes ?? []).map((w) => registerName(w.register)));
+    return [...new Set(names.filter((name) => name.startsWith('AUD')))].sort();
+  };
+  const ONE = ['AUDC1', 'AUDF1', 'AUDV1'];
+  const BOTH = ['AUDC0', 'AUDC1', 'AUDF0', 'AUDF1', 'AUDV0', 'AUDV1'];
+
+  it.each(GAMES)('build writes the ROM of %s, --static too, which is silent', async (path) => {
+    const [frames, registers] = path.includes('field') ? [43, ONE] : [80, BOTH];
     const dir = mkdtempSync(join(tmpdir(), 'p1-sound-'));
     try {
       for (const flags of [[], ['--static']]) {
-        const { code, errors } = await p1('build', path, ...flags, '-o', join(dir, 'rom.bin'));
-        expect(code).toBe(1);
-        expect(errors).toContain('E708 sounds are not built yet');
-        expect(errors).toMatch(/\n {2}sound (?:hop|knock channel 1):\n {2}\^{5}\n/);
+        const still = flags.length > 0;
+        const file = join(dir, `rom${flags.join()}.bin`);
+        const { code, out, errors } = await p1('build', path, ...flags, '-o', file);
+        expect([code, errors]).toEqual([0, '']);
+        expect(out.includes(`sound: ${frames} of 240 frames`)).toBe(!still);
+        const rom = new Uint8Array(readFileSync(file));
+        expect(rom).toHaveLength(4096);
+        expect(soundWrites(rom)).toEqual(still ? [] : registers);
       }
-      expect(readdirSync(dir)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('check says how much of the sound there is room for is used, and nothing without any', async () => {
+    const used = async (path: string) => /sound: .*/.exec((await p1('check', path)).out)?.[0];
+    expect(await used('tests/fixtures/p1/sounds.p1')).toBe('sound: 80 of 240 frames');
+    expect(await used('tests/fixtures/p1/sounds-field.p1')).toBe('sound: 43 of 240 frames');
+    expect(await used('examples/rally')).toBeUndefined();
   });
 
   it.each(GAMES)('LANG-3: fmt leaves %s alone, and tidies a ragged one once', async (path) => {

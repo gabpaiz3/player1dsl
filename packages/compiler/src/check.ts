@@ -114,7 +114,7 @@ const PITCHES = [0, 31] as const;
 const VOLUMES = [1, 15] as const;
 const LINE_FRAMES = [1, 60] as const;
 const CHANNELS = [0, 1] as const;
-const SOUND_FRAMES = 240;
+export const SOUND_FRAMES = 240;
 /** A sound's second line, in the hints that say how to describe one. */
 const SOUND_EXAMPLE = '`tone pitch 12 volume 6 for 4 frames` indented below it';
 
