@@ -1972,6 +1972,32 @@ flag, which is never 0 where a hop moves, should cost 3 for each of the four mov
 | ROM, tables: 3 bytes a frame, and 3 for silence | 243 (80 frames) | 132 (43 frames) |
 | ROM, code | 92 to 94 | 46 |
 
+**Measured on 2027-01-01, after it was built. Every cost held; the size of one game's code did not.** The charges are
+read from the emitted code, and equal the predictions, as the lines and cycles of the second table do
+(`sound.test.ts` in the compiler). "Ran" is `observed` in our emulator, over 6,000 frames of each fixture, with squashes,
+crossings, ends and restarts staged in `sounds.p1`:
+
+| | Charged | Ran: the cycle `sta WSYNC` completes on |
+|---|---|---|
+| The player, channel 0 of `sounds.p1`, on a played frame | 44 | 38 or 39 |
+| The same on a frozen frame; on the restart frame | 41; 44 | 36 or 37; 39 |
+| The player, channel 1 of `sounds.p1` | 41 | 35, 36 or 37 |
+| The only channel of `sounds-field.p1` | 41 | 35 or 36 |
+| The hop's gate, vertical hop and sideways hop | 52, 66, 56 | at most 35, 38 and 31; without sound 32, 35 and 28 |
+| `when frog hops`, one play | 15 | 13, and 9 with no hop |
+
+- **The restart frame's overscan takes the live arm**, so its player has the `jmp` too. The prediction did not say so.
+- **The cycle for a page is paid by one table of `sounds.p1`.** `SoundVolume` starts at `$F6D4`, so entries 44 and up are
+  on the next page: a frame of `thud` writes `AUDV0` on cycle 25 and ends on 36, where the start of `lost` has 24 and 35.
+- The writes land where predicted: cycles 10, 17 and 24 of frame lines 234 and 235, or 234 alone, and 13, 20 and 27
+  after the live arm's `jmp`.
+- **RAM**, as predicted: 3 bytes, leaving 90 free, and 1, leaving 96.
+- **ROM.** The tables are 243 and 132 bytes, as predicted, and the code of `sounds.p1` grew by 94. That of `sounds-field.p1`
+  grew by 98, where 46 was predicted. The code itself is 46; the prediction forgot what it moves. 12 of those bytes come
+  before the row loop, which took its `align 64` from `$F200` to `$F240`, 52 bytes more of padding, and then both page-aligned
+  tables to the next page. So that ROM ends 388 bytes later, and not 178. `sounds.p1` ends 243 later: its code fitted in
+  the gap before the font. They end at `$F725` and `$F684`, which leaves 2,263 and 2,424 bytes before the vectors at `$FFFC`.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
