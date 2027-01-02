@@ -10,7 +10,7 @@
 # road, art and HUD and not on this game (lanes-emitted, frog-crossing-reference.p1);
 # after this game's own picture matched the playtester's interpreter of the source
 # (playtest-lives-frog-soak), on frog-lives.p1, which builds the same assembly; and after the
-# behaviour tests passed, but the picture is NOT YET REVIEWED in Stella.
+# behaviour tests passed, and the picture was reviewed in Stella: the coordinating agent, 2027-01-01, in Stella 7.0c: a still of this ROM (sha256 8d0fea49) at its start (road, cars, frog, score 0, three lives; 262 lines, 60 Hz), and stills of two copies changed only to start with two lives and in the game over. The scripted frames were not stepped one by one in Stella. The user played the build before the power-on frame fix; nobody has played this one.
 # tank-arena.trace is different: that one records a hand-written ROM.
 #
 # Compared, in order: what was pressed; the frame's lines; each write's register; its
