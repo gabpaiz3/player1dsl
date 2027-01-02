@@ -30,10 +30,14 @@ npx vitest run -t 'clamps tank 0'       # one test by name
 npm run check            # lint + typecheck + tests, as CI runs them
 ```
 
+`npm run look` is not a test. It saves pictures of a game for an agent to judge, and [`tester-agent.md`](tester-agent.md)
+is its guide.
+
 ## What exists
 
-2772 tests across 111 files (59 of them skipped where DASM has not been run), regenerated from
-the suite's JSON report on 2027-01-01, when a simulated player learned to cross a road. It had said 2692 across 110 when
+2858 tests across 114 files (59 of them skipped where DASM has not been run), regenerated from
+the suite's JSON report on 2027-01-01, when an agent got a command to look at a game with. It had said 2772 across 111 when a
+simulated player learned to cross a road, 2692 across 110 when
 frog-crossing got its golden, 2576 across 108 when a game too big for the
 cartridge was refused and a review's findings were met, 2521 across 107 when the frame after power-on was put right, 2471
 across 106 at phase 4 of lives and game over, which was merged after phase 5, 2238 across 98 after phase 5, 2236 at phase 5, 2206 at phase 3, 2023 across 94
@@ -188,6 +192,9 @@ interpreter to a ROM.
 | `playtest-simulate-rejects.test.ts` | 4 | Games they must turn down, on the real ROM: one paddle a line tall, on each side in turn, and paddles that ignore the sticks, beside the same game with paddles that do not |
 | `playtest-simulate-lanes.test.ts` | 77 | The simulated player of a one-player road, on roads written for it. Every crossing and squash counted as the interpreter's rules fire, the digit going from 9 to 0 and the squash that ends the game included, and in the lane it was in; a lane judged by every frame until it could hop again and no more; the first of up, stay, down, left and right that looks clear; one error for each of the three lanes, its own among them, until the next hop; a press late by 0 to its delay whatever comes meanwhile, and forgotten if it is squashed first; its pause, and the stick let go; a moment of its own for each game; delay alone and error alone each worse. The ROM's games the interpreter's, and the same in other processes; a ROM that scores standing still caught. Four known verdicts: one skill under two names, a lane nobody can cross, no cars, cars seen against cars ignored. The interval of a difference held to streaky three-life games whose true one is known, beside separate tosses that fail it, and its ends to a pair worked out by hand; the verdicts; the games refused; the command's exit codes, lane table and options, a game that cannot be read, and rally's messages as they were |
 | `playtest-statistics.test.ts` | 18 | The 95% interval against streaky points whose true share is known, beside the naive interval that fails it; never narrower than the binomial one; nothing said from too few games with points, too few points, or points carried by one game; the size it says it can detect; and the verdicts |
+| `playtest-look-screen.test.ts` | 43 | The picture `npm run look` makes, on a test card: 16 bands held to runs of pixels read off Stella's still, with copies, reflection, missiles, the ball, both priorities and score mode, each on seven lines of their own background; every line there and black where blanked; the sticks, buttons and switches reaching the ROM; and each thing the emulator does not model refused, beside the nearest thing that is drawn |
+| `playtest-look-cli.test.ts` | 24 | `npm run look` itself, its PNG read back by a decoder of its own: each tank on its lines and pixels by hand, the first and last lines, both joysticks moving their tank, a `.bin` the same as its `.p1`, a sheet with every frame in its place and under its number, no variable named in the text, and nothing written when it refuses |
+| `playtest-look-moves.test.ts` | 19 | The moves file: what is held on each frame, both joysticks and the switches, comments and Windows' line ends, and each line it cannot read refused by number |
 
 `npm run playtest -- --frames 200000` runs longer ones locally. `npm run simulate -- <game.p1>` is
 the long statistical run of the simulated players, which CI does not do. `npm run variants -- --count 40` plays

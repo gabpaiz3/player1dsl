@@ -25,7 +25,8 @@ on both), the frame, the staged start, the input so far, and what was expected a
 there. A run that compared nothing, such as `--frames 0`, is an error and not an agreement.
 
 The same package has the [simulated players](#simulated-players), who ask whether a game is fair
-rather than whether its ROM is right.
+rather than whether its ROM is right, and [`npm run look`](#pictures-for-a-tester-agent), which saves
+pictures of a game for an agent to judge.
 
 ## How it works
 
@@ -41,6 +42,7 @@ rather than whether its ROM is right.
 | `cli.ts` | The command above. |
 | `variants*.ts` | Variants of a lanes game, each agreeing or refused with a `P1Error`: [below](#variants-of-a-lanes-game). |
 | `simulate*.ts`, `statistics.ts` | The simulated players, below. |
+| `look*.ts` | `npm run look`, below. Nothing else here uses it. |
 
 **A disagreement is a finding.** Settle it from `docs/SPEC.md` and the design docs, then fix
 whichever side is wrong. Never tune the interpreter until the two agree.
@@ -138,7 +140,9 @@ An error in one of these is invisible to it.
   sides. Stella is the check on that.
 - **The picture as a person sees it:** which object is in front (except that a playfield is not put
   in front of the players, which is this package's reading: no document says), the HMOVE comb,
-  colours on a real screen. There is no framebuffer, on purpose.
+  colours on a real screen. The playtester compares no finished picture, on purpose: it would
+  share the emulator's blind spots while looking like evidence. `npm run look` makes one for an agent to look at, and
+  nothing is held to it.
 - **Frame 1**, the first after reset. It is played but not compared; what reset stored is checked a
   frame later.
 - **The kernel's timing margins:** late writes, cycle counts, page crossings. A late write shows
@@ -397,3 +401,23 @@ those that are not refused, and agree. There may be others the compiler gets wro
 
 The full list is in
 [the five-genres design](../../docs/superpowers/specs/2026-12-19-five-genres-design.md#where-the-compiler-stops-today).
+
+## Pictures for a tester agent
+
+```bash
+npm run look -- examples/rally/rally.p1 --moves moves.txt --frames 60-120 --step 5
+```
+
+Plays a `.p1` or a `.bin` from power-on through a file of moves, and saves a PNG of the last frame, or a sheet
+of the frames asked for. [`docs/tester-agent.md`](../../docs/tester-agent.md) is the guide for the agent
+that uses it, with what it refuses to draw.
+
+| File | Does |
+|---|---|
+| `look-moves.ts` | Reads the moves file |
+| `look-screen.ts` | The colour of every pixel: where things are from the emulator, and which is in front from Stella's picture of `tests/fixtures/tia/test-card.asm`. Refuses what the emulator does not model |
+| `look-palette.ts` | The 128 colours, read off Stella's picture of `tests/fixtures/tia/colour-card.asm` |
+| `look-png.ts` | Pixels twice as wide as high, the sheet, and the file |
+| `look-cli.ts` | The command |
+
+`tools/look-stella.ts` holds its picture of a ROM to a still of Stella's, pixel by pixel.

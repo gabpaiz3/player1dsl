@@ -8,9 +8,9 @@
  * recorded and `frame` throws, rather than comparing an empty picture.
  *
  * NOT a colour framebuffer. It records which objects cover a pixel and what
- * their colour registers hold, never which one wins: priority is not modelled,
- * and a rendered image would share this emulator's blind spots while looking
- * like evidence.
+ * their colour registers hold, never which one wins: a rendered image would
+ * share this emulator's blind spots while looking like evidence. `look-screen.ts`
+ * renders one, for an agent to look at, and the playtester compares nothing with it.
  */
 
 import { type FrameResult, type Machine, Present } from '@player1dsl/emulator';

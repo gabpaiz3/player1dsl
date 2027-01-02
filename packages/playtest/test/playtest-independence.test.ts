@@ -19,6 +19,10 @@ import { describe, expect, it } from 'vitest';
  *     `fork(fileURLToPath(import.meta.url), ...)`, and no string anywhere may name the
  *     compiler's or the runtime's files: otherwise a child process could run their
  *     code with no import to show it.
+ *   - emulator: the machine, and what it says it did. `TiaWrite` and `registerName` are the
+ *     trace `npm run look` refuses a ROM by.
+ *   - node:path, node:zlib, and node:fs's two writers: `npm run look` saves a picture with
+ *     them. They know nothing of a game.
  */
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   '@player1dsl/parser': ['parse', 'P1Error'],
@@ -48,12 +52,14 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
     'WhenHitsIr',
     'WhenReachesIr',
   ],
-  '@player1dsl/emulator': ['FrameResult', 'Machine', 'Present'],
+  '@player1dsl/emulator': ['FrameResult', 'Machine', 'Present', 'TiaWrite', 'registerName'],
   '@player1dsl/runtime/font': ['DIGIT_FONT'],
   'node:child_process': ['fork'],
-  'node:fs': ['readFileSync'],
+  'node:fs': ['mkdirSync', 'readFileSync', 'writeFileSync'],
   'node:os': ['availableParallelism'],
+  'node:path': ['basename', 'dirname'],
   'node:url': ['fileURLToPath'],
+  'node:zlib': ['crc32', 'deflateSync'],
 };
 
 /**
