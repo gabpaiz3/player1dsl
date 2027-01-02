@@ -214,6 +214,27 @@ function refuseLivesForms(game: GameIr): void {
   }
 }
 
+/**
+ * Sound has no meaning here yet (docs/superpowers/plans/2027-01-01-sound.md, phase 3), so a
+ * game with any form of it is refused, once, before it plays a frame. An interpreter that
+ * ignored one would agree with a ROM that ignored it. The type checker asks about a `play`
+ * among a rule's actions, and about none of the others.
+ */
+function refuseSound(game: GameIr): void {
+  const refuse = (what: string) => {
+    throw new Error(`${what} is not supported yet: the playtester has no meaning for sound`);
+  };
+  const { sounds, hops, runOut } = game;
+  const rules = [game.everyFrame, ...game.touches, ...game.reaches, ...game.collisions];
+  const [play] = [
+    ...rules.flatMap(({ actions }) => actions.filter((a) => a.kind === 'play')),
+    ...(runOut?.plays ?? []),
+  ];
+  if (sounds[0]) refuse(`sound "${sounds[0].name}"`);
+  if (hops) refuse(`"when ${hops.actor} hops"`);
+  if (play) refuse(`"play ${play.sound}"`);
+}
+
 function unsupported(action: never): never {
   throw new Error(`the playtester has no meaning for the action ${JSON.stringify(action)}`);
 }
@@ -269,6 +290,7 @@ export class Interpreter {
     readonly rows: readonly LedgerRow[],
   ) {
     refuseLivesForms(game);
+    refuseSound(game);
     refuseLanesForms(game);
     this.lanes = game.scene.lanes;
     // The crosser's held flag starts at its declared 1, as every variable starts at
@@ -342,6 +364,9 @@ export class Interpreter {
         case 'loseLife':
           // Refused when the interpreter is made.
           throw new Error('a life taken in "every frame" is not supported');
+        case 'play':
+          // Refused when the interpreter is made.
+          throw new Error(`"play ${action.sound}" is not supported yet`);
         case 'traffic':
           this.traffic();
           break;
@@ -470,6 +495,9 @@ export class Interpreter {
         case 'loseLife':
           this.loseLife(action.variable);
           break;
+        case 'play':
+          // Refused when the interpreter is made.
+          throw new Error(`"play ${action.sound}" is not supported yet`);
         case 'assign':
           this.assign(action);
           break;

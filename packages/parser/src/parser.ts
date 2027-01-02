@@ -28,6 +28,8 @@ import type {
   PlayfieldDecl,
   Program,
   ScoreDecl,
+  SoundKind,
+  SoundLine,
   Spacing,
   SpriteDecl,
   Stmt,
@@ -72,14 +74,35 @@ const SCORE_FORM = 'a score reads `score NAME at (X, Y) [digits N] [start N] col
 /** E139's hints: lives, and the rule and the action that end a game. */
 const LIVES_FORM = 'lives read `lives NAME at (X, Y) start N [icon SPRITE] color C`';
 const GAME_OVER_FORM =
-  'a game over reads `game over color C until joystickN fires`, and is the one line of a ' +
+  'a game over reads `game over color C until joystickN fires`, and is the last line of a ' +
   '`when NAME run out:` rule';
 const RUN_OUT_FORM =
   'the rule reads `when NAME run out:`, where NAME is the lives it is about, with ' +
-  '`game over color C until joystickN fires` indented on the line below';
+  '`game over color C until joystickN fires` indented below it';
 const LIFE_FORM = 'only lives are taken from, one at a time: `lives NAME -= 1`';
 const LIVES_PLACE =
   'lives are declared in the first band of a scene, and taken in a `when` rule: `lives NAME -= 1`';
+/** E140's hints: a sound, a line of one, and the two forms that play them. */
+const SOUND_FORM =
+  'a sound reads `sound NAME [channel 0 or 1]:`, with its lines indented below it, such as ' +
+  '`tone pitch 12 volume 6 for 4 frames`';
+const SOUND_LINE_FORM =
+  'a line of a sound reads `KIND pitch P [to Q] volume V [fading] for N frames`, in whole ' +
+  'numbers and in this order';
+const PLAY_FORM = 'a rule plays a sound with `play NAME`, one sound to a line';
+const HOPS_FORM =
+  'the rule reads `when NAME hops:`, where NAME is the crosser, with `play NAME` indented below ' +
+  'it. A rule about the lane it hops into is `when NAME reaches LANE:`';
+const SOUND_PLACE =
+  'a sound is described outside the scene and the rules, beside the sprites, and played from a ' +
+  'rule with `play NAME`';
+const PLAY_PLACE = 'a sound is played in a `when` rule: `play NAME`, indented below it';
+/** What one word of a line may be. `low tone` is the one kind of two words. */
+const SOUND_KINDS: ReadonlySet<string> = new Set<SoundKind>(['tone', 'buzz', 'noise', 'engine']);
+/** E141's hint. */
+const SOUND_KIND_WORDS = 'a line starts with tone, low tone, buzz, noise or engine';
+/** The words that make a statement of whatever name comes before them. */
+const VERBS: ReadonlySet<string> = new Set(['moves', 'hops', 'returns']);
 /** E138's hint: the one order a lane line is read in. */
 const LANE_FORM =
   'a lane reads `lane [NAME] [height N] color C [with ART at X color C moving left|right ' +
@@ -267,6 +290,8 @@ class Parser {
         return this.parsePalette(leading, span);
       case 'sprite':
         return this.parseSprite(leading, span);
+      case 'sound':
+        return this.parseSound(leading, span);
       case 'scene':
         return this.parseScene(leading, span);
       case 'every':
@@ -278,7 +303,7 @@ class Parser {
           `unknown declaration "${token.text}"`,
           'E100',
           span,
-          token.text === 'lives' ? LIVES_PLACE : undefined,
+          token.text === 'lives' ? LIVES_PLACE : token.text === 'play' ? PLAY_PLACE : undefined,
         );
     }
   }
@@ -366,6 +391,91 @@ class Parser {
     return { kind: 'sprite', span, leading, name, width, height, rows, rowComments };
   }
 
+  /**
+   * `sound splat channel 1:` and its lines. Whatever is wrong in it is reported where it is and
+   * reading goes on at the next line, or every good line after a bad one would be reported too,
+   * as a declaration nobody knows.
+   */
+  private parseSound(leading: string[], span: Span): Decl {
+    const code = 'E140';
+    let name = '';
+    let channel: number | null = null;
+    const opened = this.recover(() => {
+      this.next();
+      name = this.formName('a name', SOUND_FORM, code);
+      if (this.at('name', 'channel')) {
+        this.next();
+        channel = this.formNumber('a channel, 0 or 1', SOUND_FORM, code);
+      }
+      this.formToken('punct', ':', SOUND_FORM, code);
+      this.formToken('newline', '', SOUND_FORM, code);
+    });
+
+    const lines: SoundLine[] = [];
+    if (this.at('indent')) {
+      this.next();
+      while (!this.atBlockEnd()) {
+        this.recover(() => {
+          lines.push(this.parseSoundLine());
+        });
+      }
+      this.closeBlock();
+    } else if (opened) {
+      // At the sound: what comes next is not at fault, and none of it has been read.
+      this.diagnostics.push({
+        code,
+        message: `sound "${name}" has no lines`,
+        span,
+        hint: SOUND_LINE_FORM,
+      });
+    }
+    return { kind: 'sound', span, leading, name, channel, lines };
+  }
+
+  /** `noise pitch 12 to 2 volume 10 fading for 14 frames`, in that order and no other. */
+  private parseSoundLine(): SoundLine {
+    const [hint, code] = [SOUND_LINE_FORM, 'E140'];
+    const leading = this.takeComments();
+    const span = this.peek().span;
+    const word = this.formName('a kind of sound', hint, code);
+    let kind: SoundKind;
+    if (word === 'low') {
+      this.formToken('name', 'tone', hint, code);
+      kind = 'low tone';
+    } else if (SOUND_KINDS.has(word)) kind = word as SoundKind;
+    else this.error(`"${word}" is not a kind of sound`, 'E141', span, SOUND_KIND_WORDS);
+
+    this.formToken('name', 'pitch', hint, code);
+    const pitch = this.formNumber('a pitch', hint, code);
+    let toPitch: number | null = null;
+    if (this.at('name', 'to')) {
+      this.next();
+      toPitch = this.formNumber('the pitch it slides to', hint, code);
+    }
+    this.formToken('name', 'volume', hint, code);
+    const volume = this.formNumber('a volume', hint, code);
+    const fading = this.at('name', 'fading');
+    if (fading) this.next();
+    this.formToken('name', 'for', hint, code);
+    const frames = this.formNumber('a number of frames', hint, code);
+    this.formToken('name', 'frames', hint, code);
+    this.formToken('newline', '', hint, code);
+    return { span, leading, kind, pitch, toPitch, volume, fading, frames };
+  }
+
+  /** Run `read`; if it is refused, go on from the next line. Says whether it was not. */
+  private recover(read: () => void): boolean {
+    try {
+      read();
+      return true;
+    } catch (error) {
+      if (!(error instanceof Bail)) throw error;
+      this.pending = [];
+      this.resync();
+      return false;
+    }
+  }
+
   private parseScene(leading: string[], span: Span): Decl {
     this.next();
     const name = this.name();
@@ -399,7 +509,7 @@ class Parser {
         `unexpected "${keyword}" in scene "${name}"`,
         'E106',
         itemSpan,
-        keyword === 'lives' ? LIVES_PLACE : undefined,
+        keyword === 'lives' ? LIVES_PLACE : keyword === 'sound' ? SOUND_PLACE : undefined,
       );
     }
     this.closeBlock();
@@ -431,7 +541,9 @@ class Parser {
           itemSpan,
           keyword === 'lives'
             ? LIVES_PLACE
-            : 'a lanes block holds `lane` lines and one `actor`, the crosser. A playfield, a ' +
+            : keyword === 'sound'
+              ? SOUND_PLACE
+              : 'a lanes block holds `lane` lines and one `actor`, the crosser. A playfield, a ' +
                 'score or another band belongs outside it',
         );
       }
@@ -616,7 +728,12 @@ class Parser {
       case 'actor':
         return this.parseActor(leading, span);
       default:
-        this.error(`unexpected "${keyword}" in a band`, 'E107', span);
+        this.error(
+          `unexpected "${keyword}" in a band`,
+          'E107',
+          span,
+          keyword === 'sound' ? SOUND_PLACE : undefined,
+        );
     }
   }
 
@@ -640,26 +757,34 @@ class Parser {
     return { kind: 'score', span, leading, name, x, y, digits, start, color };
   }
 
-  /** E139 at the token that broke one of the lives forms, with that form as the hint. */
-  private formFail(what: string, hint: string): never {
+  /** E139 at the token that broke one of the lives forms, or E140 a sound's, with the form as the hint. */
+  private formFail(what: string, hint: string, code = 'E139'): never {
     const token = this.peek();
     const found = token.kind === 'newline' ? 'end of line' : `"${token.text || token.kind}"`;
-    this.error(`expected ${what}, found ${found}`, 'E139', token.span, hint);
+    this.error(`expected ${what}, found ${found}`, code, token.span, hint);
   }
 
-  private formToken(kind: 'name' | 'punct' | 'newline', text: string, hint: string): void {
+  private formToken(
+    kind: 'name' | 'punct' | 'newline',
+    text: string,
+    hint: string,
+    code?: string,
+  ): void {
     if (!this.at(kind, text))
-      this.formFail(text === '' ? 'the end of the line' : `"${text}"`, hint);
+      this.formFail(text === '' ? 'the end of the line' : `"${text}"`, hint, code);
     this.next();
   }
 
-  private formName(what: string, hint: string): string {
-    if (!this.at('name')) this.formFail(what, hint);
+  private formName(what: string, hint: string, code?: string): string {
+    if (!this.at('name')) this.formFail(what, hint, code);
     return this.next().text;
   }
 
-  private formNumber(what: string, hint: string): number {
-    if (!this.at('number') && !this.at('hex')) this.formFail(what, hint);
+  private formNumber(what: string, hint: string, code?: string): number {
+    const { kind, value } = this.peek();
+    // A `$` with no digits after it is a `hex` token that holds no number.
+    if ((kind !== 'number' && kind !== 'hex') || Number.isNaN(value))
+      this.formFail(what, hint, code);
     return this.next().value ?? 0;
   }
 
@@ -832,8 +957,8 @@ class Parser {
   }
 
   /**
-   * `when A hits B:`, `when A touches band edge [or edge ...]:`, `when A reaches LANE:`
-   * and `when NAME run out:`
+   * `when A hits B:`, `when A touches band edge [or edge ...]:`, `when A reaches LANE:`,
+   * `when A hops:` and `when NAME run out:`
    */
   private parseWhen(leading: string[], span: Span): Decl {
     this.next();
@@ -864,10 +989,34 @@ class Parser {
       const body = this.parseStmtBlock();
       return { kind: 'whenReaches', span, leading, actor: a, lane, body };
     }
+    // `when hops:` has left out its name, as `when run out:` has.
+    if (this.at('name', 'hops') || (a === 'hops' && this.at('punct', ':'))) {
+      return this.parseHopsRule(leading, span, a);
+    }
     this.expect('name', 'E131', 'hits');
     const b = this.name();
     const body = this.parseStmtBlock();
     return { kind: 'whenHits', span, leading, a, b, body };
+  }
+
+  private parseHopsRule(leading: string[], span: Span, actor: string): Decl {
+    const code = 'E140';
+    if (!this.at('name', 'hops')) this.formFail('the name of the crosser', HOPS_FORM, code);
+    this.next();
+    this.formToken('punct', ':', HOPS_FORM, code);
+    this.formToken('newline', '', HOPS_FORM, code);
+    if (!this.at('indent')) {
+      // At the rule, as an empty `run out` rule is.
+      this.diagnostics.push({
+        code,
+        message: `"when ${actor} hops" plays nothing`,
+        span,
+        hint: PLAY_FORM,
+      });
+      return { kind: 'whenHops', span, leading, actor, body: [] };
+    }
+    this.next();
+    return { kind: 'whenHops', span, leading, actor, body: this.parseStmts() };
   }
 
   private parseRunOut(leading: string[], span: Span, lives: string): Decl {
@@ -941,6 +1090,12 @@ class Parser {
       return { kind: 'gameOver', span, leading, color, colorSpan, control };
     }
 
+    if (first === 'play' && !this.aboutPlay()) {
+      const sound = this.formName('the name of a sound', PLAY_FORM, 'E140');
+      this.formToken('newline', '', PLAY_FORM, 'E140');
+      return { kind: 'play', span, leading, sound };
+    }
+
     // `lives moves -= 1` takes a life from lives named "moves": after `lives`, a name
     // with an operator behind it is a target, whatever verb it is spelled like.
     if (first === 'lives' && this.at('name') && this.operatorAt(1)) {
@@ -1001,6 +1156,16 @@ class Parser {
     return this.parseChange(leading, span, first);
   }
 
+  /**
+   * Whether a line that starts with `play` is about something of that name, which a game could
+   * have before it could have sounds (LANG-6): `play moves by velocity within field`,
+   * `play.vx = 1` and `play += 1`. `play moves` and no more plays a sound named "moves".
+   */
+  private aboutPlay(): boolean {
+    if (this.at('punct', '.') || this.operatorAt(0) || this.operatorAt(1)) return true;
+    return VERBS.has(this.peek().text) && this.peek(1).kind !== 'newline';
+  }
+
   private operatorAt(offset: number): boolean {
     const token = this.peek(offset);
     return token.kind === 'punct' && ['+', '-', '='].includes(token.text);
@@ -1036,6 +1201,10 @@ class Parser {
       return { kind: 'loseLife', span, leading, target, value };
     }
     if (first === 'lives' && !this.at('punct', '=')) this.formFail('"-="', LIFE_FORM);
+    if (first === 'sound' && target.kind === 'member' && this.at('newline')) {
+      const hint = `to play it, write \`play ${target.member}\`. ${SOUND_PLACE}`;
+      this.error('a sound is not described in a rule', 'E140', span, hint);
+    }
     this.punct('=', 'E134');
     const value = this.parseExpr();
     this.endOfLine();
