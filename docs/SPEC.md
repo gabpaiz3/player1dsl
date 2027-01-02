@@ -752,7 +752,9 @@ aspirational layout presented as fact wastes their time.
 player1dsl/
 ├── README.md                     # (exists) quick start, install, one-minute example
 ├── AGENTS.md                     # (exists) contributor guidance and conventions
-├── LICENSE                       # selection still pending
+├── LICENSE                       # (exists) GNU AGPL, version 3 or later
+├── GAMES-EXCEPTION.md            # (exists) games made with it belong to their authors
+├── CONTRIBUTING.md               # (exists) the way in for contributors
 ├── package.json                  # (exists) npm workspaces; Node 22.12+
 ├── tsconfig.base.json            # (exists)
 ├── biome.json                    # (exists) lint and format
