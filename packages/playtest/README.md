@@ -92,15 +92,22 @@ Two corpus games have sound: `tests/fixtures/p1/sounds.p1` and `sounds-field.p1`
 each (`playtest-sound-soak.test.ts`) and eleven faults put into their ROMs, one at a time, each of which must be
 caught (`playtest-sound-known-positives.test.ts`).
 
-The interpreter's side was written and finished before any ROM with sound could be built. Until then it was
-held to `sounds.p1` with its sounds added to the silent game's ROM in assembly written by hand
+The interpreter's side was finished on its own branch before the lowering was merged into it, and while no ROM with
+sound could be built there; the lowering was being written on another at the same time. Until the two met it was held to `sounds.p1` with its sounds added to the silent game's ROM in assembly written by hand
 (`test/support/playtest-sound.ts`). That player stays: it is a second one, written from the design, and twelve
 faults in it are each caught.
 
 Most sounds last longer than a staged run, so the plan has one run more for each sound: the first
 planned run that starts it, up to that frame, and then nobody touching anything until the frame after
-its last. A sound that is cut off all the same has none. `soak` throws if a game with sounds agreed
-without one being played.
+its last. Where the sound is cut off that way from every run, as one played in the middle of a road is, the
+sticks are tapped or held down, and then up. A sound that is cut off all the same has no such run.
+`npm run playtest` and `npm run variants` name each sound that never started, or was never heard to
+its end, beside the agreement, which says nothing about the rest of it. They still exit 0. `soak`
+throws if a game with sounds agreed without one being played.
+
+Some faults need a game that neither fixture is, and `playtest-sound-cases.test.ts` has one for each, for a run or
+two: a start past entry 127 of the ROM's tables, a fade with sums over 255, a later line with a slide of its
+own, two `hits` rules that play on one channel in one frame, and a hit heard in the restart frame.
 
 ## A game with lives
 
@@ -181,7 +188,9 @@ An error in one of these is invisible to it.
   frame of an edge contact where the actor that reaches the edge moves on one axis only, or where
   nothing is written about that edge; and two actors that only a rule's own assignments ever move.
 - **The order of rules of one kind**, in the soak. It follows SPEC 4.3, the order they are written
-  in, but neither corpus game would show another order.
+  in, but neither corpus game would show another order. Two `hits` rules that both play are the exception
+  (`playtest-sound-cases.test.ts`). Two `reaches` rules about one lane, both playing on one channel, are shown by
+  no game here.
 - **Three things the corpus games cannot show**, in the soak. Both add one point at a time, and
   9 + 1 is 0 however the wrap is written; neither holds an edge contact for a second frame; and all
   of their art is its own mirror image. Tests cover each on an edited copy of one of them, for a
@@ -415,7 +424,7 @@ A game with lives has nine more named variants and five more refusals, and five 
 pairs: how many lives, icons or a digit, where they are, and the game over's colour and joystick.
 `no-counters` is left out of it, because it would leave the lives with no band.
 
-A game with sound has twelve more named variants and six more refusals, and seven more edits in its pairs:
+A game with sound has thirteen more named variants and six more refusals, and seven more edits in its pairs:
 another kind, pitch, slide, volume, length or channel, and a sound taken out with its `play`. The named
 ones are written for `tests/fixtures/p1/sounds.p1`, and CI plays them
 (`playtest-sound-variants-rom.test.ts`). Two are slides through half a pitch, one each way, which no sound of

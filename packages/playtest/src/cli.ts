@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { gamesEnded } from './input.ts';
-import { compile, formatFailure, type Subject, soak } from './play.ts';
+import { compile, formatFailure, type Subject, soak, unheardSounds } from './play.ts';
 
 export const FRAMES_A_SEED = 2000;
 /**
@@ -29,7 +29,8 @@ const CORPUS = [
  *
  * CI plays about 2,000 frames a game from one seed. This plays as many as asked,
  * 2,000 a seed or 3,000 in a game with lives, counting seeds up from S, and never fewer than
- * one seed's staged runs. With no file it plays the corpus. Returns the process's exit code: 0
+ * one seed's staged runs. With no file it plays the corpus. A sound that was never heard to
+ * its end is named beside the agreement, which says nothing about its end. Returns the process's exit code: 0
  * only if every game was played and agreed. `compileGame` is for tests, which
  * hand it a compiler that gets the game wrong.
  */
@@ -66,6 +67,7 @@ export function playtest(
     const aSeed = subject.game.runOut ? FRAMES_A_SEED_WITH_LIVES : FRAMES_A_SEED;
     let played = 0;
     const ended = { over: 0, restarted: 0 };
+    const events = new Map<string, number>();
     let failure = null;
     let { seed } = options;
     for (; failure === null && played < options.frames; seed += 1) {
@@ -76,6 +78,7 @@ export function playtest(
       const { over, restarted } = gamesEnded(result.events);
       ended.over += over;
       ended.restarted += restarted;
+      for (const [name, n] of result.events) events.set(name, (events.get(name) ?? 0) + n);
     }
     if (failure) {
       print(formatFailure(failure));
@@ -85,7 +88,10 @@ export function playtest(
         ? `, ${ended.over} games over and ${ended.restarted} started again`
         : '';
       const seeds = `seeds ${options.seed} to ${seed - 1}`;
-      print(`${subject.title}: ${played} frames agree, ${seeds}${games}`);
+      const unheard = unheardSounds(subject.game, events);
+      print(
+        `${subject.title}: ${played} frames agree, ${seeds}${games}${unheard && `; ${unheard}`}`,
+      );
     }
   }
   return code;

@@ -39,6 +39,22 @@ export const WORKED = {
   ],
 } as const satisfies Record<string, readonly string[]>;
 
+/**
+ * `sounds.p1` with 120 frames more, played on reaching a lane with a car in it. Nobody can
+ * stand there for so long: the frog is squashed, and `splat` cuts the sound off.
+ */
+export function soundsMidRoad(): string {
+  const road = edited(
+    readFileSync(SOUNDS, 'utf8'),
+    'lane color asphalt with car at 60',
+    'lane mid color asphalt with car at 60',
+  );
+  const sound =
+    'sound half channel 1:\n  engine pitch 4 to 27 volume 6 for 60 frames\n' +
+    '  buzz pitch 27 volume 9 fading for 60 frames\n\nscene crossing:';
+  return `${edited(road, 'scene crossing:', sound)}\nwhen frog reaches mid:\n  play half\n`;
+}
+
 /** What one channel holds, spelt as `WORKED` is, and "-" for silence. */
 export function channel(state: Pick<Interpreter, 'heard'>, number: 0 | 1): string {
   const heard = state.heard(number);

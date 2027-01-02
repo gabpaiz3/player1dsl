@@ -13,7 +13,7 @@
 
 import { P1Error } from '@player1dsl/parser';
 import { Random } from './input.ts';
-import { compile, formatFailure, type Subject, soak } from './play.ts';
+import { compile, formatFailure, type Subject, soak, unheardSounds } from './play.ts';
 
 export interface Variant {
   readonly name: string;
@@ -634,6 +634,16 @@ export const SOUND_VARIANTS: readonly { readonly name: string; make(text: string
     name: 'sound-channel (hop 1)',
     make: (t) => edit.soundChannel(t, 'hop', 1),
   },
+  {
+    // All 240 frames a game may have. Two sounds start past entry 127 of the ROM's tables, a fade
+    // has sums over 255, and a line after the first slides from a pitch that is not the first's.
+    name: 'sound-long (crossed for 180)',
+    make: (t) =>
+      [{ frames: 60 }, { to: 30, frames: 60 }, { volume: 15, frames: 60 }].reduce(
+        (text, change, line) => edit.soundLine(text, 'crossed', line, change),
+        t,
+      ),
+  },
   { name: 'sound-out (hop)', make: (t) => edit.soundOut(t, 'hop') },
   {
     // What is left is all on channel 1.
@@ -737,7 +747,13 @@ export function lanesVariants(
 }
 
 export type VariantVerdict =
-  | { readonly kind: 'agrees'; readonly frames: number; readonly played: boolean }
+  | {
+      readonly kind: 'agrees';
+      readonly frames: number;
+      readonly played: boolean;
+      /** The sounds not heard whole, as `unheardSounds` names them, where there are any. */
+      readonly unheard?: string;
+    }
   | { readonly kind: 'refused'; readonly code: string }
   | { readonly kind: 'failed'; readonly reason: string };
 
@@ -769,7 +785,8 @@ export function judgeVariant(
     const result = soak(subject, seed, frames);
     if (result.failure) return { kind: 'failed', reason: formatFailure(result.failure) };
     const played = [...result.events.keys()].some((event) => event.startsWith('fired: '));
-    return { kind: 'agrees', frames: result.frames, played };
+    const unheard = unheardSounds(subject.game, result.events);
+    return { kind: 'agrees', frames: result.frames, played, ...(unheard && { unheard }) };
   } catch (error) {
     return { kind: 'failed', reason: `playing: ${String(error)}` };
   }

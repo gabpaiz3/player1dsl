@@ -55,7 +55,8 @@ export function variants(
     if (verdict.kind === 'agrees') {
       if (verdict.played) counts.played += 1;
       const fired = verdict.played ? 'a rule fired' : 'no rule fired';
-      print(`${variant.name}: agrees, ${verdict.frames} frames, ${fired}`);
+      const unheard = verdict.unheard ? `; ${verdict.unheard}` : '';
+      print(`${variant.name}: agrees, ${verdict.frames} frames, ${fired}${unheard}`);
     } else if (verdict.kind === 'refused') {
       print(`${variant.name}: refused, ${verdict.code}`);
     } else {

@@ -18,7 +18,8 @@ describe('the variants of a game with sound, on their ROMs', () => {
     '%s agrees',
     (name) => {
       const verdict = judgeVariant(variant(name), SOAK_SEED, 0);
-      expect(verdict).toMatchObject({ kind: 'agrees', played: true });
+      // And nothing in it about a sound not heard whole.
+      expect(verdict).toEqual({ kind: 'agrees', frames: expect.any(Number), played: true });
     },
     180_000,
   );
@@ -39,6 +40,8 @@ describe('the variants of a game with sound, on their ROMs', () => {
       const { reason } = verdict as { reason: string };
       expect(reason).toContain('"hop", frame 2 of 3: tone pitch 11 volume 6');
       expect(reason).toContain('got tone pitch 10 volume 6');
+      // Planned for 0 frames, which `npm run playtest` refuses.
+      expect(reason).toContain('again: npm run playtest -- --seed 1 --frames 1 <');
     },
     180_000,
   );

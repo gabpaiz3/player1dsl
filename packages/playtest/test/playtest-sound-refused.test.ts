@@ -98,6 +98,20 @@ describe('the interpreter, on a game with sound', () => {
           '"when car hops"',
         ],
         [
+          // The hop and the rule agree, and neither is about the crosser.
+          'a hops rule and a hop about something else',
+          {
+            ...game,
+            hops: { ...hops, actor: 'car' },
+            everyFrame: {
+              actions: game.everyFrame.actions.map((a) =>
+                a.kind === 'hop' ? { ...a, actor: 'car' } : a,
+              ),
+            },
+          },
+          '"when car hops"',
+        ],
+        [
           'a hops rule where nothing hops',
           {
             ...game,
@@ -118,16 +132,43 @@ describe('the interpreter, on a game with sound', () => {
 
   it('refuses a hops rule in a game with no lanes', () => {
     const sounds = [...field.game.sounds, ...game.sounds.filter((s) => s.name === 'hop')];
-    expect(refusal({ ...field.game, sounds, hops }, field.ledger)).toContain(
-      '"when frog hops" is not supported: ',
+    expect(refusal({ ...field.game, sounds, hops }, field.ledger)).toBe(
+      '"when frog hops" is not supported: ' +
+        'SPEC 4.3: "something in `every frame` must make the crosser hop (`E262`)"',
     );
   });
 
   it('refuses a play of no sound in a touches rule', () => {
     const touches = field.game.touches.map((rule) => ({ ...rule, actions: [play('honk')] }));
-    expect(refusal({ ...field.game, touches }, field.ledger)).toContain(
-      '"play honk" is not supported: ',
+    expect(refusal({ ...field.game, touches }, field.ledger)).toBe(
+      '"play honk" is not supported: SPEC 4.3: "with a name that is no sound `E258`"',
     );
+  });
+
+  // Played on channel 1 without a word, until the review of #85 asked.
+  it('refuses a channel that is neither 0 nor 1', () => {
+    const on = (channel: number) => {
+      const sounds = game.sounds.map((s) => (s.name === 'hop' ? { ...s, channel } : s));
+      // Through unknown: the IR's type has no such channel, and a cast by hand can.
+      return refusal({ ...game, sounds } as unknown as GameIr);
+    };
+    for (const channel of [-1, 2, 0.5]) {
+      expect(on(channel), `${channel}`).toBe(
+        `channel ${channel} of sound "hop" is not supported: ` +
+          'SPEC 4.5: "A number outside its range is `E254`"',
+      );
+    }
+    for (const channel of [0, 1]) expect(on(channel), `${channel}`).toBeNull();
+  });
+
+  it('refuses a pitch outside its range where the slide from it ends inside', () => {
+    for (const pitch of [-1, 32]) {
+      expect(refusal(hopLine({ pitch, toPitch: 9 })), `${pitch}`).toBe(
+        'a number in sound "hop" is not supported: ' +
+          'SPEC 4.5: "A number outside its range is `E254`"',
+      );
+    }
+    expect(refusal(hopLine({ pitch: 31, toPitch: 9 }))).toBeNull();
   });
 
   // SPEC 4.5: P and Q are 0 to 31, V is 1 to 15 and N is 1 to 60.

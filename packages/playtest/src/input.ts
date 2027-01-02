@@ -715,39 +715,57 @@ function begun({ game, ledger }: Plannable, { powerOn, start }: Run): Interprete
   return state;
 }
 
+/** What to do with both sticks while a sound plays out, frame by frame, the first tried first. */
+const WAITS: readonly ((frame: number) => Partial<Stick>)[] = [
+  () => ({}),
+  // A hop needs the stick let go first, so: walk. Down a road is back to where nothing drives.
+  (frame) => ({ down: frame % 2 === 1 }),
+  (frame) => ({ up: frame % 2 === 1 }),
+  () => ({ down: true }),
+  () => ({ up: true }),
+];
+
 /**
- * For each sound, a run that hears all of it and the frame after: the first planned run to
- * start it, up to that frame, and then nobody touching anything until it is over. The other
- * runs are mostly shorter than a sound is, and a wrong end is a fault to look for.
+ * For each sound, a run that hears all of it and the frame after: a planned run up to the frame
+ * that starts it, and then a wait until it is over. The other runs are mostly shorter than a
+ * sound is, and a wrong end is a fault to look for. Nobody touches anything while it plays,
+ * unless it is cut off that way from every run there is.
  *
- * None for a sound that is cut off all the same, or that no planned run plays. It draws no
- * number, and a game with no sound has the plan it had.
+ * None for a sound that is cut off all the same, or that no planned run plays: `unheardSounds`
+ * names it. It draws no number, and a game with no sound has the plan it had.
  */
 function heardOut(
   subject: Plannable,
   planned: readonly Run[],
   from: Pick<Run, 'seed' | 'budget'>,
 ): Run[] {
-  const idle: Sticks = { joystick1: IDLE, joystick2: IDLE };
   return subject.game.sounds.flatMap(({ name, lines }) => {
     const length = lines.reduce((n, line) => n + line.frames, 0);
     const count = (state: Interpreter, what: string) => state.events.get(`${what}: ${name}`) ?? 0;
-    for (const run of planned) {
+    const starts = planned.flatMap((run) => {
       const state = begun(subject, run);
       const before = count(state, 'played');
       const at = run.input.findIndex((sticks) => {
         stepAlone(state, sticks);
         return count(state, 'played') > before;
       });
-      if (at < 0) continue;
-      const finished = count(state, 'finished');
-      const after = Array.from({ length }, () => idle);
-      for (const sticks of after) stepAlone(state, sticks);
-      // One of these frames finishes it, unless something cut it off or it started again.
-      if (count(state, 'finished') === finished || count(state, 'played') > before + 1) continue;
-      const { start, powerOn } = run;
-      const input = [...run.input.slice(0, at + 1), ...after];
-      return { name: `"${name}" to its end`, ...from, start, input, ...(powerOn && { powerOn }) };
+      return at < 0 ? [] : [{ run, at, state, moment: state.moment() }];
+    });
+    for (const wait of WAITS) {
+      const after = Array.from({ length }, (_, frame): Sticks => {
+        const stick = { ...IDLE, ...wait(frame) };
+        return { joystick1: stick, joystick2: stick };
+      });
+      for (const { run, at, state, moment } of starts) {
+        state.goBack(moment);
+        const [played, finished] = [count(state, 'played'), count(state, 'finished')];
+        for (const sticks of after) stepAlone(state, sticks);
+        // One of these frames finishes it, unless something cut it off or it started again.
+        if (count(state, 'finished') === finished || count(state, 'played') > played) continue;
+        const { start, powerOn } = run;
+        const input = [...run.input.slice(0, at + 1), ...after];
+        return { name: `"${name}" to its end`, ...from, start, input, ...(powerOn && { powerOn }) };
+      }
     }
     return [];
   });

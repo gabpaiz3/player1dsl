@@ -236,6 +236,12 @@ function refuseSoundForms(game: GameIr): void {
     if (channels.has(name)) {
       refuse(`a second sound "${name}"`, 'SPEC 4.5: "Each sound has a name of its own (`E260`)"');
     }
+    if (!within(channel, 0, 1)) {
+      refuse(
+        `channel ${channel} of sound "${name}"`,
+        'SPEC 4.5: "A number outside its range is `E254`"',
+      );
+    }
     channels.set(name, channel);
     if (lines.length === 0) {
       refuse(`sound "${name}" with no lines`, 'SPEC 4.5: a sound "holds one or more lines"');

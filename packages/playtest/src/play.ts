@@ -291,6 +291,19 @@ export function soundsCompared(game: GameIr, events: ReadonlyMap<string, number>
   throw new Error(`${game.title} has sounds, and agreed without one being played`);
 }
 
+/**
+ * The sounds an agreement says too little about, or "". One cut off in every run has a tail
+ * that no ROM was held to, and the frames agreed all the same.
+ */
+export function unheardSounds(game: GameIr, events: ReadonlyMap<string, number>): string {
+  const names = game.sounds.map(({ name }) => name);
+  const silent = names.filter((name) => !events.has(`played: ${name}`));
+  const cut = names.filter((name) => !silent.includes(name) && !events.has(`finished: ${name}`));
+  const list = (what: string, which: readonly string[]) =>
+    which.length > 0 ? [`${what}: ${which.map((name) => `"${name}"`).join(', ')}`] : [];
+  return [...list('never started', silent), ...list('never heard to its end', cut)].join('; ');
+}
+
 export interface SoakResult extends RunResult {
   readonly runs: number;
 }
@@ -333,7 +346,8 @@ export function formatFailure(failure: Failure): string {
   return [
     `${failure.title}: the ROM and the interpreter disagree on frame ${failure.frame}`,
     `  run:   ${run.name}, from seed ${run.seed} planned for ${run.budget} frames`,
-    `  again: npm run playtest -- --seed ${run.seed} --frames ${run.budget} <the game's .p1>`,
+    // `npm run variants` plans for 0 frames, which this command refuses. 1 plans the same runs.
+    `  again: npm run playtest -- --seed ${run.seed} --frames ${run.budget || 1} <the game's .p1>`,
     `  start: ${start}`,
     ...(run.powerOn ? [`  power-on: ${formatSticks(run.powerOn)}`] : []),
     `  input: ${formatInput(failure.input)}`,
