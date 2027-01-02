@@ -7,9 +7,9 @@
  * leaked in" is the kind of property that erodes one convenient field at a time.
  */
 
-import type { Direction, Edge, MoveAxes, Spacing, Span } from '@player1dsl/parser';
+import type { Direction, Edge, MoveAxes, SoundKind, Spacing, Span } from '@player1dsl/parser';
 
-export type { Direction, Edge, MoveAxes, Spacing } from '@player1dsl/parser';
+export type { Direction, Edge, MoveAxes, SoundKind, Spacing } from '@player1dsl/parser';
 
 /**
  * `int8` is two's complement in one byte, and its `initial` is the SIGNED value
@@ -208,6 +208,35 @@ export type MoveSource =
   | { readonly kind: 'control'; readonly control: string; readonly speed: number }
   | { readonly kind: 'velocity'; readonly vx: string; readonly vy: string };
 
+// --- sound -----------------------------------------------------------------
+
+/** One line of a sound, as written. Both sides work its frames out for themselves (TRUTH-4). */
+export interface SoundLineIr {
+  readonly kind: SoundKind;
+  /** 0 to 31, and higher is higher. The chip counts the other way: that is the lowering's job. */
+  readonly pitch: number;
+  /** Null without `to`. */
+  readonly toPitch: number | null;
+  /** 1 to 15. */
+  readonly volume: number;
+  readonly fading: boolean;
+  /** 1 to 60. */
+  readonly frames: number;
+  /** Where this was written. See the note on ActorIr.span. */
+  readonly span: Span;
+}
+
+/** `sound NAME [channel 0 or 1]:`. What its lines mean, frame by frame, is SPEC 4.5. */
+export interface SoundIr {
+  readonly name: string;
+  /** 0 when the source does not say. */
+  readonly channel: 0 | 1;
+  /** In the order written, which is the order they are heard in. */
+  readonly lines: readonly SoundLineIr[];
+  /** Where this was written. See the note on ActorIr.span. */
+  readonly span: Span;
+}
+
 /** A movement rule, resolved to the actor and bounds it names. */
 export interface MoveRule {
   readonly kind: 'move';
@@ -278,8 +307,17 @@ export interface LoseLifeRule {
   readonly variable: string;
 }
 
+/** `play hop`. Never in `every frame` (E261), and never two on one channel in one rule (E256). */
+export interface PlayRule {
+  readonly kind: 'play';
+  /** The name of one of the game's `sounds`. */
+  readonly sound: string;
+  /** Where this was written. See the note on ActorIr.span. */
+  readonly span: Span;
+}
+
 export type RuleAction =
-  MoveRule | AddRule | LoseLifeRule | AssignRule | TrafficRule | HopRule | ReturnRule;
+  MoveRule | AddRule | LoseLifeRule | AssignRule | TrafficRule | HopRule | ReturnRule | PlayRule;
 
 export interface EveryFrameIr {
   readonly actions: readonly RuleAction[];
@@ -333,15 +371,29 @@ export interface WhenReachesIr {
 }
 
 /**
- * `when frogs run out:` and its one action, `game over color red until joystick1 fires`
- * (E249). Both are here, and neither is a `RuleAction`: nothing else may end a game. When it
- * fires and what a game over does, frame by frame, is SPEC 4.3.
+ * `when frog hops:`. Fires on each frame a hop moves the crosser, up, down or sideways, after
+ * `every frame` and before `reaches`. It holds only `play` (E264).
+ */
+export interface WhenHopsIr {
+  /** The crosser. */
+  readonly actor: string;
+  readonly plays: readonly PlayRule[];
+  /** Where this was written. See the note on ActorIr.span. */
+  readonly span: Span;
+}
+
+/**
+ * `when frogs run out:`, the sounds it plays, and then `game over color red until joystick1
+ * fires` (E249). The game over is no `RuleAction`: nothing else may end a game. When it fires
+ * and what a game over does, frame by frame, is SPEC 4.3.
  */
 export interface WhenRunOutIr {
   /** The name the lives were declared with. */
   readonly lives: string;
   /** The state that holds them: `<name>_lives`. */
   readonly variable: string;
+  /** The sounds of the end, in the order written. Most games have none. */
+  readonly plays: readonly PlayRule[];
   /** What the background of the lives' band turns, resolved from the palette. */
   readonly color: number;
   /** Whose fire button starts the next game (E702 for any other control). */
@@ -364,6 +416,10 @@ export interface GameIr {
   readonly touches: readonly WhenTouchesIr[];
   /** Lane events: `when CROSSER reaches LANE`. */
   readonly reaches: readonly WhenReachesIr[];
+  /** In the order written. Some rule plays each of them (E259). */
+  readonly sounds: readonly SoundIr[];
+  /** `when CROSSER hops`, or null. At most one (E263). */
+  readonly hops: WhenHopsIr | null;
   /** How the game ends, or null. Not null exactly when the scene has lives (E247). */
   readonly runOut: WhenRunOutIr | null;
   readonly variables: readonly Variable[];
