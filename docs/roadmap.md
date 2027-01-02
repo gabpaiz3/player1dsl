@@ -126,6 +126,9 @@ rather than describe. The second game,
 `rally`, now exists. The user has put coordinate semantics after its phase F, and the reference
 after that.
 
+**Lane crossing is the first genre to pass all five checks**, on 2027-01-01, with
+`examples/frog-crossing`. The fixed shooter is next, and begins with its design.
+
 Everything from here is widening the language. The order, and the five checks that make a genre
 count as working, are in
 [superpowers/specs/2026-12-19-five-genres-design.md](superpowers/specs/2026-12-19-five-genres-design.md).

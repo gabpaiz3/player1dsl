@@ -34,11 +34,22 @@ The fourth is the one a single example cannot show. On 2026-09-07, four scenes e
 from `tank-arena.p1` gave a balanced ledger, a passing budget, a 262-line frame and a wrong
 picture, with no diagnostic. (All four are since dealt with: three render correctly and one is
 refused.) Progress is the number of genres passing all five checks, not the number of features
-merged. **By that measure no genre has passed yet.** `tank-arena` and
+merged. **By that measure one genre has passed: lane crossing, on 2027-01-01**, as the
+[section below](#how-frog-crossing-does) shows. `tank-arena` and
 `rally` pass check 3 in seeded soaks. `rally` passes check 5 since 2026-12-20: equal players get an even
 game at both skill levels and skill decides it, on the ROM. Before that day's change of serve it
 failed, because nobody could return its first serve and the left started every game a point ahead. Check 4 needs variants, from the generator or from
 someone other than the genre's builder.
+
+### How frog-crossing does
+
+| Check | Evidence, 2027-01-01 | What it does not show |
+|---|---|---|
+| 1. It plays | `frog-golden-coverage.test.ts`: one script crosses twice, loses three lives, reaches the game over, starts again and crosses. The user played the build before the power-on frame fix, and said that it plays well | Nobody has played the build since that fix, which changes only the first frame |
+| 2. It holds its frame | `playtest-lives-frog-soak.test.ts`: 2,000 seeded frames of `frog-lives.p1`, which builds the same ROM. `power-on-frame.test.ts` has the first frame | |
+| 3. It matches its source | The same soak, on every frame. In the review of #76 a second model, written from the spec and the `.p1`, also matched all 199 frames of the golden | The soak's interpreter reads the checked IR and the ledger's band lines, so it inherits an error in either. The second model did not, but it took one strobe offset from our emulator, and it is not in the repository |
+| 4. It generalises | `npm run variants -- examples/frog-crossing/frog-crossing.p1 --count 10 --seed 1 --frames 2000`: of 40 variants 27 agree over 2,000 frames each, 13 are refused and none fails. One that agrees has also ended a game and started the next, with 262 lines on every frame | It edits one road's numbers, art and rules. It is not a different game written by another author |
+| 5. Skill decides it | For one player the question is [another](2026-12-19-lane-crossing-design.md#when-it-counts-as-working), approved on 2026-12-20: a better player completes a larger share of its attempts, and one who never moves scores nothing. `npm run simulate`, 400 games a player at seeds 1 and 2: the strong player crosses on 12.5% of its attempts and the beginner on 0.1% and 0.2%. The difference is 12.5 points (95% interval 10.7 to 14.3) and 12.4 (10.6 to 14.2). One who never moves scores nothing in 60 seconds | How hard the game is for people. The skills are guesses, and the shares are low. With no delay and no error the same player crosses 99.9% of the time, which shows that the road can be crossed and not that it is fair |
 
 ## The playtester
 

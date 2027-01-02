@@ -832,7 +832,7 @@ deliberately.
 [The five-genres design](superpowers/specs/2026-12-19-five-genres-design.md) has a different order
 for the example games, with `frog-crossing` and `space-swarm` before `brick-breaker`, and five
 checks for when a genre works. On 2026-12-19 the user approved the four checks; simulated players as the fifth check; genres 3 to 5 in the order lane crossing, fixed shooter, brick breaker; and building them the same way as before: a separate builder for each, an independent review of each pull request, and a merge only on green CI. So for the example games
-that order replaces the one above.
+that order replaces the one above. `frog-crossing` passes all five checks since 2027-01-01.
 
 ## 13. Confirmed implementation decisions
 

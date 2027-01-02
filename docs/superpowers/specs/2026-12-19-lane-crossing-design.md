@@ -312,7 +312,7 @@ Each phase is one branch with an independent review, and updates `SPEC.md` for w
 | D | Rules: wrapping traffic, hops, `reaches`, `returns` | The lowering and its cycle tests can run beside C. Its behaviour tests need C |
 | E | `examples/frog-crossing`, behaviour tests from the trace, and a Stella review with the user | After C and D. **Done 2026-12-31:** the user played it in Stella and said it looks good. **Changed 2027-01-01:** the example has three lives and a game over, and its long behaviour tests play the two-counter fixture |
 | F | The playtester's interpreter, its input plans and the variants | Written from this document and not from the compiler, by someone other than C's and D's builder. Today's plans hold a direction for long runs, which is one hop each. **Done 2026-12-21:** the interpreter, the lane geometry and the hop plans were built by a builder who saw neither the compiler's lanes code nor its emitted assembly, and agree with the ROM on every frame of the surface and reference fixtures and every named variant; 17 ROM edits and 9 interpreter mutants are each caught. `npm run variants` plays edited games |
-| G | The golden, and a simulated player for the fifth check | After E and F, and after the lives work, so that both are made from the finished game |
+| G | The golden, and a simulated player for the fifth check | After E and F, and after the lives work, so that both are made from the finished game. **Done 2027-01-01:** a golden of 199 frames (#76), and `npm run simulate` for one player on a road (#77). The five checks are answered in [the five-genres design](2026-12-19-five-genres-design.md#how-frog-crossing-does) |
 
 **`tank-arena` and `rally` must stay byte-identical throughout.**
 
@@ -322,7 +322,8 @@ The five checks apply, with one change to the fifth. The fifth is "equal players
 decides the result", and this game has one player. Proposed for a one-player game: **a better
 simulated player completes a larger share of its attempts, and one who never moves scores nothing.**
 An attempt ends in a crossing or a squash. They are counted from the rules firing and not from the
-display, which wraps at ten. Phase G chooses how many frames make the answer reliable.
+display, which wraps at ten. Phase G chooses how many frames make the answer reliable. *Settled 2027-01-01:* 400
+games of three lives for each player, chosen on a road of its own before the first run on the example.
 
 Variants for the fourth check, each changing a rule, a shape or the layout: fewer and more lanes, a lane with no traffic in the middle, all
 traffic one way, taller art, other speeds and copies, and no counters.
@@ -331,7 +332,11 @@ traffic one way, taller art, other speeds and copies, and no counters.
 
 - **The game has no ending**, so "play it to a score" is the bar for now. *Settled 2027-01-01: three lives, then a game over.*
 - **Wide traffic may be unfair.** Three medium copies at speed 3 may leave gaps nobody can cross. The
-  simulated player can measure that.
+  simulated player can measure that. *Measured 2027-01-01:* nobody is shut out. The same player with no delay and no
+  error crosses 99.9% of the time. In the example the lane of three medium copies moves at speed 1, and is the
+  hardest: the strong player is squashed on a little over half of its hops into it. At speed 3, which is what this
+  risk names, the review of #79 played the ROM at seed 1, each game cut at 3,000 frames: the player with no delay and
+  no error crossed on 422 of 423 attempts in 25 games, and the strong one on 5 of 185 in 60 games. So it can be crossed, but is far harder for a player who is slow and makes errors.
 - **Coordinate semantics.** The plan was to fix them before a third game. This one states no `y`, so I
   recommend not waiting. They still come before the language reference.
 
