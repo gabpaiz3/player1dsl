@@ -6,7 +6,8 @@
 #
 # It leaves whoever is using the computer alone: Stella opens without taking the
 # keyboard, goes behind every other window, and keeps its settings in a folder of its
-# own, because it saves every option on its command line for the next time it is run.
+# own, because it saves every option on its command line for the next time it is run. It
+# is silent too: nobody can see which window a sound comes from.
 param(
   [Parameter(Mandatory=$true)][string]$Rom,
   [Parameter(Mandatory=$true)][string]$Out,
@@ -35,12 +36,13 @@ $quoted = { param($path) '"' + $path.Trim('"') + '"' }
 $settings = Join-Path ([System.IO.Path]::GetTempPath()) ("p1-stella-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $settings | Out-Null
 $p = $null
-# However this ends, an interruption included, no window and no folder is left behind.
+# However this ends, an interruption included, no window and no folder is left behind,
+# unless PowerShell itself is killed.
 try {
   $activation = $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN
   $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN = "1"
   try {
-    $p = Start-Process -FilePath $Stella -PassThru -ArgumentList (@("-basedir",(& $quoted $settings),"-fullscreen","0","-tia.zoom","3") + $Extra + @((& $quoted $Rom)))
+    $p = Start-Process -FilePath $Stella -PassThru -ArgumentList (@("-basedir",(& $quoted $settings),"-fullscreen","0","-tia.zoom","3","-audio.enabled","0") + $Extra + @((& $quoted $Rom)))
   } finally { $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN = $activation }
 
   # An exited process has no handle at all, which is not the same as zero.
@@ -84,6 +86,9 @@ try {
   $g.Dispose(); $bmp.Dispose()
   if (-not $p.HasExited) { $p.CloseMainWindow() | Out-Null; Start-Sleep -Seconds 1 }
   Write-Output "PrintWindow=$ok  ${w}x${h}  lit samples=$lit  -> $Out"
+} catch {
+  Write-Output "FAILED: $_"
+  exit 1
 } finally {
   if ($p -and -not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
   Remove-Item -Recurse -Force -LiteralPath $settings -ErrorAction SilentlyContinue
