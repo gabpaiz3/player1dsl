@@ -159,6 +159,33 @@ describe('collide-playfield: where a RESP0 strobe puts P0', () => {
 });
 
 /**
+ * Which pixels a player two or four times as wide collides on.
+ *
+ * MEASURED IN STELLA 7.0c, 2027-01-01: the card's 32 bands are blue, red, red, blue in every
+ * four, which is a player that starts on the pixel after its position. Until that day ours were
+ * blue, blue, red, red in every four: a position late to touch, and a position late to let go.
+ */
+describe('collide-wide: where a wide player touches the playfield', () => {
+  const TOUCHED = 0x46;
+  const APART = 0x86;
+
+  it('touches and lets go where Stella has it, in all 32 bands', () => {
+    const machine = new Machine(romFor('collide-wide'));
+    machine.runFrame();
+    machine.runFrame();
+    const frame = machine.runFrame({ trace: true });
+    const answers = (frame.writes ?? [])
+      .filter((w) => w.register === COLUBK && w.value !== BLACK)
+      .map((w) => w.value);
+    expect(frame.scanlines).toBe(262);
+    expect(answers).toHaveLength(32);
+    const four = [APART, TOUCHED, TOUCHED, APART];
+    const bands = Array.from({ length: 8 }, (_, i) => answers.slice(4 * i, 4 * i + 4));
+    expect(bands).toEqual(Array.from({ length: 8 }, () => four));
+  });
+});
+
+/**
  * Does positioning a SECOND object displace the first?
  *
  * MEASURED IN STELLA, 2026-09-12, and our model is wrong about it.
