@@ -1,7 +1,8 @@
 # The fourth game: a fixed shooter (`space-swarm`) — design
 
-**Status: draft, for the user's approval.** On 2027-01-01 the user chose a swarm of **24, with 12 as
-the fallback**. Nothing is built until this document is approved.
+**Status: approved by the user on 2027-01-02**, with the three rules it loosens. They had chosen a swarm of
+**24, with 12 as the fallback** the day before. Phase A comes first. The plan for the phases after it is
+written once its ROM has been measured, because it can change them.
 
 Nothing here has been measured for this game. Numbers marked *derived* are arithmetic from costs that
 other kernels measured. Phase A measures them, and can change the design before any compiler work.
@@ -245,7 +246,7 @@ that blinks is never the quiet answer (LANG-5).
   marches with no `land` rule; one in a game with no lives, whose end nothing would show.
 - More rows than the lines allow, the 20 clear lines above the ship included, with the count in the message.
 
-## Rules this loosens, which need your yes
+## Rules this loosens, approved with this document
 
 - **`game over` may also be in a `land` rule.** Today only `run out` may hold it (`E249`).
 - **`digits 2` is accepted**, where it stands alone in its band. Today it is always refused (`E217`).
@@ -278,7 +279,7 @@ pushed before the first run on the example (TRUTH-7).
 Variants for the fourth check: fewer rows, fewer in a row, other art and colours, other speeds, a digit for the
 lives, and waves that do not get faster.
 
-## Calls made here, for you to change
+## Calls made here, shown to the user with the design
 
 1. The swarm speeds up as it shrinks.
 2. Every raider is worth one point, and the score goes back to 00 after 99.
