@@ -35,7 +35,7 @@ is its guide.
 
 ## What exists
 
-3412 tests across 125 files (67 of them skipped where DASM has not been run), regenerated from
+3443 tests across 128 files (67 of them skipped where DASM has not been run), regenerated from
 the suite's JSON report on 2027-01-02, when the playtester learned sound. It had said 3263 across 121 when sound was
 first played, 3159 across 118 when sound was first read and checked and its review met, 2937 across 114 when an
 agent got a command to look at a game with, 2772 across 111 when a
@@ -186,7 +186,7 @@ interpreter to a ROM.
 | `playtest-sound-refused.test.ts` | 19 | The forms of sound SPEC gives no meaning, each alone in an IR made by hand, refused with its whole message: a play in `every frame`, of no sound, or second on a channel in one rule; a name given twice, no lines, a slide of one frame, a number either side of its range; a `hops` rule about nothing that hops. Both fixtures played |
 | `playtest-sound-rom.test.ts` | 34 | The six registers beside the interpreter: each kind, pitch and volume taken for its own number and no other, silence by volume alone, only the bits the chip reads, and the report's words; a game with no sound held to silence on each channel. Then `sounds.p1` with its sounds played by assembly written by hand (`support/playtest-sound.ts`), a second player beside the compiler's: every planned run agrees, twelve faults in that assembly and four in the interpreter are each caught, and a ROM with no sound at all; and an agreement in which no sound was played refused |
 | `playtest-sound-input.test.ts` | 7 | The plan for both games with sound hearing every sound to its end and the silence after, from three seeds; and no such run for a sound that is always cut off |
-| `playtest-sound-variants.test.ts` | 54 | The variants of a game with sound, with no ROM: one line changed by each edit, a sound taken out with every play of it, each drawn edit always a change and never refused but for `E256`; what `hop` holds in nine named variants, worked out by hand; every named variant's plan hearing all its sounds; a code for each refused one |
+| `playtest-sound-variants.test.ts` | 56 | The variants of a game with sound, with no ROM: one line changed by each edit, a sound taken out with every play of it, each drawn edit always a change and never refused but for `E256`; what `hop` holds in nine named variants, worked out by hand; every named variant's plan hearing all its sounds; a code for each refused one |
 | `playtest-sound-soak.test.ts` | 2 | 2,000 frames of each game with sound from one seed, on the compiler's ROMs, with every sound heard to its end |
 | `playtest-sound-variants-rom.test.ts` | 14 | The twelve named variants of a game with sound, each agreeing on the compiler's ROM of it, two slides through half a pitch among them; and those two failing, on the frame and about the pitch, where the table has a half rounded down |
 | `playtest-sound-known-positives.test.ts` | 11 | Edits of the compiler's ROMs with sound, each caught on a run that agrees without it, with the sound and frame expected worked out from the design: a play dropped from each kind of rule, a play on the other channel, a sound a frame too long, a restart that keeps one or both channels, and the hop's flag never cleared |
