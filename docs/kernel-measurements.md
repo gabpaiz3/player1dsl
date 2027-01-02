@@ -2170,6 +2170,48 @@ The worst vertical blank is not the fullest swarm. It is one that drops while a 
   pixel 128 to 132, and 96 to 100. So `ENAM1` is stored on cycle 27, at pixel 10, and the ghost is over before it. A copy of the ROM that
   stores it in the blank should show the ghost, and our emulator should show it in neither.
 
+### Barriers
+
+Risk 8, tried after the other seven, in a file of its own:
+[`swarm-barriers.asm`](../examples/space-swarm/reference/swarm-barriers.asm), which is `swarm.asm` and what barriers add.
+**These predictions were written and committed before it was first assembled.**
+
+**Where they stand:** lines 148 to 155 of the swarm's space, so that a shot, which appears on lines 156 to 159, appears under them.
+
+| | First pixel of each | As an authored x | Between them | Right half |
+|---|---|---|---|---|
+| 4 | 24, 56, 88, 120 | 21, 53, 85, 117 | 16 | mirrored |
+| 3 | 36, 72, 108 | 33, 69, 105 | 20 | repeated |
+| 2 | 48, 96 | 45, 93 | 32 | mirrored |
+| 1 | 72 | 69 | | repeated |
+
+Each set is centred on the screen. The other ways of spacing them were ruled out by the playfield. Repeated, `PF0`'s four blocks are
+in the middle of the screen, and four barriers need a fifth store. Mirrored, `PF2` is the last thing drawn in the left half and the first
+in the right, so a barrier in the middle would need it stored on the one cycle between, which our emulator does not model.
+
+Predicted:
+
+| | First estimate | Predicted |
+|---|---|---|
+| A line of a barrier, with the shot, the bomb and both halves | | **61 cycles** of 76, every line alike |
+| Its stores end on | | `ENABL` 7, `ENAM1` 14, `COLUPF` 23, `PF1` 29, `PF2` 35, `PF1` again 41, `PF2` again 50 |
+| How near they come to what they must not touch | | `PF2` again, at pixel 79, is the nearest: 7 pixels after the second barrier, 9 before the third |
+| The line after them | | 39 cycles |
+| RAM | 16 bytes | 17 more: 67, and 2 of stack |
+| ROM | | about 330 bytes more for their lines, 190 for their rules and 96 of tables |
+| The swarm's rows and drops | none lost, perhaps | **none lost**: in play the ship is placed by line 142 |
+| Vertical blank | | about 25 cycles more in play, and about 110 on a frame that lands |
+| Overscan, both hitting a barrier in one frame, each in the last place looked | | about 650 cycles, and about 790 for the last raider, a bomb on a barrier and a new wave: 11 lines of 30 |
+
+**One right answer.** The shot moves 4 lines a frame and is 4 tall, and the bomb moves 3 at most and is as tall. So neither passes over a line
+without touching it, and the first block met is the lowest row touched for the shot and the highest for the bomb. Two blocks beside each other are
+met at once, and the left one goes. Found by looking where the thing is, in the barriers as they were drawn. So both can find the same block.
+Nothing touches a barrier and a raider, or a barrier and the ship, in one frame: 4 clear lines or more are between them.
+
+**On the frame that lands** the three lines that place the ship come as late as line 150, and cannot draw a barrier too. The 2 rows
+of blocks they can reach have to go. They go for good, as if trampled: if only the picture left them out, they would come
+back a frame later when the shot that clears the lowest row saves the game.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
