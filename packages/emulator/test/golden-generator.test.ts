@@ -287,6 +287,23 @@ describe('npm run golden', { timeout: 30_000 }, () => {
 });
 
 /**
+ * A script with no frames and a trace that was emptied are alike, and the run used to
+ * call them unchanged and exit 0.
+ */
+describe('npm run golden, for a game that plays no frames', { timeout: 30_000 }, () => {
+  it.each([
+    ['rally', { rallyFrames: [] }],
+    ['frog-crossing', { frogFrames: [] }],
+  ])('never takes an emptied trace of %s for unchanged, or records it', (name, none) => {
+    writeFileSync(join(dir, `${name}.trace`), '');
+    expect(run([], none)).toBe(1);
+    expect(said.join('\n')).toContain(`${name} plays no frames`);
+    expect(() => run([`--record-${name}`], none)).toThrow(`${name} plays no frames`);
+    expect(inDir(`${name}.trace`)).toBe('');
+  });
+});
+
+/**
  * The same guards for the second golden the compiler makes. Each is driven again
  * rather than taken on trust: what the two share is shared by a parameter, and a
  * parameter that went missing would leave frog-crossing with rally's gate, or with

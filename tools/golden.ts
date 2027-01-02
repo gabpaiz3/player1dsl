@@ -228,9 +228,10 @@ function checkOrRecord(job: Job): Outcome {
     return uncheckable(`${golden.source}, played with ${golden.input}`, messageOf(cause));
   }
 
-  const self = compareGolden(frames, frames);
-  if (self.length > 0) {
-    const why = `${golden.name} fails against itself: ${self[0]?.detail}`;
+  // No frames would match an emptied trace, and call it unchanged.
+  const [late] = compareGolden(frames, frames);
+  if (late || frames.length === 0) {
+    const why = `${golden.name} ${late ? `fails against itself: ${late.detail}` : 'plays no frames'}`;
     if (record) throw new Error(why);
     return uncheckable(golden.source, why);
   }
@@ -268,7 +269,7 @@ function checkOrRecord(job: Job): Outcome {
     return refuse(
       `still differs: ${firstLine(where)}`,
       pressed
-        ? `The trace or ${golden.input} has changed, not the compiler. First of ${found.length}:`
+        ? `The trace or ${golden.input} has changed, not the compiler. First of ${found.length}; others may have another cause:`
         : `The compiler no longer does what it recorded. First of ${found.length}:`,
       `  ${where}`,
       'Find out why before anything else. If the change is intended, read docs/testing.md,',
