@@ -32,7 +32,7 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-2769 tests across 111 files (59 of them skipped where DASM has not been run), regenerated from
+2771 tests across 111 files (59 of them skipped where DASM has not been run), regenerated from
 the suite's JSON report on 2027-01-01, when a simulated player learned to cross a road. It had said 2692 across 110 when
 frog-crossing got its golden, 2576 across 108 when a game too big for the
 cartridge was refused and a review's findings were met, 2521 across 107 when the frame after power-on was put right, 2471
