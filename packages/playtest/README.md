@@ -414,8 +414,8 @@ pairs: how many lives, icons or a digit, where they are, and the game over's col
 
 A game with sound has ten more named variants and six more refusals, and seven more edits in its pairs:
 another kind, pitch, slide, volume, length or channel, and a sound taken out with its `play`. The named
-ones are written for `tests/fixtures/p1/sounds.p1`. A game with sound and no lanes has pairs of the sound
-edits alone.
+ones are written for `tests/fixtures/p1/sounds.p1`. A game with sound and no lanes has pairs
+of the sound edits alone, and keeps whichever named variants find something to edit.
 
 ## Games the compiler once got wrong
 

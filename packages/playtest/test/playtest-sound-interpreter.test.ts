@@ -49,6 +49,7 @@ const {
   crossed: CROSSED,
   lost: LOST,
   thud: THUD,
+  knock: KNOCK,
   wall: WALL,
   miss: MISS,
 } = WORKED;
@@ -84,6 +85,7 @@ describe('each frame of a sound', () => {
     ['crossed', lanes, BELOW_GOAL, press('up'), false, 1, CROSSED],
     ['lost', lanes, LAST_LIFE, still, true, 1, LOST],
     ['thud', lanes, LAST_LIFE, still, true, 0, THUD],
+    ['knock', field, {}, still, true, 1, KNOCK],
     ['wall', field, AT_TOP, still, false, 1, WALL],
     ['miss', field, AT_LEFT, still, false, 1, MISS],
   ] as const)('%s', (_, game, from, sticks, hit, number, wanted) => {
