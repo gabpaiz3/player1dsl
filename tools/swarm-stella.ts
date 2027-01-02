@@ -1,5 +1,5 @@
 /**
- * Hold `examples/space-swarm/reference/swarm.asm` to Stella, pixel by pixel. It does not run Stella.
+ * Hold `swarm.asm` and `swarm-barriers.asm` of `examples/space-swarm/reference/` to Stella, pixel by pixel. It does not run Stella.
  *
  *   npx tsx tools/swarm-stella.ts write [group]      ROMs, one state each, to build/stella/swarm/
  *   npx tsx tools/swarm-stella.ts compare [group]    the stills beside them
@@ -21,6 +21,7 @@
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import {
+  barriersRom,
   type Edit,
   expectedPicture,
   FIRST_LINE,
@@ -31,6 +32,7 @@ import {
   type SwarmState,
   staged,
   swarmRom,
+  whole,
 } from '../packages/emulator/test/support/swarm.ts';
 import { STELLA_NTSC } from '../packages/playtest/src/look-palette.ts';
 import { FIRST, hex, LAST, readStill, WIDTH } from './stella-still.ts';
@@ -253,7 +255,80 @@ const scores: readonly Still[] = SCORES.map((scoreX) => ({
   set: { SCORE_X: scoreX },
 }));
 
-const ALL: readonly Still[] = [...lines, ...ghosts, ...bad, ...places, ...patterns, ...scores];
+/** One to four barriers, the shot and the bomb on every line of them, and blocks missing every way. */
+const blocks = (count: number, row: (r: number, barrier: number) => number) =>
+  [0, 1, 2, 3].map((r) => Array.from({ length: count }, (_, i) => row(r, i)));
+const barriers: readonly Still[] = [
+  ...[1, 2, 3, 4].flatMap((count): Still[] => {
+    const still = (name: string, state: Partial<SwarmState>): Still => ({
+      name: `barriers-${count}-${name}`,
+      state: { ...START, swarmX: 20 + count, shipX: 30 * count, ...state },
+    });
+    return [
+      // Every other block, and the ones between: each is lit beside ones that are not.
+      {
+        ...still('even', { barriers: blocks(count, (r) => [5, 10][r % 2] ?? 0), shotX: 12 }),
+        ...ALWAYS,
+      },
+      {
+        ...still('odd', {
+          barriers: blocks(count, (r) => [10, 5][r % 2] ?? 0),
+          shotX: 75,
+          bombX: 110,
+        }),
+        ...ALWAYS,
+      },
+      still('whole', { barriers: whole(count), shotX: 40, shotY: 143, bombX: 84, bombY: 146 }),
+      // No two barriers alike, so that a store that comes early or late shows.
+      {
+        ...still('mixed', {
+          barriers: blocks(count, (r, i) => [1, 8, 6, 15, 0][(r + i) % 5] ?? 0),
+        }),
+        ...EVERY_OTHER,
+      },
+    ];
+  }),
+  // The four lowest places of the swarm, which tramples the rows of blocks that it reaches.
+  ...LOW.map(
+    ({ alive, swarmY }, i): Still => ({
+      name: `barriers-landed-${4 - i}`,
+      state: { ...START, alive, swarmY, shipX: 134, shotX: 45, bombX: 90, barriers: whole(4) },
+      ...ALWAYS,
+    }),
+  ),
+  {
+    name: 'bad-barriers',
+    state: { ...START, barriers: blocks(4, (_, i) => (i % 2 === 0 ? 15 : 0)) },
+    edits: [
+      [
+        `    bit $80                 ; 47
+    sta FOURTH              ; 50
+    lda #0
+    sta CLEAR1              ; 55
+    sta CLEAR2              ; 58
+.blocks2
+`,
+        `    bit $80
+    bit $80
+    bit $80
+    sta FOURTH              ; 56
+.blocks2
+`,
+      ],
+    ],
+    fault: 'the third barrier missing on its fourth line: PF2 is stored 6 cycles late',
+  },
+];
+
+const ALL: readonly Still[] = [
+  ...lines,
+  ...ghosts,
+  ...bad,
+  ...places,
+  ...patterns,
+  ...scores,
+  ...barriers,
+];
 
 const DIRECTORY = 'build/stella/swarm';
 const COLOURS = STELLA_NTSC.map(hex);
@@ -283,7 +358,12 @@ if (chosen.length === 0) throw new Error(`no still begins with ${group}`);
 if (what === 'write') {
   mkdirSync(DIRECTORY, { recursive: true });
   for (const still of chosen) {
-    const { rom } = swarmRom({ ...staged(still.state), ...still.set }, still.edits);
+    const { state } = still;
+    const set = { ...staged(state), ...still.set };
+    const count = state.barriers?.[0]?.length;
+    const { rom } = count
+      ? barriersRom(count, set, still.edits, state.barriers)
+      : swarmRom(set, still.edits);
     writeFileSync(`${DIRECTORY}/${still.name}.bin`, rom);
   }
   console.log(`${chosen.length} ROMs in ${DIRECTORY}`);

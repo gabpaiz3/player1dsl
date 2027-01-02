@@ -431,21 +431,20 @@ Prepare
     ldy ship_x
     lda Place-5,y
     sta ship_pos
-    ; The plain lines above the barriers, 5 or more in play. With none left the
-    ; swarm has landed, and tramples rows of blocks until there is one.
+    ; The plain lines above the barriers, 5 or more in play. A swarm that has
+    ; landed can reach lower, and then tramples rows of blocks until there is one.
     ldx #0
-    lda #BARRIER_LINE-3
+    lda bottom
+    cmp #BARRIER_LINE-3
+    bcc .roomAbove
+    inx
+    cmp #BARRIER_LINE-1
+    bcc .roomAbove
+    inx
+.roomAbove
+    lda LinesAbove,x
     sec
     sbc bottom
-.trample
-    beq .oneRow
-    bpl .roomAbove
-.oneRow
-    clc
-    adc #2
-    inx
-    bne .trample
-.roomAbove
     sta below_count
     stx first_row
     txa
@@ -1017,7 +1016,9 @@ RowGap subroutine
     lda #36
     sta TIM64T
     lda over
-    bne .rulesDone
+    beq .rules
+    jmp .rulesDone
+.rules
 
     ; The shot hits a raider. The latch says that it did, and the shot's line
     ; and x say which: it is shorter than a gap and narrower than a space.
@@ -1510,6 +1511,8 @@ BlockBit
     .byte $10,$20,$40,$80,$80,$40,$20,$10
     .byte $08,$04,$02,$01,$01,$02,$04,$08
     .byte $10,$20,$40,$80,$00,$00,$00,$00
+LinesAbove
+    .byte BARRIER_LINE-3,BARRIER_LINE-1,BARRIER_LINE+1
 TablesEnd
 
     org $FFFC

@@ -44,6 +44,7 @@ export const ROM_SOURCES: Readonly<Record<string, string>> = {
   'lanes-no-hud': 'examples/frog-crossing/reference/lanes-no-hud.asm',
   'lanes-spare-above': 'tests/fixtures/lanes/spare-above.asm',
   swarm: 'examples/space-swarm/reference/swarm.asm',
+  'swarm-barriers': 'examples/space-swarm/reference/swarm-barriers.asm',
 };
 
 /**

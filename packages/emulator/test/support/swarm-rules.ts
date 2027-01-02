@@ -1,4 +1,16 @@
-import { bottomOf, CANNON, NONE, ROWS, SHIP_LINE, START, type SwarmState } from './swarm.ts';
+import {
+  BARRIER_LINE,
+  BARRIER_PIXELS,
+  bottomOf,
+  CANNON,
+  NONE,
+  ROWS,
+  SHIP_LINE,
+  START,
+  type SwarmState,
+  trampledRows,
+  whole,
+} from './swarm.ts';
 
 /**
  * The rules `swarm.asm` plays, written from the design and not from the ROM: what a game's state
@@ -17,7 +29,7 @@ const X_MAX = 134;
 const SPACE_LINES = 168;
 
 export class SwarmRules {
-  state: SwarmState = START;
+  state: SwarmState;
   over = false;
   every = 16;
   private direction = 1;
@@ -25,6 +37,18 @@ export class SwarmRules {
   private bombCount = 0;
   private random = 0xa5;
   private held = true;
+
+  /** With so many barriers, or none, and a bomb that falls so many lines a frame. */
+  constructor(
+    private readonly barriers = 0,
+    private readonly bombSpeed = 2,
+  ) {
+    this.state = this.start();
+  }
+
+  private start(): SwarmState {
+    return this.barriers === 0 ? START : { ...START, barriers: whole(this.barriers) };
+  }
 
   private living(): number {
     return this.columns().length;
@@ -53,7 +77,7 @@ export class SwarmRules {
     this.held = fire;
     if (this.over) {
       if (pressed) {
-        this.state = START;
+        this.state = this.start();
         this.over = false;
         this.every = 16;
         this.random = 0xa5;
@@ -79,6 +103,12 @@ export class SwarmRules {
       } else this.set({ swarmX: this.state.swarmX + 2 * this.direction });
     }
 
+    const trampled = trampledRows(bottomOf(this.state));
+    if (this.state.barriers && trampled > 0) {
+      const barriers = this.state.barriers.map((row, r) => (r < trampled ? row.map(() => 0) : row));
+      this.set({ barriers });
+    }
+
     this.set({ shipX: Math.min(X_MAX, Math.max(X_MIN, this.state.shipX + stick)) });
 
     if (this.state.shotY !== NONE) {
@@ -100,8 +130,8 @@ export class SwarmRules {
         this.set({ bombX: this.state.swarmX + 16 * column + 4, bombY: bottom });
       }
     } else if (dropped && this.state.bombY < bottom) this.set({ bombY: bottom });
-    else if (this.state.bombY + 2 + 4 > SPACE_LINES) this.set({ bombY: NONE });
-    else this.set({ bombY: this.state.bombY + 2 });
+    else if (this.state.bombY + this.bombSpeed + 4 > SPACE_LINES) this.set({ bombY: NONE });
+    else this.set({ bombY: this.state.bombY + this.bombSpeed });
     return this.state;
   }
 
@@ -126,6 +156,27 @@ export class SwarmRules {
         }
       }
     }
+    if (state.barriers) {
+      // Each finds its block in the barriers as they were drawn, and then both go.
+      const bolt = alive.every((row, i) => row === state.alive[i])
+        ? this.block(state.shotX, [3, 2, 1, 0], state.shotY)
+        : null;
+      const egg = this.block(state.bombX, [0, 1, 2, 3], state.bombY);
+      const barriers = state.barriers.map((row, r) =>
+        row.map((blocks, i) =>
+          [bolt, egg].reduce(
+            (left, hit) => (hit && hit.row === r && hit.barrier === i ? left & ~hit.block : left),
+            blocks,
+          ),
+        ),
+      );
+      this.set({ barriers });
+      if (bolt) this.set({ shotY: NONE });
+      if (egg) {
+        this.set({ bombY: NONE });
+        this.bombCount = 0;
+      }
+    }
     if (touches(SHIP_LINE, state.shipX, CANNON, state.bombY, state.bombX)) {
       this.set({ lives: state.lives - 1, shipX: START.shipX, shotY: NONE, bombY: NONE });
       this.bombCount = 0;
@@ -137,9 +188,30 @@ export class SwarmRules {
     if (SHIP_LINE - bottomOf(this.state) < 20 || this.state.lives === 0) this.over = true;
   }
 
+  /** The first block that something at x on line y touches, looking at the rows in this order. */
+  private block(x: number, order: readonly number[], y: number) {
+    if (y === NONE) return null;
+    for (const row of order) {
+      const top = BARRIER_LINE + 2 * row;
+      if (top > y + 3 || top + 1 < y) continue;
+      for (const pixel of [x + 2, x + 3]) {
+        for (const [barrier, first] of (BARRIER_PIXELS[this.barriers] ?? []).entries()) {
+          const column = Math.floor((pixel - first) / 4);
+          if (column < 0 || column > 3) continue;
+          const block = 8 >> column;
+          if (((this.state.barriers?.[row]?.[barrier] ?? 0) & block) !== 0) {
+            return { row, barrier, block };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   private newWave(): void {
     const { swarmX, swarmY, alive } = START;
     this.set({ swarmX, swarmY, alive, shotY: NONE, bombY: NONE });
+    if (this.barriers > 0) this.set({ barriers: whole(this.barriers) });
     this.direction = 1;
     this.marchCount = 0;
     this.bombCount = 0;

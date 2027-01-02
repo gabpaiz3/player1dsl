@@ -42,6 +42,11 @@ export interface SwarmState {
   readonly lives: number;
   /** 0 to 99. */
   readonly score: number;
+  /**
+   * The barriers, in `swarm-barriers.asm` only: four rows from the top down, and in each the blocks of
+   * every barrier from the left, as four bits with the leftmost block highest.
+   */
+  readonly barriers?: readonly (readonly number[])[];
 }
 
 /** What a game starts from, with nothing in the air. */
@@ -65,6 +70,27 @@ export function lowestRow(state: Pick<SwarmState, 'alive'>): number {
 export const bottomOf = (state: Pick<SwarmState, 'alive' | 'swarmY'>): number =>
   state.swarmY + 14 * lowestRow(state) + 8;
 
+// --- The barriers ------------------------------------------------------------------------------
+/** The first of their 8 lines, and the first pixel of each, for one, two, three and four of them. */
+export const BARRIER_LINE = 148;
+export const BARRIER_PIXELS: Readonly<Record<number, readonly number[]>> = {
+  1: [72],
+  2: [48, 96],
+  3: [36, 72, 108],
+  4: [24, 56, 88, 120],
+};
+export const whole = (count: number) => Array.from({ length: 4 }, () => Array(count).fill(15));
+/** How many rows of blocks the ship's placing takes, for the first line below the swarm. */
+export const trampledRows = (bottom: number): number =>
+  Math.max(0, Math.ceil((bottom + 4 - BARRIER_LINE) / 2));
+/** The pixels of a row of blocks that are lit, as the first pixel of each block. */
+export const blockPixels = (row: readonly number[]): number[] =>
+  row.flatMap((blocks, i) =>
+    [0, 1, 2, 3]
+      .filter((column) => (blocks & (8 >> column)) !== 0)
+      .map((column) => (BARRIER_PIXELS[row.length]?.[i] ?? Number.NaN) + 4 * column),
+  );
+
 // --- The art, as it is drawn: top row first. Ours, and typed here a second time on purpose. ---
 const art = (rows: string): number[] =>
   rows
@@ -85,6 +111,7 @@ export const ROWS = [
 ] as const;
 const WHITE = 0x0e;
 const ORANGE = 0x38;
+const BARRIERS = 0xc8;
 /** The ten digits as the compiler's font has them, one byte a line. */
 const DIGITS = [
   '3c6666666666663c',
@@ -104,14 +131,17 @@ export interface PictureOptions {
   readonly scoreX?: number;
   /** The ROM's `Ball`, 256 entries: is the shot, or the bomb, on so many lines below its first? */
   readonly ball?: (index: number) => boolean;
+  /** The game is over, and the band of lives is red. */
+  readonly over?: boolean;
 }
 
 /** The 192 lines by 160 pixels the design asks for, as colour registers' values. */
 export function expectedPicture(
   state: SwarmState,
-  { scoreX = 72, ball = (index) => index < 4 }: PictureOptions = {},
+  { scoreX = 72, ball = (index) => index < 4, over = false }: PictureOptions = {},
 ): Uint8Array {
   const picture = new Uint8Array(WIDTH * LINES);
+  if (over) picture.fill(0x46, 0, WIDTH * SPACE);
   const put = (line: number, pixel: number, colour: number) => {
     if (pixel < 0 || pixel >= WIDTH) throw new Error(`pixel ${pixel} on line ${line}`);
     picture[line * WIDTH + pixel] = colour;
@@ -133,8 +163,24 @@ export function expectedPicture(
   };
 
   for (let i = 0; i < state.lives; i += 1) sprite(2, LIVES_X + 16 * i, CANNON, WHITE);
+  // The playfield and the ball have one colour register, so the shot is in theirs on their lines.
+  const beside = state.barriers ? BARRIER_LINE : SPACE_LINES;
+  for (const [r, row] of (state.barriers ?? []).entries()) {
+    if (r < trampledRows(bottomOf(state))) continue;
+    for (const pixel of blockPixels(row)) {
+      for (let i = 0; i < 8; i += 1) {
+        put(SPACE + BARRIER_LINE + 2 * r + (i >> 2), pixel + (i & 3), BARRIERS);
+      }
+    }
+  }
   // Back to front: the shot, then the bomb, then every sprite over both.
-  block(0, SHIP_LINE, state.shotY, state.shotX, WHITE);
+  block(0, Math.min(SHIP_LINE, beside), state.shotY, state.shotX, WHITE);
+  const drawn = BARRIER_LINE + 2 * trampledRows(bottomOf(state));
+  if (state.barriers) {
+    block(beside, drawn, state.shotY, state.shotX, WHITE);
+    block(drawn, beside + 8, state.shotY, state.shotX, BARRIERS);
+    block(beside + 8, SHIP_LINE, state.shotY, state.shotX, WHITE);
+  }
   block(bottomOf(state), SPACE_LINES, state.bombY, state.bombX, ORANGE);
   for (const [r, row] of state.alive.entries()) {
     const { rows, colour } = ROWS[r] ?? ROWS[0];
@@ -161,10 +207,11 @@ export interface SwarmRom {
 
 /** The ROM with equates set and with text replaced. Each must be there exactly once. */
 export function swarmSource(
-  set: Readonly<Record<string, number>> = {},
+  set: Readonly<Record<string, number | string>> = {},
   edits: readonly Edit[] = [],
+  base: 'swarm' | 'swarm-barriers' = 'swarm',
 ): string {
-  let source = fixtureSource('swarm');
+  let source = fixtureSource(base);
   for (const [name, value] of Object.entries(set)) {
     const line = new RegExp(`^${name}(\\s*)=\\s*\\S+`, 'gm');
     const count = (source.match(line) ?? []).length;
@@ -180,12 +227,97 @@ export function swarmSource(
 }
 
 export function swarmRom(
-  set: Readonly<Record<string, number>> = {},
+  set: Readonly<Record<string, number | string>> = {},
   edits: readonly Edit[] = [],
+  base: 'swarm' | 'swarm-barriers' = 'swarm',
 ): SwarmRom {
-  return assembleSource(swarmSource(set, edits), ROM_SOURCES.swarm ?? '', {
+  return assembleSource(swarmSource(set, edits, base), ROM_SOURCES[base] ?? '', {
     includeDirs: [`${root}/kernels/include`],
   });
+}
+
+/**
+ * Where a column of 4 pixels is in a row's four bytes, which the kernel stores in PF1, PF2, THIRD
+ * and FOURTH: the byte, and the bit. From the TIA's playfield: PF1 runs from bit 7 down, PF2 from
+ * bit 0 up and PF0 from bit 4 up. The right half repeats that with 3 and 1 barriers, and mirrors it
+ * with 4 and 2.
+ */
+function playfieldBit(column: number, count: number): readonly [byte: number, bit: number] {
+  if (column >= 4 && column < 12) return [0, 0x80 >> (column - 4)];
+  if (column >= 12 && column < 20) return [1, 1 << (column - 12)];
+  if (count % 2 === 0) {
+    if (column >= 20 && column < 28) return [3, 0x80 >> (column - 20)];
+    if (column >= 28 && column < 36) return [2, 1 << (column - 28)];
+  } else {
+    if (column >= 20 && column < 24) return [2, 0x10 << (column - 20)];
+    if (column >= 24 && column < 32) return [3, 0x80 >> (column - 24)];
+  }
+  return [0, 0];
+}
+
+/** The barriers as the ROM has them in RAM: 16 bytes. */
+export function barrierBytes(barriers: readonly (readonly number[])[]): number[] {
+  return barriers.flatMap((row) => {
+    const bytes = [0, 0, 0, 0];
+    for (const pixel of blockPixels(row)) {
+      const [byte, bit] = playfieldBit(pixel / 4, row.length);
+      bytes[byte] = (bytes[byte] ?? 0) | bit;
+    }
+    return bytes;
+  });
+}
+function blocksOf(bytes: readonly number[], count: number): number[][] {
+  return [0, 1, 2, 3].map((row) =>
+    (BARRIER_PIXELS[count] ?? []).map((first) =>
+      [0, 1, 2, 3].reduce((blocks, i) => {
+        const [byte, bit] = playfieldBit(first / 4 + i, count);
+        return ((bytes[row * 4 + byte] ?? 0) & bit) !== 0 ? blocks | (8 >> i) : blocks;
+      }, 0),
+    ),
+  );
+}
+
+/**
+ * `swarm-barriers.asm` with so many barriers: the file is for four, and the others are patches.
+ * `blocks` is what a wave starts with.
+ */
+export function barriersRom(
+  count: number,
+  set: Readonly<Record<string, number | string>> = {},
+  edits: readonly Edit[] = [],
+  blocks: readonly (readonly number[])[] = whole(count),
+): SwarmRom {
+  const columns = Array.from({ length: 40 }, (_, column) => playfieldBit(column, count));
+  const rows = (bytes: readonly number[], across: number) =>
+    Array.from(
+      { length: bytes.length / across },
+      (_, i) => `    .byte ${bytes.slice(i * across, (i + 1) * across).join(',')}\n`,
+    ).join('');
+  const tables =
+    `Whole\n${rows(barrierBytes(blocks), 4)}` +
+    `BlockByte\n${rows(
+      columns.map(([byte]) => byte),
+      8,
+    )}` +
+    `BlockBit\n${rows(
+      columns.map(([, bit]) => bit),
+      8,
+    )}LinesAbove\n`;
+  const source = fixtureSource('swarm-barriers');
+  const old = source.slice(source.indexOf('\nWhole\n') + 1, source.indexOf('LinesAbove\n') + 11);
+  const mirrored = count % 2 === 0;
+  return swarmRom(
+    {
+      REFLECT: mirrored ? 1 : 0,
+      THIRD: mirrored ? 'PF1' : 'PF0',
+      FOURTH: mirrored ? 'PF2' : 'PF1',
+      CLEAR1: mirrored ? 'PF0' : 'PF2',
+      CLEAR2: 'PF0',
+      ...set,
+    },
+    [[old, tables], ...edits],
+    'swarm-barriers',
+  );
 }
 
 const bcd = (score: number) => Math.floor(score / 10) * 16 + (score % 10);
@@ -236,7 +368,11 @@ export class SwarmMachine {
   /** By address: the first time each watched label was got to in the last frame. */
   private readonly watched = new Map<number, Arrival | null>();
 
-  constructor(readonly rom: SwarmRom) {
+  constructor(
+    readonly rom: SwarmRom,
+    /** How many barriers the ROM has: 0 for `swarm.asm`. */
+    readonly barriers = 0,
+  ) {
     this.machine = new Machine(rom.rom);
     const { tia } = this.machine;
     const { objects, registers } = tia;
@@ -316,6 +452,10 @@ export class SwarmMachine {
     this.write('lives', state.lives);
     this.write('score', bcd(state.score));
     this.write('over', over);
+    if (this.barriers === 0) return;
+    for (const [i, byte] of barrierBytes(state.barriers ?? whole(this.barriers)).entries()) {
+      this.write('barriers', byte, i);
+    }
   }
 
   /** The state in RAM, as `stage` takes it. */
@@ -338,6 +478,14 @@ export class SwarmMachine {
       bombY: this.read('bomb_y'),
       lives: this.read('lives'),
       score: (score >> 4) * 10 + (score & 15),
+      ...(this.barriers === 0
+        ? {}
+        : {
+            barriers: blocksOf(
+              Array.from({ length: 16 }, (_, i) => this.read('barriers', i)),
+              this.barriers,
+            ),
+          }),
     };
   }
 
