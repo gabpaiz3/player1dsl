@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { SILENT_TANK } from '../../compiler/test/support/silent.ts';
 import {
   compile,
   type Disagreement,
@@ -92,6 +93,8 @@ interface Case {
 }
 
 const tank = (edit?: Edit) => compileFile(TANK, edit);
+/** For an edit to where overscan ends, which moves with the lines that sound takes. */
+const silentTank = (edit?: Edit) => compileFile(SILENT_TANK, edit);
 const rally = (edit?: Edit) => compileFile(RALLY, edit);
 
 /** Where rally puts the puck after a point on the left, as a disagreement shows it. */
@@ -213,7 +216,7 @@ const EVERY_CHECK: readonly Case[] = [
   },
   {
     bug: 'a frame one line long',
-    subject: tank,
+    subject: silentTank,
     run: 'tank0 0',
     edit: swap('    ldx #29\n.overscan', '    ldx #30\n.overscan'),
     wants: [{ kind: 'frame', what: 'length', actual: '263 lines (3/37/192/31)' }],

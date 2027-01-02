@@ -1,7 +1,9 @@
 import type { GameIr } from '@player1dsl/compiler';
 import { Present } from '@player1dsl/emulator';
 import { describe, expect, it } from 'vitest';
+import { readSilent } from '../../compiler/test/support/silent.ts';
 import {
+  compile,
   IDLE,
   Interpreter,
   meetings,
@@ -155,7 +157,9 @@ describe('the pairs it brings together', () => {
 });
 
 describe('a hit on the frame of an edge contact', () => {
-  const { subject, runs } = planned(RALLY, 1);
+  // Silent, so the events are the two rules and nothing they play.
+  const subject = compile(readSilent(RALLY), RALLY);
+  const runs = plan(subject, 1, SOAK_FRAMES);
   const staged = runs.filter(({ name }) => name.endsWith(' edge'));
 
   it('is staged for each paddle, at each edge, from each side', () => {

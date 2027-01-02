@@ -2,6 +2,7 @@ import { build, check } from '@player1dsl/compiler';
 import { P1Error, parse } from '@player1dsl/parser';
 import { DIGIT_FONT } from '@player1dsl/runtime';
 import { describe, expect, it } from 'vitest';
+import { silent } from '../../compiler/test/support/silent.ts';
 import {
   FIRST_VISIBLE,
   type Input,
@@ -198,7 +199,8 @@ describe('two hits on the last life', () => {
 
 describe('nothing moves while over', () => {
   it.each(SCENES)('$name: 300 frames, and no state and no write of the picture changes', (s) => {
-    const play = new LivesPlay(s.text);
+    // Silent: a sound that ended the game plays on. sound-behaviour.test.ts has that.
+    const play = new LivesPlay(silent(s.text));
     lose(play);
     const state = JSON.stringify(play.state());
     const shown = play.trace();
