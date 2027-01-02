@@ -2099,6 +2099,77 @@ The missiles and the ball are refused alike, and were not measured. Nor was a si
 16. With that line not blanked, and black, Stella's latches were as above. So **Stella latches nothing in vertical blank, and
 our emulator does**. Not changed: it is another fault than this one.
 
+## The fixed shooter's kernel
+
+Phase A of the [fixed shooter's design](superpowers/specs/2027-01-01-fixed-shooter-design.md): one hand-written ROM,
+[`examples/space-swarm/reference/swarm.asm`](../examples/space-swarm/reference/swarm.asm), that settles whether its
+picture can be drawn. **The predictions below were written and committed before the ROM was first assembled.** They
+were counted from its source, instruction by instruction.
+
+### How it is drawn
+
+- **The shot and the bomb are one table read a line**, `lda Ball,x / sta ENABL / inx`. `Ball` is 256 bytes, on in the
+  first four. X is the line less the shot's line, modulo 256. It costs the same on every line, and so a line that
+  places a sprite knows before it is run on which cycle it strobes.
+- **Places come from a table**, `HMxx` and a count of five-cycle turns in one byte, and not from a division. Each strobe
+  has a line to itself, and the line before makes it ready. P0 and P1 share one `HMOVE`.
+- **Nothing is drawn below the lowest living row** but the shot, the bomb and the ship.
+
+### Predicted
+
+**Cycles of each kind of line**, its own `sta WSYNC` included, of 76. "Ball" and "bomb" are the cycle on which the store to
+`ENABL` or `ENAM1` ends. It has to be 26 or less to be in time for anything from pixel 10, and the store on cycle 27
+reaches pixel 10 itself.
+
+| Line | Design | Predicted | Ball | Bomb | Strobe |
+|---|---|---|---|---|---|
+| Nothing but the shot, above the swarm | | 17 | 7 | | |
+| Gap 1: the row above off, P0 made ready | | 34 | 15 | | |
+| Gap 2: P0 | | 29 to 69 | 7 | | 26 to 66 |
+| Gap 3: P1 made ready | | 26 | 7 | | |
+| Gap 4: P1 | | 29 to 69 | 7 | | 26 to 66 |
+| Gap 5: `HMOVE`, copies, colours | | 42 | 10 | | |
+| Gap 6: the art | | 49 | 7 | | |
+| Inside a row | about 40 | 33 | 23 | | |
+| The last line of a row: another follows / none does | | 49 / 45 | 23 | | |
+| Below 1: row off, P1 becomes the bomb's | | 46 | 16 | **27** | |
+| Below 2: the ship placed | | 33 to 73 | 7 | 14 | 26 to 66 |
+| Below 3: `HMOVE`, the ship's colour and copies | | 34 | 10 | 17 | |
+| Nothing but the shot and the bomb | | 29, and 34 on the last | 7 | 14 | |
+| The ship | | 29, and 44 on the last | 19 | 14 | |
+| Score 1: both digits placed, at x 72 | | 52 | | 6 | 46 and 49 |
+| Score 2: `HMOVE`, the digits chosen | | 32 | | | |
+| A row of digits | | 26 | | | |
+
+**Transitions, and the whole:**
+
+| | Design | Predicted |
+|---|---|---|
+| The gap above a row | 5 lines to place, 6 at most | 6, the placing done on the 5th |
+| Below the lowest living row | 2 to 4 lines of 12 | 3 |
+| The digits below the ship | 2, or 6 | 2, for a score at x 6 to 140 |
+| RAM | about 40 bytes | 50, and 2 of stack |
+| ROM | | about 960 bytes of code and 728 of tables, less than 2.5 KiB with the alignment |
+| Vertical blank before the game's rules | about 18 lines | the preparation and placing are 412 cycles and 5 lines: about 11 |
+| The rules, each at its worst at once | about 18 lines, one kept for `when turret fires` | 437 cycles: about 6 |
+| Vertical blank at its worst | 37 | 823 cycles, and the 5 lines of placing: done on the 16th line. 21 left, 20 with the one kept |
+| Overscan at its worst | 30 | about 305 cycles: 5 lines |
+
+The worst vertical blank is not the fullest swarm. It is one that drops while a shot is fired and a bomb falls, with the last
+8 raiders in two neighbouring columns: the search for a column then looks at four empty ones, and no row is parked.
+
+**The seven risks:** all seven hold, and 24 stays.
+
+**In Stella:**
+
+- The shot is unbroken from the space's first line to the ship, at any x.
+- **A ghost of the bomb, in a ROM that turns it on too early.** `NUSIZ1` goes from the swarm's copies to one in the blank of
+  the first line below the swarm. "A size changed as a copy begins", above, says that a copy on the first pixels of a
+  line began on the line before, with the size there was then. It was measured for players only. If a missile does the
+  same, a bomb on that line shows a second time at the left edge, when 32 or 64 pixels to its right is pixel 0 to 4: at
+  pixel 128 to 132, and 96 to 100. So `ENAM1` is stored on cycle 27, at pixel 10, and the ghost is over before it. A copy of the ROM that
+  stores it in the blank should show the ghost, and our emulator should show it in neither.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
