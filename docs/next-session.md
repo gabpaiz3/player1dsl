@@ -405,8 +405,6 @@ COLU registers still have no deadline.**
 - **Six changes to the language** (approved 2027-01-02):
   `docs/superpowers/specs/2027-01-02-one-way-to-say-it-design.md`. After sound is in the games, and before the
   shooter's compiler work.
-- **Guidance for people who want to contribute** (2027-01-02): a `CONTRIBUTING.md` that leads to the rules, the way a
-  form is added, and the tests it needs. It follows the review.
 - **A user's guide to the language** (asked for on 2027-01-02): for someone who writes games and has never read
   `docs/SPEC.md`. It starts from a small game and builds it up, shows every form with an example, says what the
   console can and cannot do in plain words, and lists what each refusal means and what to write instead. Every

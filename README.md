@@ -42,7 +42,7 @@ A browser-based beginner editor follows once the textual compiler and examples a
 
 ## Development
 
-`npm run check` lints, typechecks and runs every test. `npm run playtest` plays the example games against an independent reading of their source. `npm run look` saves pictures of a game, for an agent that tests it by looking ([guide](docs/tester-agent.md)). Before changing architecture or adding dependencies, review [docs/SPEC.md](docs/SPEC.md) and [AGENTS.md](AGENTS.md).
+`npm run check` lints, typechecks and runs every test. `npm run playtest` plays the example games against an independent reading of their source. `npm run look` saves pictures of a game, for an agent that tests it by looking ([guide](docs/tester-agent.md)). To take part, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 After cloning, enable the repository's git hooks:
 
@@ -54,4 +54,9 @@ This is per-clone: `core.hooksPath` is stored in `.git/config`, which is not tra
 
 ## License
 
-License selection is pending. Do not add third-party ROMs, commercial game assets, or recovered source to this repository without explicit permission.
+Player1DSL is free software. Copyright (C) 2026-2027 Gabriel Paiz and the contributors.
+
+- **The games you make with it are yours**, to share or to sell on any terms. Just say that they were made with Player1DSL, and link here. [The permission](GAMES-EXCEPTION.md) is short.
+- **Player1DSL itself** is under the [GNU Affero General Public License](LICENSE), version 3 or, at your option, any later version. You may use, change and share it. If you pass on a version of it, or build it into something that you pass on or run for others over a network, you share the source of that under the same licence, and keep the notices that say whose work it is.
+
+It comes without any warranty. Do not add third-party ROMs, commercial game assets, or recovered source to this repository without explicit permission.

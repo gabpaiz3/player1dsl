@@ -83,7 +83,7 @@ the name of any new test that proves one.
 ## The repository is public
 
 - **PUB-1** No secrets, email addresses or personal folders in files, commits or pull requests. A commit's
-  author and co-author lines are the exception.
+  author, co-author and sign-off lines are the exception.
 - **PUB-2** Downloads and GitHub Actions are pinned, and a downloaded tool's checksum is verified.
 
 ## Stop and ask the user first
