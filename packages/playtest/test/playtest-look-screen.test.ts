@@ -134,6 +134,64 @@ describe('the picture of the test card', () => {
   });
 });
 
+/** The same for `wide-players.asm`, whose bands each show four lines. Read off its still on 2027-01-01. */
+const STELLA_WIDE: readonly (readonly [string, string])[] = [
+  ['both one wide, which is the control', 'R45-46 R48 R51-52 B100-102 B105 B107'],
+  [
+    'P0 2 wide and P1 4 wide, with the missiles',
+    'R20 B30 R46-49 R52-53 R58-61 B101-112 B121-124 B129-132',
+  ],
+  [
+    'P0 4 wide and P1 2 wide, with the missiles 2 and 8 wide',
+    'R20-21 B30-37 R46-53 R58-61 R70-77 B101-106 B111-112 B115-116',
+  ],
+  [
+    'the same as band 1, both reflected',
+    'R20-23 B30-33 R46-49 R54-55 R58-61 B101-104 B109-112 B121-132',
+  ],
+  [
+    'the same as band 2, both reflected',
+    'R20-27 B30-31 R46-53 R62-65 R70-77 B101-102 B105-106 B111-116',
+  ],
+  ['P0 2 wide, up to the right edge', 'B61-66 B71-72 B75-76 R144-147 R150-151 R156-159'],
+  ['P0 2 wide, one pixel round it', 'R0 B61-72 B81-84 B89-92 R145-148 R153-154 R157-159'],
+  ['P0 4 wide, one pixel round it', 'R0 B60 B62 B65-67 R129-136 R141-144 R153-159'],
+  ['P0 4 wide, up to it', 'B61-66 B71-72 B75-76 R128-135 R144-147 R152-159'],
+  [
+    'P0 2 wide, from the last pixel, so all of it is round',
+    'R0-3 R6-7 R12-15 B61-72 B81-84 B89-92',
+  ],
+  ['P0 4 wide, from the last pixel', 'R0-7 R12-15 R24-31 B61-62 B65-66 B71-76'],
+  ['P1 2 wide, up to the edge', 'R61-64 R67-68 R73-76 B144-149 B154-155 B158-159'],
+  ['P1 2 wide, one pixel round it', 'B0 R61-68 R73-76 R85-92 B145-146 B149-150 B155-159'],
+  ['P1 4 wide, one pixel round it', 'B0 R61-64 R69-70 R73-76 B129-140 B149-152 B157-159'],
+  ['P1 4 wide, from the last pixel', 'B0-5 B10-11 B14-15 R61-68 R73-76 R85-92'],
+  ['P1 4 wide and reflected, most of it round', 'B0-2 B11-22 R60-61 R64 R66-67 B151-154 B159'],
+];
+
+describe('the picture of players two and four times as wide', () => {
+  const { pixels, lines } = drawn(fixture('wide-players'));
+
+  it.each(STELLA_WIDE.map(([what, row], band) => [band, what, row] as const))(
+    'band %i, %s, as Stella draws it on each of its four lines',
+    (band, _, row) => {
+      expect(lines).toBe(262);
+      for (let i = 0; i < 4; i += 1) {
+        expect(runs(pixels, 48 + 12 * band + i, 0xd0 + 2 * i), `line ${i}`).toBe(row);
+      }
+    },
+  );
+
+  // The card the fault was found on.
+  it.each([
+    ['05', 'R46-49 R52-53 R58-61'],
+    ['07', 'R46-53 R58-61 R70-77'],
+  ])('and of the test card with its first band`s NUSIZ0 at $%s', (size, row) => {
+    const card = fixture('test-card', ['BAND_0_P0   = $01', `BAND_0_P0   = $${size}`]);
+    expect(runs(drawn(card).pixels, 45, 0xd0)).toBe(row);
+  });
+});
+
 describe('colours', () => {
   it('are the 128 that Stella showed for the colour card', () => {
     // Made from the still, and not from our table: `tools/look-stella.ts still.png` prints it, and
@@ -331,28 +389,6 @@ describe('what the emulator does not model is refused, on whatever frame it happ
     expect(runs(pixels, first + 10, 0)).toBe('R20 B40 R60 B80 Y100');
   });
 
-  describe('a player two or four times as wide, in the picture or in vertical blank', () => {
-    it.each([
-      ['P0', 'NUSIZ0', 5],
-      ['P0', 'NUSIZ0', 7],
-      // And with the missile 2, 4 and 8 wide, which the same register holds.
-      ['P0', 'NUSIZ0', 0x15],
-      ['P0', 'NUSIZ0', 0x37],
-      ['P1', 'NUSIZ1', 5],
-      ['P1', 'NUSIZ1', 7],
-      ['P1', 'NUSIZ1', 0x25],
-      ['P1', 'NUSIZ1', 0x17],
-    ] as const)('%s with %s at %i', (player, register, size) => {
-      const wide = set(register, size);
-      // Only on blanked lines, and nothing of it is ever seen.
-      const unseen = `${wide}${ON[player]}    sta WSYNC\n    sta WSYNC\n${set(`GRP${player[1]}`, 0)}`;
-      expect(verdict({ blank: unseen })).toMatch(/^frame 1: line \d+ draws a player .*as wide/);
-      expect(verdict({ blank: wide + ON[player] })).toMatch(/as wide/);
-      // Not the missile that shares the register, nor the player that is not on.
-      expect(verdict({ blank: wide + ON[player === 'P0' ? 'M0' : 'M1'] })).toBe('drawn');
-    });
-  });
-
   it.each(['RESMP0', 'RESMP1'])('a missile locked to its player with %s, in any frame', (lock) => {
     expect(verdict({ start: set(lock, 2) })).toMatch(`frame 0: line `);
     expect(verdict({ start: set(lock, 2) })).toContain(lock);
@@ -421,6 +457,43 @@ describe('what the emulator does not model is refused, on whatever frame it happ
       expect(change(round, other, 20)).toBe('drawn');
       expect(change(other, round, 20)).toBe('drawn');
       expect(change(round, round, pixel)).toBe('drawn');
+    });
+  });
+
+  /*
+   * A copy on the first five pixels began on the line before, and Stella draws it otherwise than
+   * we do. 160 is pixel 0, and 161 is 1: PosObjectX reaches no pixel under 3 from the left.
+   */
+  describe('a size changed in horizontal blank while a copy is on the first five pixels', () => {
+    const change = (object: Name, register: string, from: number, to: number, at: number) =>
+      verdict({
+        at: { ...ALL, [object]: at },
+        start: set(register, from),
+        blank: ON[object],
+        line: store(8, register, to),
+      });
+
+    it.each([
+      // A wide player and a normal one, at the positions where Stella disagrees and then up to 4.
+      ['P0', 'NUSIZ0', 5, 0, [160, 161, 4], 5],
+      ['P0', 'NUSIZ0', 7, 0, [160, 161, 4], 5],
+      ['P1', 'NUSIZ1', 5, 0, [160, 161, 4], 5],
+      ['P1', 'NUSIZ1', 7, 0, [160, 161, 4], 5],
+      // A second copy, 16 pixels on, which comes or goes.
+      ['P0', 'NUSIZ0', 1, 0, [144, 148], 149],
+      ['P1', 'NUSIZ1', 1, 0, [144, 148], 149],
+      // Not measured, and refused alike.
+      ['M0', 'NUSIZ0', 0x10, 0, [4], 5],
+      ['M1', 'NUSIZ1', 0x10, 0, [4], 5],
+      ['BL', 'CTRLPF', 0x10, 0, [4], 5],
+    ] as const)('%s with %s, %i and %i', (object, register, one, other, begun, clear) => {
+      const why = `changes ${register} while a copy goes round the right edge or starts just past it`;
+      for (const at of begun) {
+        expect(change(object, register, one, other, at), `from ${at}`).toContain(why);
+        expect(change(object, register, other, one, at), `to ${at}`).toContain(why);
+      }
+      expect(change(object, register, one, other, clear)).toBe('drawn');
+      expect(change(object, register, other, one, clear)).toBe('drawn');
     });
   });
 

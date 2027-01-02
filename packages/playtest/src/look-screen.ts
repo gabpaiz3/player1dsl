@@ -64,10 +64,6 @@ const SIZES = [
   { object: Present.M1, register: NUSIZ1, field: 'nusiz1' },
   { object: Present.BL, register: CTRLPF, field: 'ctrlpf' },
 ] as const;
-const PLAYERS = [
-  { player: Present.P0, register: NUSIZ0 },
-  { player: Present.P1, register: NUSIZ1 },
-] as const;
 
 /** Read addresses: the eight collision latches are below the four paddles. */
 const INPT0 = 0x08;
@@ -90,6 +86,12 @@ const SETTLES = 24 * 3;
 const UNDER_THE_BEAM = 4;
 /** The pixels an HMOVE blanks at the left of its line. */
 const COMB = 8;
+/**
+ * A copy that starts on one of this many pixels at the left began on the line before. MEASURED for
+ * players only, against Stella 7.0c (docs/kernel-measurements.md, "A size changed as a copy
+ * begins"): one that starts on pixel 4 had begun, and one on 5 had not.
+ */
+const BEGUN_BEFORE = 5;
 
 /**
  * The register that colours a pixel, from what covers it. In front first:
@@ -264,14 +266,6 @@ export class Screen {
       throw this.not('draws an object that was not placed since the ROM started');
     }
     if ((mask & PLACED) !== 0) this.drawnLine = scanline;
-    for (const { player, register } of PLAYERS) {
-      if ((mask & player) !== 0 && [5, 7].includes((tia.registers[register] ?? 0) & 0x07)) {
-        throw new Error(
-          `line ${this.line} draws a player two or four times as wide, which the emulator puts ` +
-            'one pixel further left than Stella does',
-        );
-      }
-    }
     if (this.strobed.line === scanline && (mask & this.strobed.objects) !== 0) {
       throw this.not('places an object and draws it further along');
     }
@@ -297,24 +291,32 @@ export class Screen {
 
   /**
    * A copy that goes round the right edge began on the line before, with the size there was
-   * then. The emulator draws the rest of it with the size there is now.
+   * then. The emulator draws the rest of it with the size there is now. So did one that starts
+   * on the first few pixels, because a copy begins a few pixels ahead of its first.
    */
   private judgeWraps(): void {
     const { objects, registers } = this.machine.tia;
     for (const { object, register, field } of SIZES) {
       const was = this.resized.get(register);
       if (was === undefined || !this.isOn(object)) continue;
-      // Asked of the emulator, with every bit of a player lit: does one copy cover both edges?
+      // Asked of the emulator, with every bit of a player lit: is a copy on those pixels? One
+      // that goes round the edge is, and so is one that only began further right: too many.
       const now = registers[register] ?? 0;
       const { grp0, grp1 } = objects;
       Object.assign(objects, { grp0: 0xff, grp1: 0xff });
-      const round = [was, now].some((size) => {
+      const begun = [was, now].some((size) => {
         objects[field] = size;
-        return (this.ask(0) & this.ask(SCREEN_WIDTH - 1) & object) !== 0;
+        for (let pixel = 0; pixel < BEGUN_BEFORE; pixel += 1) {
+          if ((this.ask(pixel) & object) !== 0) return true;
+        }
+        return false;
       });
       Object.assign(objects, { grp0, grp1, [field]: now });
-      if (round) {
-        throw this.not(`changes ${registerName(register)} while a copy goes round the right edge`);
+      if (begun) {
+        const name = registerName(register);
+        throw this.not(
+          `changes ${name} while a copy goes round the right edge or starts just past it`,
+        );
       }
     }
     this.resized.clear();

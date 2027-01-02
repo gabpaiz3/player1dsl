@@ -1940,6 +1940,74 @@ on cycle 76 in `tank-arena.asm`, `field.asm` and `lanes.asm`, and on 66 in `lane
 clear of the fault, so a change to one of their resets has to be measured. `tank-arena.asm` has the wrong split,
 3/0/229/30. The other three turn `VBLANK` on in every vertical sync, and are 3/37/192/30 from the first frame.
 
+## A wide player starts one pixel late
+
+**Measured against Stella 7.0c on 2027-01-01, and our model was wrong.** A player two or four times as
+wide (`NUSIZ` 5 and 7) is drawn from the pixel after the one it would start on at its normal width. The
+emulator drew it from that pixel itself. Only `examples/new-year-2027` uses these widths, and no `.p1` can.
+
+### Method
+
+Two cards, each read off one still with `tools/look-stella.ts`:
+
+- `wide-players.asm` for the picture: 16 bands, with both players at both widths, reflected and not, up to
+  the right edge and round it, and with the missiles on. The first band has both one wide, as a control.
+- `collide-wide.asm` for the latches: 32 bands, each with one lit column beside one playfield block, and its
+  answer as a colour. Each four step the player over the block.
+
+### Predicted and measured
+
+One clock late for every width was predicted from Stella's source, and after the two rows of the test card that
+had shown the fault. It was written down before either card was run.
+
+| | Predicted | Stella | Ours, before |
+|---|---|---|---|
+| P0 and P1, 2 and 4 wide, reflected or not | the position + 1 | **as predicted** | the position |
+| At the right edge | (the position + 1) mod 160: at 159, all of it from pixel 0 | **as predicted** | from 159 |
+| Both one wide, and the missiles of wide players, 1, 2, 4 and 8 wide | not moved | **as predicted** | the same |
+| The latches, every four bands | apart, touch, touch, apart | **as predicted**, in all 32 | apart, apart, touch, touch |
+| `new-year-2027`, two stills | the same in every pixel on some frame | frames 264 and 394 | none of 500: 192 and 84 pixels differ on those two |
+
+With the one pixel put in, both cards, and the test card with its first player at 5 and at 7, agree in all 160 by 228 pixels.
+
+### Why
+
+[Stella 7.0's source](https://github.com/stella-emu/stella/blob/7.0/src/emucore/tia/Player.cxx) has a counter for each copy.
+It starts at -5, and the graphics are read from 0, or from 1 when the player's clock is divided by two or four
+(`myRenderCounterTripPoint`). So the delay is one clock for both widths, and not half a wide pixel. The missiles have a
+counter of their own. **That explains Stella, and is no second witness**: a still and the source of one program cannot
+disagree. Developers on two forums say the same of the hardware, as far as a search shows it, and none was seen to have
+checked a console. Andrew Towers' *Atari 2600 TIA Hardware Notes* describe the divided clock, and no delay was found in them.
+
+### A size changed as a copy begins
+
+That counter begins five clocks before the copy's first pixel, and stands still in horizontal blank. So a copy that starts
+on the first pixels of a line began on the line before, and a `NUSIZ` written in that horizontal blank comes too late for
+part of it. The emulator has no such counter: it draws the whole line with the new size.
+
+Predicted from the source: a difference below about pixel 6. Measured with cards that were not kept, each band
+four lines with the size changed before the second and back before the fourth, `GRP0` = `$D3`:
+
+| Sizes, both ways | Positions tried | Stella differs from us |
+|---|---|---|
+| 0 and 5, 0 and 7, 1 and 5, 1 and 7 | 0 to 7 | at 0 and 1 |
+| 5 and 7 | 0 to 7 | nowhere |
+| 0 and 5, 0 and 7 | 152 to 159 | at all of them |
+| 5 and 7 | 152 to 159 | at 152 to 158 |
+| 0 and 1 | 141 to 155 | at 141 to 148, whose second copy starts on 157 to 159 and 0 to 4 |
+| 0 and 3 | 125 to 132 | at all of them: the third copy starts on the same pixels |
+| 2 and 5, 6 and 7 | 2 to 5 | nowhere |
+
+So `npm run look` refuses a size changed in the blank before a line with a copy on any of its first five pixels, which is
+more than these. It had refused only a copy on both edges, and so it drew the last of 0 and 1 wrongly and said nothing.
+The missiles and the ball are refused alike, and were not measured.
+
+### Found beside it: a collision in vertical blank
+
+`collide-wide.asm` first had its players touch the block on a blanked line. Stella was blue in all 32 bands, and ours red in
+16. With that line not blanked, and black, Stella's latches were as above. So **Stella latches nothing in vertical blank, and
+our emulator does**. Not changed: it is another fault than this one.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
@@ -1955,6 +2023,8 @@ Carried forward. Nothing in this list may be treated as zero.
   Stella. It was recorded as pending here for three weeks after the fact. See
   [Not a guess, and never was](#not-a-guess-and-never-was-tim64ts-t). The frame driver still
   counts WSYNCs, for a reason that does not depend on this.
+- **Collisions in vertical blank.** Stella 7.0c latches none and our emulator does. Which is a console's was not looked up.
+  See [Found beside it](#found-beside-it-a-collision-in-vertical-blank).
 - **Strobes inside horizontal blank.** The golden format stores the pixel, so the comparator's
   new `exact` rule compares two RESPx strobes at different clocks inside blank as equal -- both
   are pixel -1. Coarse positioning happens in the visible region, so nothing in this repo hits

@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
 import { assembleSource } from '@player1dsl/assembler';
 import { afterAll, describe, expect, it } from 'vitest';
 import { compile, encodePng, look, pictureOf, readMoves } from '../src/index.ts';
@@ -31,6 +32,14 @@ const GREY = '505050';
 const OLD = Buffer.from(encodePng({ width: 1, height: 1, rgb: new Uint8Array(3) }));
 /** The same picture as somebody's own, which is all but the text chunk that says who made it. */
 const THEIRS = Buffer.concat([OLD.subarray(0, 33), OLD.subarray(33 + 12 + OLD.readUInt32BE(33))]);
+
+/** An empty chunk of a PNG. */
+function chunkOf(kind: string): Buffer {
+  const chunk = Buffer.alloc(12);
+  chunk.write(kind, 4, 'latin1');
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, 8)), 8);
+  return chunk;
+}
 
 /** Run the command on moves, and read its picture back. An older one is there to begin with. */
 function run(file: string, moves: string, ...options: readonly string[]) {
@@ -335,6 +344,31 @@ describe('the file it writes', () => {
       expect(again()).toBe(2);
       expect(readFileSync(out).equals(other)).toBe(true);
     }
+  });
+
+  it('has its mark straight after the header, and with it anywhere else is somebody`s own', () => {
+    const moves = at('moved.txt');
+    writeFileSync(moves, 'idle 1');
+    const out = at('moved.png');
+    const again = () => look([TANK, '--moves', moves, '--out', out], quiet);
+
+    const header = OLD.subarray(0, 33);
+    const mark = OLD.subarray(33, 33 + 12 + OLD.readUInt32BE(33));
+    const rest = OLD.subarray(header.length + mark.length);
+    expect(mark.toString('latin1')).toContain('npm run look');
+    const end = rest.subarray(0, rest.length - 12); // IEND is the last twelve bytes
+    const last = Buffer.concat([header, end, mark, rest.subarray(end.length)]);
+    const twelveOn = Buffer.concat([header, chunkOf('tEXt'), mark, rest]);
+    for (const moved of [last, twelveOn]) {
+      // A whole picture, with the mark in it, and only its place is another.
+      expect(decodePng(moved)).toEqual(decodePng(OLD));
+      expect(moved.includes(mark)).toBe(true);
+      writeFileSync(out, moved);
+      expect(again()).toBe(2);
+      expect(readFileSync(out).equals(moved)).toBe(true);
+    }
+    writeFileSync(out, Buffer.concat([header, mark, rest]));
+    expect(again()).toBe(0);
   });
 
   describe('is not one of somebody`s own, whatever is wrong with the call', () => {
