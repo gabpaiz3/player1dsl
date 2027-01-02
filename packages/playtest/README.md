@@ -171,6 +171,7 @@ An error in one of these is invisible to it.
 ```bash
 npm run simulate -- examples/rally/rally.p1
 npm run simulate -- --pairs 100 --seed 7 path/to/game.p1
+npm run simulate -- examples/frog-crossing/frog-crossing.p1    # one player and a road, below
 ```
 
 Two players with a reaction delay and an aiming error play the real ROM through its joysticks, and
@@ -244,16 +245,71 @@ against 71% and 90% with the old serve, in the serve trials that chose it. Point
 seconds between average players against 5.7, and the serves are predictable.
 
 **Which games.** Rally has players, in `simulate-rally.ts`, which is all the command knows about
-it: what to meet, with which stick. Any game with rally's actors can use them. Another game needs a
-file like it. The check means nothing for `tank-arena`, and the command says so: only `p0` is ever
+it: what to meet, with which stick. Any game with rally's actors can use them. Another game of two
+players needs a file like it. The check means nothing for `tank-arena`, and the command says so: only `p0` is ever
 given a point, so equal players cannot get an even game.
 
 **What it cannot tell.** Whether people would play like this, or enjoy it. Whether the ROM does what
-its source says: play it with the playtester first. Anything about a one-player game. And its
+its source says: play it with the playtester first. Its
 verdict is about games of the length it plays: an unfair opening weighs more in a shorter one.
 
 CI plays a few points, and games it must turn down: one paddle a single line tall, on each side in
 turn, and paddles that ignore the sticks. Those are `.p1` files that compile, not edited ROMs.
+
+### One player and a road
+
+```bash
+npm run simulate -- --games 400 --seed 1 path/to/lanes.p1
+```
+
+One simulated player at a time plays a game with a `lanes` block, from power-on to its game over. The
+lane-crossing design has the two questions: does a better player complete a larger share of its
+attempts, and does one who never moves score nothing? An attempt ends in a crossing or a squash, and
+the share is all crossings over all attempts. The exit codes are the same.
+
+**How it plays.** It knows the lanes, and each car's width, speed, way and copies. Each frame that it may
+decide, it does the first of these that holds: up, if the lane above looks clear until it could hop
+again; stay, if its own does; down, left or right, if clear in the same way; stay. These are guesses
+about people, as the skills are, and were written down before the first run on `frog-crossing`:
+
+- **Error:** on arriving anywhere it draws one amount for its own lane and one for each lane beside it,
+  and is out by that much about those cars until it hops. Drawn again each frame, it would only wait
+  for a lucky draw.
+- **Delay:** once it has decided, its hand moves up to that many frames late, and it neither allows for
+  that nor looks again. Cars keep one speed, so a car seen late and carried forward is where it is
+  now, and a delay spent that way would cost nothing. If it is squashed in the meantime, that hop is forgotten.
+- **Pause:** 15 frames from one hop to the next at the least, whatever its skill: about what it takes to
+  see that the frog has landed.
+
+**A game is one block**, and starts at its own moment: the player waits 0 to 159 frames before it may hop,
+after which every car is back where it was. Otherwise a player with no luck in it would play one game
+again and again. A game stops at 10 minutes, and the attempt open then does not count.
+
+| Verdict | When |
+|---|---|
+| NOTHING / SCORES WITHOUT MOVING | No crossing, or any, in 60 seconds with the stick let go |
+| THE BETTER PLAYER GETS ACROSS MORE OFTEN | The whole 95% interval of the strong player's share less the beginner's is above 0 |
+| ... DOES NOT ... | It is not, and it ends below 10 points |
+| NOT ENOUGH DATA TO TELL | Anything else, and fewer than 10 games or 100 attempts for either |
+
+A pass says "a larger share" and no more. The size is printed beside it, and so are the average
+player's share, the attempts a game and seconds an attempt, since a player who hardly hops would look
+skilled, and for each lane how often it was hopped into and how often the frog was squashed there.
+The interval is put together from the two shares' own, so it has the games' streaks in it, and
+`playtest-simulate-lanes.test.ts` holds it to simulated games of three lives whose true difference is
+known.
+
+**What it can detect.** 400 games a player show a true difference of 5 points or less four times in five.
+That was measured by resampling 400 games of each skill on two roads written for it: 4.8 points at the
+most, and one skill under two names was called better about one time in 40 and NOT better nearly all
+the rest. No committed game's road was used for it, because nearly all have the example's lanes.
+
+**Which games.** Any with one goal above the start, a goal rule that scores and returns the crosser, and a
+`hits traffic` rule that takes a life and returns it. The command says which of these a game lacks. A
+lane that only sends the crosser back is allowed, and nobody can cross it.
+
+**What it cannot tell.** The same as for rally: whether people play like this, or enjoy it. The player
+does not plan further than the next lane, and a person would.
 
 ## Variants of a lanes game
 

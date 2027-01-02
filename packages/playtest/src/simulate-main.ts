@@ -1,4 +1,5 @@
 import { simulate } from './simulate-cli.ts';
-import { playOnCores } from './simulate-cores.ts';
+import { playOnCores, playRoadsOnCores } from './simulate-cores.ts';
 
-process.exitCode = await simulate(process.argv.slice(2), (line) => console.log(line), playOnCores);
+const print = (line: string) => console.log(line);
+process.exitCode = await simulate(process.argv.slice(2), print, playOnCores, playRoadsOnCores);
