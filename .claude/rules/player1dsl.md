@@ -29,8 +29,15 @@ the name of any new test that proves one.
   no way to drop into assembly.
 - **LANG-5** What the hardware cannot do is said, not hidden. Flicker, sharing a sprite and lower
   resolution happen only when the author asks, and `p1 check` reports them.
-- **LANG-6** A form keeps its meaning once an example or the README uses it. Changing or removing one needs
-  the user's approval, and the old spelling is refused with the new one in the hint.
+- **LANG-6** A form keeps its meaning until the user agrees to change it. Changing one is welcome when building a
+  game shows a better form, even if shipped games have to be rewritten for it. **Discuss it with the user
+  first**: what is wrong today, the old and the new form side by side, and every game and document it touches.
+  Then, in one change:
+  - every shipped game and example is rewritten, and plays as it did. Its ROM stays the same, or the pull request
+    shows that the game does: the playtester, the simulated players, and a look in Stella;
+  - the old spelling is refused, with the new one in the hint. It never gets another meaning without a word.
+
+  `docs/language-changes.md` says which changes need this, and when the language gets versions.
 
 ## The ROM
 
