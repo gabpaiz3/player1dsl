@@ -224,7 +224,8 @@ export interface Plannable {
  * pushed together and pulled away while nothing else is held; then every actor
  * that moves on both axes sent into each corner, reaching both bounds on one
  * frame; then every pair a `hits` rule names, meeting on the very frame an edge
- * rule fires. The rest is open play. The bounds are the interpreter's own, never
+ * rule fires; then the ends of a game with lives, and each sound heard to its end. The rest
+ * is open play. The bounds are the interpreter's own, never
  * the ROM's, and no stage is outside them: what a game does from a place it
  * cannot get to is not specified.
  */
@@ -366,6 +367,7 @@ export function plan(subject: Plannable, seed: number, frames: number): Run[] {
 
   const played = (length: number) => together(holds(random, length), holds(random, length));
   runs.push(...endings(subject, runs, played, { seed, budget: frames }));
+  runs.push(...heardOut(subject, runs, { seed, budget: frames }));
 
   let planned = runs.reduce((n, run) => n + run.input.length, 0);
   for (let first = true; planned < frames; first = false) {
@@ -700,6 +702,73 @@ function endings(
   input.push(...played(PLAYED_ON));
   runs.push(run('two whole games from reset', null, input, { over: 2, restarted: 2 }));
   return runs;
+}
+
+// --- sound -------------------------------------------------------------------
+
+/** A run as `play` steps it, frame 1 included, by the interpreter alone. */
+function begun({ game, ledger }: Plannable, { powerOn, start }: Run): Interpreter {
+  const idle: Sticks = { joystick1: IDLE, joystick2: IDLE };
+  const state = new Interpreter(game, ledger.rows);
+  stepAlone(state, powerOn ?? idle);
+  for (const [name, value] of start ?? []) state.set(name, value);
+  return state;
+}
+
+/** What to do with both sticks while a sound plays out, frame by frame, the first tried first. */
+const WAITS: readonly ((frame: number) => Partial<Stick>)[] = [
+  () => ({}),
+  // A hop needs the stick let go first, so: walk. Down a road is back to where nothing drives.
+  (frame) => ({ down: frame % 2 === 1 }),
+  (frame) => ({ up: frame % 2 === 1 }),
+  () => ({ down: true }),
+  () => ({ up: true }),
+];
+
+/**
+ * For each sound, a run that hears all of it and the frame after: a planned run up to the frame
+ * that starts it, and then a wait until it is over. The other runs are mostly shorter than a
+ * sound is, and a wrong end is a fault to look for. Nobody touches anything while it plays,
+ * unless it is cut off that way from every run there is.
+ *
+ * None for a sound that is cut off all the same, or that no planned run plays: `unheardSounds`
+ * names it. It draws no number, and a game with no sound has the plan it had.
+ */
+function heardOut(
+  subject: Plannable,
+  planned: readonly Run[],
+  from: Pick<Run, 'seed' | 'budget'>,
+): Run[] {
+  return subject.game.sounds.flatMap(({ name, lines }) => {
+    const length = lines.reduce((n, line) => n + line.frames, 0);
+    const count = (state: Interpreter, what: string) => state.events.get(`${what}: ${name}`) ?? 0;
+    const starts = planned.flatMap((run) => {
+      const state = begun(subject, run);
+      const before = count(state, 'played');
+      const at = run.input.findIndex((sticks) => {
+        stepAlone(state, sticks);
+        return count(state, 'played') > before;
+      });
+      return at < 0 ? [] : [{ run, at, state, moment: state.moment() }];
+    });
+    for (const wait of WAITS) {
+      const after = Array.from({ length }, (_, frame): Sticks => {
+        const stick = { ...IDLE, ...wait(frame) };
+        return { joystick1: stick, joystick2: stick };
+      });
+      for (const { run, at, state, moment } of starts) {
+        state.goBack(moment);
+        const [played, finished] = [count(state, 'played'), count(state, 'finished')];
+        for (const sticks of after) stepAlone(state, sticks);
+        // One of these frames finishes it, unless something cut it off or it started again.
+        if (count(state, 'finished') === finished || count(state, 'played') > played) continue;
+        const { start, powerOn } = run;
+        const input = [...run.input.slice(0, at + 1), ...after];
+        return { name: `"${name}" to its end`, ...from, start, input, ...(powerOn && { powerOn }) };
+      }
+    }
+    return [];
+  });
 }
 
 function bandOf(actors: readonly ActorIr[], name: string): string | undefined {
@@ -1316,6 +1385,7 @@ export function planLanes(subject: Plannable, seed: number, frames: number): Run
     );
   };
   runs.push(...endings(subject, runs, played, { seed, budget: frames }));
+  runs.push(...heardOut(subject, runs, { seed, budget: frames }));
 
   // Open play: from reset, then from random states anywhere within bounds.
   let planned = runs.reduce((n, run) => n + run.input.length, 0);

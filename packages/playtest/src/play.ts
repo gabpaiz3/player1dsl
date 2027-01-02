@@ -1,6 +1,6 @@
 /**
  * The playtester: plays a compiled ROM and, every frame, holds its RAM, its
- * picture and its length to an independent reading of the same game.
+ * sound, its picture and its length to an independent reading of the same game.
  */
 
 import { assembleSource } from '@player1dsl/assembler';
@@ -20,6 +20,7 @@ import { IDLE, Interpreter, type Stick, type Sticks } from './interpreter.ts';
 import { lanesBlockLines } from './lanes-geometry.ts';
 import { FRAME_LINES, type Observed, overlaps, Recorder } from './observe.ts';
 import { type Bindings, type Disagreement, Picture } from './picture.ts';
+import { wrongSounds } from './sound.ts';
 
 /** A compiled game, and what the playtester needs to hold it to. */
 export interface Subject {
@@ -210,7 +211,10 @@ class Pair {
     return seen;
   }
 
-  /** The frame just stepped: its length, then its RAM, then its picture. */
+  /**
+   * The frame just stepped: its length, its RAM, its sound, and then its picture, which can be
+   * wrong in more places than `formatFailure` shows.
+   */
   disagreements(seen: Observed): Disagreement[] {
     const found: Disagreement[] = [];
     const wanted = `${FRAME_LINES} lines (3/37/192/30)`;
@@ -228,6 +232,7 @@ class Pair {
       const pair = { expected: String(expected), actual: String(actual) };
       found.push({ kind: 'state', what: name, ...pair });
     }
+    found.push(...wrongSounds(this.interpreter, this.recorder.sounds()));
     found.push(...this.picture.compare(seen));
     return found;
   }
@@ -279,6 +284,26 @@ export function gamesCompared(game: GameIr, events: ReadonlyMap<string, number>)
   );
 }
 
+/** Throws if a game with sounds was compared in silence, which a ROM with none would agree to. */
+export function soundsCompared(game: GameIr, events: ReadonlyMap<string, number>): void {
+  if (game.sounds.length === 0) return;
+  if ([...events.keys()].some((name) => name.startsWith('played: '))) return;
+  throw new Error(`${game.title} has sounds, and agreed without one being played`);
+}
+
+/**
+ * The sounds an agreement says too little about, or "". One cut off in every run has a tail
+ * that no ROM was held to, and the frames agreed all the same.
+ */
+export function unheardSounds(game: GameIr, events: ReadonlyMap<string, number>): string {
+  const names = game.sounds.map(({ name }) => name);
+  const silent = names.filter((name) => !events.has(`played: ${name}`));
+  const cut = names.filter((name) => !silent.includes(name) && !events.has(`finished: ${name}`));
+  const list = (what: string, which: readonly string[]) =>
+    which.length > 0 ? [`${what}: ${which.map((name) => `"${name}"`).join(', ')}`] : [];
+  return [...list('never started', silent), ...list('never heard to its end', cut)].join('; ');
+}
+
 export interface SoakResult extends RunResult {
   readonly runs: number;
 }
@@ -301,6 +326,7 @@ export function soak(
     if (result.failure) return { frames: played, runs, failure: result.failure, events };
   }
   gamesCompared(subject.game, events);
+  soundsCompared(subject.game, events);
   return { frames: played, runs, failure: null, events };
 }
 
@@ -320,7 +346,8 @@ export function formatFailure(failure: Failure): string {
   return [
     `${failure.title}: the ROM and the interpreter disagree on frame ${failure.frame}`,
     `  run:   ${run.name}, from seed ${run.seed} planned for ${run.budget} frames`,
-    `  again: npm run playtest -- --seed ${run.seed} --frames ${run.budget} <the game's .p1>`,
+    // `npm run variants` plans for 0 frames, which this command refuses. 1 plans the same runs.
+    `  again: npm run playtest -- --seed ${run.seed} --frames ${run.budget || 1} <the game's .p1>`,
     `  start: ${start}`,
     ...(run.powerOn ? [`  power-on: ${formatSticks(run.powerOn)}`] : []),
     `  input: ${formatInput(failure.input)}`,

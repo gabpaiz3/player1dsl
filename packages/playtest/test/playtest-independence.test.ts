@@ -11,7 +11,8 @@ import { describe, expect, it } from 'vitest';
  *   - compiler: `check` and `build` make the game and the ROM under test;
  *     `layout` says which TIA object draws whom (a claim the ROM is held to);
  *     the rest are types of the IR and the ledger. The lanes names, `CrosserIr` to
- *     `WhenReachesIr` and `Spacing`, are IR types too, for lane crossing's forms.
+ *     `WhenReachesIr` and `Spacing`, are IR types too, for lane crossing's forms, and so are
+ *     `PlayRule` and the three `Sound` ones: a sound as written, with none of its frames worked out.
  *   - runtime/font: the digit art, which is data, on a path that loads no
  *     emitter.
  *   - node:os, node:child_process, node:url: how many cores there are, and playing
@@ -42,10 +43,14 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
     'Ledger',
     'LedgerRow',
     'MoveRule',
+    'PlayRule',
     'PlayfieldIr',
     'ReturnRule',
     'RuleAction',
     'ScoreIr',
+    'SoundIr',
+    'SoundKind',
+    'SoundLineIr',
     'Spacing',
     'TrafficIr',
     'TrafficRule',

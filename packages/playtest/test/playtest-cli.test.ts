@@ -64,6 +64,8 @@ describe('the command line', () => {
       'tests/fixtures/p1/lives/frog-lives.p1',
       'tests/fixtures/p1/lives/frog-lives-digit.p1',
       'tests/fixtures/p1/lives/rally-lives.p1',
+      'tests/fixtures/p1/sounds.p1',
+      'tests/fixtures/p1/sounds-field.p1',
     ]);
     expect(code).toBe(0);
     expect(text.split('\n')).toEqual(named.map(() => 'Tank Arena: 1 frames agree, seeds 1 to 1'));

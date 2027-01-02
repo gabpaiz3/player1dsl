@@ -43,6 +43,33 @@ const PLAYFIELD_MODE_BITS = 0x07;
 /** D0 of a colour register is not connected. */
 export const COLOUR_BITS = 0xfe;
 
+/**
+ * The sound registers, channel 0's and then channel 1's. Write addresses $15-$1A, as
+ * `registerName` in the emulator has them.
+ */
+const SOUND_REGISTERS = [
+  { control: 0x15, frequency: 0x17, volume: 0x19 },
+  { control: 0x16, frequency: 0x18, volume: 0x1a },
+] as const;
+
+/**
+ * The bits of each that the chip reads (sound design, "How it is checked"). It has no wires to
+ * the others, so a ROM may leave anything there.
+ */
+const CONTROL_BITS = 0x0f;
+const FREQUENCY_BITS = 0x1f;
+const VOLUME_BITS = 0x0f;
+
+/** What a channel's three registers hold, by the bits the chip reads. */
+export interface HeldSound {
+  /** `AUDC`: which kind of sound. */
+  readonly control: number;
+  /** `AUDF`: higher is lower. */
+  readonly frequency: number;
+  /** `AUDV`: 0 is silence. */
+  readonly volume: number;
+}
+
 /** The two fire buttons, as the emulator's `runFrame` names them: left, then right. */
 export interface Buttons {
   readonly fire0: boolean;
@@ -159,6 +186,24 @@ export class Recorder {
       playfieldModes: this.playfieldModes,
       unblanked: this.unblanked,
     };
+  }
+
+  /**
+   * Both channels as they stand now, which after `frame` is the end of overscan: "Sounds are
+   * played at the end of overscan, after every rule" (sound design). A write that is gone
+   * again by then is not seen.
+   */
+  sounds(): readonly [HeldSound, HeldSound] {
+    const { registers } = this.machine.tia;
+    const [zero, one] = SOUND_REGISTERS.map(
+      ({ control, frequency, volume }): HeldSound => ({
+        control: (registers[control] ?? 0) & CONTROL_BITS,
+        frequency: (registers[frequency] ?? 0) & FREQUENCY_BITS,
+        volume: (registers[volume] ?? 0) & VOLUME_BITS,
+      }),
+    );
+    if (!zero || !one) throw new Error('the TIA has two sound channels');
+    return [zero, one];
   }
 }
 
