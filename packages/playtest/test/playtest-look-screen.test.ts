@@ -699,6 +699,16 @@ describe('what the emulator does not model is refused, on whatever frame it happ
     );
   });
 
+  it('for a player that a missile at the same place, never on, does not hide', () => {
+    const line = (at: Partial<Record<Name, number>>) =>
+      verdict({
+        at: { ...ALL, ...at },
+        line: `${store(8, 'NUSIZ0', 1)}${wait(10)}${set('GRP0', 1)}    sta WSYNC\n${set('GRP0', 0)}`,
+      });
+    expect(line({ P0: 148, M0: 148 })).toContain('changes NUSIZ0 beside a copy at the left edge');
+    expect(line({ P0: 149, M0: 148 })).toBe('drawn');
+  });
+
   it('but not once the size has changed again on a later line, with no copy there', () => {
     const change = (size: number) => `${store(8, 'NUSIZ0', size)}    sta WSYNC\n`;
     const line = (last: number) =>
@@ -709,6 +719,30 @@ describe('what the emulator does not model is refused, on whatever frame it happ
     // $10 is a missile two wide, and the player's own size stays as it is.
     expect(line(0x10)).toBe('drawn');
     expect(line(0x11)).toContain('changes NUSIZ0 beside a copy at the left edge');
+  });
+
+  /*
+   * Stella draws a copy on pixels 2 to 9 for a player at 146 whose size was 1 as the line before
+   * ended, whatever it was before that and is after.
+   */
+  it('a size held for part of a blanked line, when a copy of it goes round the edge', () => {
+    const line = (pixel: number, back: string) =>
+      verdict({
+        at: { ...ALL, P0: pixel },
+        blank: `${ON.P0}    sta WSYNC\n${store(8, 'NUSIZ0', 1)}${back}`,
+      });
+    const nextLine = `    sta WSYNC\n${store(8, 'NUSIZ0', 0)}`;
+    const sameLine = store(45, 'NUSIZ0', 0);
+    for (const back of [nextLine, sameLine]) {
+      for (const pixel of [137, 146, 148]) {
+        expect(line(pixel, back), `${pixel}`).toContain('changes NUSIZ0 while a copy goes round');
+      }
+      for (const pixel of [136, 149]) expect(line(pixel, back), `${pixel}`).toBe('drawn');
+    }
+    // Three sizes, and only the middle one has a copy there.
+    const three = `${store(20, 'NUSIZ0', 3)}${nextLine}`;
+    expect(line(132, three)).toContain('changes NUSIZ0 while a copy goes round');
+    expect(line(133, three)).toBe('drawn');
   });
 
   it('a size changed twice in one horizontal blank, when a copy of the first goes round', () => {

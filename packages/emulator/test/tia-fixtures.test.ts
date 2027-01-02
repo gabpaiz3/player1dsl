@@ -186,6 +186,37 @@ describe('collide-wide: where a wide player touches the playfield', () => {
 });
 
 /**
+ * What the latches do where VBLANK's D1 blanks the beam.
+ *
+ * MEASURED IN STELLA 7.0c, 2027-01-02, one still of each card. Until that day ours latched
+ * wherever two objects met, and every band that has two was red.
+ */
+describe('the collision latches in vertical blank', () => {
+  /** The bands from the top: R if the latch was set, B if not. */
+  function bands(fixture: string): string[] {
+    const machine = new Machine(romFor(fixture));
+    machine.runFrame();
+    machine.runFrame();
+    const frame = machine.runFrame({ trace: true });
+    expect(frame.scanlines).toBe(262);
+    const answers = (frame.writes ?? [])
+      .filter((w) => w.register === COLUBK && w.value !== BLACK)
+      .map((w) => ({ 0x46: 'R', 0x86: 'B' })[w.value] ?? '?');
+    expect(answers).toHaveLength(32);
+    return Array.from({ length: 4 }, (_, i) => answers.slice(8 * i, 8 * i + 8).join(''));
+  }
+
+  it('sets each of the fifteen on a line that is shown, and none on one that is blanked', () => {
+    expect(bands('collide-blank')).toEqual(['RBRBRBRB', 'RBRBRBRB', 'RBRBRBRB', 'RBRBRBBB']);
+  });
+
+  // Pixels 56 to 63 in each. A store on cycle 42 tells from pixel 59 on, and on 43 from 62 on.
+  it('stop and start in the middle of a line, on the pixel where Stella has it', () => {
+    expect(bands('collide-blank-line')).toEqual(['RRRBBBBB', 'RRRRRRBB', 'BBBRRRRR', 'BBBBBBRR']);
+  });
+});
+
+/**
  * Does positioning a SECOND object displace the first?
  *
  * MEASURED IN STELLA, 2026-09-12, and our model is wrong about it.

@@ -155,8 +155,8 @@ export class Screen {
   private moved = Number.NEGATIVE_INFINITY;
   /** The line of the last strobes that placed an object, and the objects they placed. */
   private strobed = { line: -1, objects: 0 };
-  /** What a size register held before it was changed, until the next line is drawn. */
-  private readonly resized = new Map<number, number>();
+  /** Every value a size register held before it was changed, until the next line is drawn. */
+  private readonly resized = new Map<number, readonly number[]>();
   /** The size registers changed for the line being drawn: in its blank, on it, or late on the last. */
   private changed = new Set<number>();
   /** The objects that `judgeWraps` would have refused at the line's first pixel, had they been on. */
@@ -240,7 +240,7 @@ export class Screen {
     const was = tia.registers[register] ?? 0;
     if (SHAPES.includes(register) && value !== was) {
       if (!inBlank && !tia.vblank) throw this.not(`changes ${name} outside horizontal blank`);
-      if (!this.resized.has(register)) this.resized.set(register, was);
+      this.resized.set(register, [...(this.resized.get(register) ?? []), was]);
       this.changed.add(register);
     }
 
@@ -322,23 +322,24 @@ export class Screen {
   }
 
   /**
-   * A copy that goes round the right edge began on the line before, with the size there was
-   * then. The emulator draws the rest of it with the size there is now. So did one that starts
-   * on the first few pixels, because a copy begins a few pixels ahead of its first.
+   * A copy that goes round the right edge began on the line before, with a size there was
+   * then: any that was held since that line was judged, for however short a time. The emulator
+   * draws the rest of it with the size there is now. So did one that starts on the first few
+   * pixels, because a copy begins a few pixels ahead of its first.
    */
   private judgeWraps(): void {
     const { objects, registers } = this.machine.tia;
     this.unlessOff = 0;
     for (const { object, register, field } of SIZES) {
-      const was = this.resized.get(register);
-      if (was === undefined) continue;
+      const held = this.resized.get(register);
+      if (held === undefined) continue;
       // Asked of the emulator, with everything on and every bit of a player lit: is a copy on
       // those pixels? One that goes round the edge is, and so is one that only began further
       // right: too many.
       const now = registers[register] ?? 0;
       const { grp0, grp1, enam0, enam1, enabl } = objects;
       Object.assign(objects, { grp0: 0xff, grp1: 0xff, enam0: 2, enam1: 2, enabl: 2 });
-      const begun = [was, now].some((size) => {
+      const begun = [...held, now].some((size) => {
         objects[field] = size;
         for (let pixel = 0; pixel < BEGUN_BEFORE; pixel += 1) {
           if ((this.ask(pixel) & object) !== 0) return true;

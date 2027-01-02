@@ -95,7 +95,8 @@ across twelve aliens, a P0 collision latch reports that *an* alien was hit — n
 Any rule needing actor identity requires software collision instead, at software cost.
 
 Latches accumulate across the frame, so the conventional contract is: read after the visible
-region, clear during vertical blank.
+region, clear during vertical blank. Nothing sets one while `VBLANK`'s D1 is on, as Stella and a model made
+from the chip have it. In horizontal blank a console does set them, except for the playfield; our emulator does not.
 
 ## Audio
 

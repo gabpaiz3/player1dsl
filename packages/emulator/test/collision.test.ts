@@ -101,6 +101,53 @@ describe('collision latches', () => {
     expect(tia.read(CX.CXPPMM) & 0x80).toBe(0x80);
   });
 
+  it('keeps what it latched before VBLANK, and through it', () => {
+    const tia = line((t) => {
+      t.objects.grp0 = 0xff;
+      t.objects.grp1 = 0xff;
+      t.objects.strobe('p0', 100);
+      t.objects.strobe('p1', 100);
+    });
+    tia.write(0x01, 0x02);
+    tia.tick(228);
+    expect(tia.read(CX.CXPPMM) & 0x80).toBe(0x80);
+  });
+
+  // A store at the very end of a line tells four clocks later, which is on the next one.
+  it('waits for a VBLANK stored as the line ends', () => {
+    const met = (clocks: number) => {
+      const tia = new Tia();
+      tia.objects.grp0 = 0x80;
+      tia.objects.grp1 = 0x80;
+      tia.objects.p0 = 159;
+      tia.objects.p1 = 159;
+      tia.tick(clocks);
+      tia.write(0x01, 0x02);
+      tia.tick(228 - clocks + 228);
+      return tia.read(CX.CXPPMM) & 0x80;
+    };
+    expect([met(222), met(225)]).toEqual([0, 0x80]);
+  });
+
+  it('has the whole of every later line as the last VBLANK stored has it', () => {
+    for (const clocks of [60, 140, 225]) {
+      const tia = new Tia();
+      tia.objects.grp0 = 0x80;
+      tia.objects.grp1 = 0x80;
+      tia.objects.p0 = 20;
+      tia.objects.p1 = 20;
+      const nextLine = (value: number) => {
+        tia.tick(clocks);
+        tia.write(0x01, value);
+        tia.tick(228 - clocks);
+        tia.write(0x2c, 0); // CXCLR
+        tia.tick(228);
+        return tia.read(CX.CXPPMM) & 0x80;
+      };
+      expect([nextLine(0x02), nextLine(0x00)], `stored at ${clocks}`).toEqual([0, 0x80]);
+    }
+  });
+
   it('clears every latch on CXCLR', () => {
     const tia = line((t) => {
       t.objects.grp0 = 0xff;
