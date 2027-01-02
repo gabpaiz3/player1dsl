@@ -297,8 +297,8 @@ describe('FRAME-2: what sound costs, read from the emitted code', () => {
   });
 });
 
-/** LANG-2: what the count holds is named, and only when it is there. */
-describe('E705 in a game with sound, and in one without', () => {
+/** What the count holds is named, and only when it is there. */
+describe('LANG-2: E705 in a game with sound, and in one without', () => {
   const refusal = (ir: GameIr) => {
     try {
       build(ir);
@@ -488,7 +488,7 @@ describe('E519 in a game with sound', () => {
   const shortest = (text: string) =>
     text.replace(/^(sound .*:\n)(?: {2}.*\n)+/gm, '$1  tone pitch 12 volume 6 for 1 frames\n');
 
-  it('is offered only while some sound can be shorter', () => {
+  it('LANG-2: is offered only while some sound can be shorter', () => {
     const least = shortest(LANES);
     expect(framesOfSound(game(least))).toBe(game(least).sounds.length);
     expect(hintOf(padded(least, 40))).toMatch(/^E519 /);
@@ -504,7 +504,7 @@ describe('E519 in a game with sound', () => {
     }
   });
 
-  it('is not offered to a `--static` build, which has no sound in it', () => {
+  it('LANG-2: is not offered to a `--static` build, which has no sound in it', () => {
     const big = game(padded(LANES, 40));
     const refused = (still: boolean) => {
       try {

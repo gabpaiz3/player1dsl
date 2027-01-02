@@ -1573,7 +1573,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     {
       opening: blank.opening,
       hud: hud.lines,
-      hops: options.static ? null : (game.hops?.actor ?? null),
+      hops: game.hops?.actor ?? null,
     },
   );
   if (vblankBindings.length > 0) {

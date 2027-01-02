@@ -49,7 +49,7 @@ it.each([
   ['the end of the picture, 16 cycles', NO_HITS, 60, 1],
   ["the live arm's `jmp`, 3 cycles", LANES, 73, 4],
 ])(
-  'the player shares a line with %s, and is given one when it overruns',
+  'FRAME-2: the player shares a line with %s, and is given one when it overruns',
   (_, text, fits, lines) => {
     expect([41, fits, fits + 1].map((cycles) => linesWith(text, cycles))).toEqual([
       lines,
