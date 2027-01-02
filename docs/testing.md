@@ -257,6 +257,12 @@ written for can then be deleted unnoticed. An audit found this on 2027-01-01 in 
 whose own lines had not changed: it matched `found no`, which a new check for a missing score also
 says. Match the whole message or the code, and give each guard a scene that only it refuses.
 
+**A test that looks for text looks for the whole of what it means, and names its subject.** The same
+fault needs no error. On 2027-01-01 a test looked for `unchanged` in the output of `npm run golden`, to
+show that rally's trace was checked. A second game's trace then printed the same word, and the test
+passed with rally not checked at all. Match the line with the file's name in it, and when a second of
+anything is added, look again at the tests that were written when there was one.
+
 **A refusal says nothing about the values that are accepted.** `golden-strobes.test.ts` counted any
 refusal as proof that a register's value matters. Once `VBLANK` bit 6 was refused, an emulator that
 ignored the rest of `VBLANK` passed. It now judges only the values that are accepted.
