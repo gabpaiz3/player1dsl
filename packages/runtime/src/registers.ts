@@ -40,6 +40,19 @@ export const TIA_REGISTERS: Readonly<Record<string, number>> = {
   CXCLR: 0x2c,
 };
 
+/**
+ * The TIA's sound registers. Apart from `TIA_REGISTERS`, which every game's source lists: a
+ * game without sounds says nothing of these. Held to the emulator's table by `sound.test.ts`.
+ */
+export const SOUND_REGISTERS: Readonly<Record<string, number>> = {
+  AUDC0: 0x15,
+  AUDC1: 0x16,
+  AUDF0: 0x17,
+  AUDF1: 0x18,
+  AUDV0: 0x19,
+  AUDV1: 0x1a,
+};
+
 const NAME_BY_ADDRESS: ReadonlyMap<number, string> = new Map(
   Object.entries(TIA_REGISTERS).map(([name, address]) => [address, name]),
 );
@@ -98,19 +111,16 @@ export const RIOT_REGISTERS: Readonly<Record<string, number>> = {
   TIM64T: 0x0296,
 };
 
+/** A register table as equates, with addresses of `digits` digits. */
+export function equates(registers: Readonly<Record<string, number>>, digits = 2): string[] {
+  return Object.entries(registers).map(
+    ([name, address]) =>
+      `${name.padEnd(8)} = $${address.toString(16).padStart(digits, '0').toUpperCase()}`,
+  );
+}
+
+export const soundEquates = (): string[] => equates(SOUND_REGISTERS);
+
 export function registerEquates(): string[] {
-  return [
-    ...Object.entries(TIA_REGISTERS).map(
-      ([name, address]) =>
-        `${name.padEnd(8)} = $${address.toString(16).padStart(2, '0').toUpperCase()}`,
-    ),
-    ...Object.entries(TIA_READ_REGISTERS).map(
-      ([name, address]) =>
-        `${name.padEnd(8)} = $${address.toString(16).padStart(2, '0').toUpperCase()}`,
-    ),
-    ...Object.entries(RIOT_REGISTERS).map(
-      ([name, address]) =>
-        `${name.padEnd(8)} = $${address.toString(16).padStart(4, '0').toUpperCase()}`,
-    ),
-  ];
+  return [...equates(TIA_REGISTERS), ...equates(TIA_READ_REGISTERS), ...equates(RIOT_REGISTERS, 4)];
 }

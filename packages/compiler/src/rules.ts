@@ -311,6 +311,23 @@ export function lowerLoseLife(rule: LoseLifeRule, label: string): string[] {
 }
 
 /**
+ * `play NAME`: its channel's byte names its first frame, which the player at the end of this
+ * frame's overscan writes. An ACTION, with no WSYNC of its own. 5 cycles, pinned in
+ * `sound.test.ts`.
+ */
+export function lowerPlay(name: string, at: string, entry: number): string[] {
+  return [`    lda #${entry}                  ; play ${name}`, `    sta ${at}`];
+}
+
+/**
+ * `when CROSSER hops`, on the byte a hop sets when it moves the crosser. No debounce: the
+ * gate clears it every frame. The caller ends the line, as with `lowerReaches`.
+ */
+export function lowerHops(actor: string, moved: string, actions: readonly string[]): string[] {
+  return [`; when ${actor} hops`, `    lda ${moved}`, '    beq .hopsDone', ...actions, '.hopsDone'];
+}
+
+/**
  * `when A hits B`, with the debounce the hardware does not provide.
  *
  * The latches are LEVEL: they stay set for every frame the objects overlap, so
@@ -545,10 +562,15 @@ export const HOP_X_MAX = 149;
  * plus one. 0 must mean "none", because lane 0 is the goal and RAM is cleared
  * to 0 at reset.
  *
+ * `moved` names the byte `when CROSSER hops` reads, or null when no such rule exists. Every arm
+ * that moves the crosser stores Y there, which is never 0: it holds `$FF`, or the stick with the
+ * other joystick's bits set. A and X can be 0, for lane 0 and x 0.
+ *
  * The CONTROL is the rule's own, as with an actor's `moves with`; the
  * crosser's `controls` attribute is not read (Decision 6). Pinned in
  * `rules.test.ts`: 49, 60 and 50 worst-case cycles with `arrived`, 44, 52 and
- * 50 without. The costed text is pasted in the plan; a change here re-derives
+ * 50 without. With `moved` as well, 52, 66 and 56, or 49, 58 and 56
+ * (`sound.test.ts`). The costed text is pasted in the plan; a change here re-derives
  * the pins, P and the clocks together.
  */
 export function lowerHop(
@@ -557,7 +579,9 @@ export function lowerHop(
   lanes: number,
   arrived: string | null,
   label: string,
+  moved: string | null = null,
 ): string[] {
+  const set = moved ? [`    sty ${moved}               ; the crosser moves`] : [];
   const masks = JOYSTICK_MASKS.get(rule.control);
   if (!masks) {
     throw new P1Error([
@@ -574,9 +598,9 @@ export function lowerHop(
   const last = lanes - 1;
   return [
     `; ${rule.actor} hops with ${rule.control} within ${rule.within}`,
-    ...(arrived
-      ? ['    lda #0', `    sta ${arrived}             ; no lane entered yet this frame`]
-      : []),
+    ...(arrived || moved ? ['    lda #0'] : []),
+    ...(arrived ? [`    sta ${arrived}             ; no lane entered yet this frame`] : []),
+    ...(moved ? [`    sta ${moved}               ; and no hop`] : []),
     '    lda SWCHA',
     `    ora #${hex(others)}                ; only ${rule.control}'s bits count; a released bit is 1`,
     '    cmp #$FF',
@@ -604,6 +628,7 @@ export function lowerHop(
     ...(arrived ? [`    stx ${arrived}             ; the old lane is the new lane + 1`] : []),
     '    dex',
     `    stx ${lane}`,
+    ...set,
     `    jmp ${label}VDone`,
     `${label}Down`,
     '    tya',
@@ -616,6 +641,7 @@ export function lowerHop(
     '    inx',
     `    stx ${lane}`,
     ...(arrived ? ['    inx', `    stx ${arrived}             ; the new lane + 1`] : []),
+    ...set,
     `${label}VDone`,
     '    sta WSYNC',
     '    tya',
@@ -626,6 +652,7 @@ export function lowerHop(
     `    bcc ${label}HDone              ; x - ${HOP_X_STEP} would leave the screen`,
     `    sbc #${HOP_X_STEP}                  ; carry is set`,
     `    sta ${x}`,
+    ...set,
     `    jmp ${label}HDone`,
     `${label}Right`,
     '    tya',
@@ -636,6 +663,7 @@ export function lowerHop(
     `    bcs ${label}HDone              ; x + ${HOP_X_STEP} would pass ${HOP_X_MAX}`,
     `    adc #${HOP_X_STEP}                  ; carry is clear`,
     `    sta ${x}`,
+    ...set,
     `${label}HDone`,
     '    sta WSYNC',
   ];

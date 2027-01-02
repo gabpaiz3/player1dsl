@@ -1,6 +1,6 @@
 import { isMnemonic, type Mode, OPCODES } from '@player1dsl/assembler';
 
-import { TIA_READ_REGISTERS, TIA_REGISTERS } from './registers.ts';
+import { SOUND_REGISTERS, TIA_READ_REGISTERS, TIA_REGISTERS } from './registers.ts';
 
 /**
  * Base cycle counts for the 6502, indexed by opcode byte.
@@ -124,6 +124,7 @@ function classify(
     zeroPage.has(tail) ||
     tail in TIA_REGISTERS ||
     tail in TIA_READ_REGISTERS ||
+    tail in SOUND_REGISTERS ||
     (literal?.[1] !== undefined && literal[1].length <= 2);
   if (narrow && table.zp !== undefined) return { mode: 'zp', operand: tail };
   if (table.abs !== undefined) return { mode: 'abs', operand: tail };

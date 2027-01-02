@@ -133,7 +133,7 @@ looks on every frame it plays, pictured or not, and stops more than it must:
 - an object placed in horizontal blank, where an `HMOVE` has blanked the line, or while it is on, one drawn on the
   rest of the line it is placed on, and one that only the clear at power-on placed.
 
-None of the 16 `.p1` files here that compile did any of these in about 1,000 frames of each. If a game is refused, that is a finding for whoever maintains the
+None of the 18 `.p1` files here that compile did any of these in about 1,000 frames of each. If a game is refused, that is a finding for whoever maintains the
 emulator, and not a fault you saw in the game.
 
 It says nothing when it shows:

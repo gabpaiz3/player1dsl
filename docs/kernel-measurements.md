@@ -1940,6 +1940,64 @@ on cycle 76 in `tank-arena.asm`, `field.asm` and `lanes.asm`, and on 66 in `lane
 clear of the fault, so a change to one of their resets has to be measured. `tank-arena.asm` has the wrong split,
 3/0/229/30. The other three turn `VBLANK` on in every vertical sync, and are 3/37/192/30 from the first frame.
 
+### Sound
+
+Sound, phase 2. **Predicted on 2027-01-01, before any of its code was written**, by hand from the instructions
+planned. "Charged" takes every branch the long way and every indexed read across a page. "Ran" does not.
+
+| Code | Predicted, charged | Predicted, ran |
+|---|---|---|
+| The player, for each channel used, `sta WSYNC` included | 41 cycles, one line | 36 when silent and on a sound's last frame, 35 on its other frames; up to 3 more if its tables cross a page |
+| The same after the live arm of a game that can end, whose `jmp` is on its line | 44, channel 0 or the only channel | 3 more than above on a played frame, none on a frozen one |
+| `play` | 5 | 5 |
+| The hop's gate, with `hopArrived` and without | 52, and 49 (from 49 and 44) | |
+| Its vertical hop | 66, and 58 (from 60 and 52) | |
+| Its sideways hop | 56 (from 50) | |
+| `when CROSSER hops` with one `play`, and with two | 15, and 20 | |
+| `run out` with two plays | 25 (from 15) | |
+| A miss in `sounds-field`, its longest rule | 73 | |
+
+The design estimated about 40 cycles for a channel and 3, 10 and 10 more in the hop's three parts. Writing Y as the
+flag, which is never 0 where a hop moves, should cost 3 for each of the four moves, where an `inc` costs 5.
+
+| | `sounds.p1` | `sounds-field.p1` |
+|---|---|---|
+| The same game without its sounds, measured first: overscan; vertical blank | 2 lines; 19 lines, 458 cycles | 2 lines; 17 lines, 430 cycles |
+| Overscan, predicted | 4 | 3 |
+| Vertical blank, predicted | 20 lines, 493 cycles | 17 lines, 445 cycles |
+| The restart's stores | no line more: both channels go beside the last value | no restart |
+| Frame lines the player runs on | 234 and 235 | 234 |
+| Its writes of `AUDC`, `AUDF` and `AUDV` complete on | cycles 10, 17 and 24, three later for channel 0 on a played frame | 10, 17 and 24 |
+| RAM | 3 bytes: two channels and the hop's flag | 1 byte |
+| ROM, tables: 3 bytes a frame, and 3 for silence | 243 (80 frames) | 132 (43 frames) |
+| ROM, code | 92 to 94 | 46 |
+
+**Measured on 2027-01-01, after it was built. Every cost held; the size of one game's code did not.** The charges are
+read from the emitted code, and equal the predictions, as the lines and cycles of the second table do
+(`sound.test.ts` in the compiler). "Ran" is `observed` in our emulator, over 6,000 frames of each fixture, with squashes,
+crossings, ends and restarts staged in `sounds.p1`:
+
+| | Charged | Ran: the cycle `sta WSYNC` completes on |
+|---|---|---|
+| The player, channel 0 of `sounds.p1`, on a played frame | 44 | 38 or 39 |
+| The same on a frozen frame; on the restart frame | 41; 44 | 36 or 37; 39 |
+| The player, channel 1 of `sounds.p1` | 41 | 35, 36 or 37 |
+| The only channel of `sounds-field.p1` | 41 | 35 or 36 |
+| The hop's gate, vertical hop and sideways hop | 52, 66, 56 | at most 35, 38 and 31; without sound 32, 35 and 28 |
+| `when frog hops`, one play | 15 | 13, and 9 with no hop |
+
+- **The restart frame's overscan takes the live arm**, so its player has the `jmp` too. The prediction did not say so.
+- **The cycle for a page is paid by one table of `sounds.p1`.** `SoundVolume` starts at `$F6D4`, so entries 44 and up are
+  on the next page: a frame of `thud` writes `AUDV0` on cycle 25 and ends on 36, where the start of `lost` has 24 and 35.
+- The writes land where predicted: cycles 10, 17 and 24 of frame lines 234 and 235, or 234 alone, and 13, 20 and 27
+  after the live arm's `jmp`.
+- **RAM**, as predicted: 3 bytes, leaving 90 free, and 1, leaving 96.
+- **ROM.** The tables are 243 and 132 bytes, as predicted, and the code of `sounds.p1` grew by 94. That of `sounds-field.p1`
+  grew by 98, where 46 was predicted. The code itself is 46; the prediction forgot what it moves. 12 of those bytes come
+  before the row loop, which took its `align 64` from `$F200` to `$F240`, 52 bytes more of padding, and then both page-aligned
+  tables to the next page. So that ROM ends 388 bytes later, and not 178. `sounds.p1` ends 243 later: its code fitted in
+  the gap before the font. They end at `$F725` and `$F684`, which leaves 2,263 and 2,424 bytes before the vectors at `$FFFC`.
+
 ## A wide player starts one pixel late
 
 **Measured against Stella 7.0c on 2027-01-01, and our model was wrong.** A player two or four times as
