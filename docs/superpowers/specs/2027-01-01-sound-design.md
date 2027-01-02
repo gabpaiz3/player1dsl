@@ -5,7 +5,7 @@ author, sounds that finish after a game ends, `play` allowed in a `run out` rule
 tests. Building follows [its plan](../plans/2027-01-01-sound.md), phase by phase.
 
 None of the games makes a sound today: the language cannot say one. Numbers marked *derived* are arithmetic.
-Phase B measures them.
+Phase 2 measures them.
 
 ## What the author writes
 
@@ -159,7 +159,7 @@ Nothing else about the games changes: not their rules, their pictures or their s
 ## Refused, each with a message that says what to write
 
 - A kind that is not one of the five words, or a number outside its range.
-- `to` or `fading` on a line of one frame, where neither can do anything.
+- `to` or `fading` where it can do nothing: on a line of one frame, `to` the same pitch, or `fading` from volume 1.
 - Two sounds on one channel in one rule.
 - More than 240 frames of sound, with the count in the message.
 - `play` with a name that is no sound; a sound that nothing plays; two sounds with one name.
@@ -184,7 +184,8 @@ getting faster; music; rests inside a sound; stopping a sound; and the chip's ot
 - **Our emulator makes no sound, but it records every write to the sound registers.** So tests can say that the
   right sound starts on the right frame, and lasts as long as it should.
 - **The playtester** works out from the source what each channel should hold at the end of every frame: kind, pitch
-  and volume, or only a volume of 0 when it is silent. It compares that with the ROM.
+  and volume, or only a volume of 0 when it is silent. It compares that with the ROM, by the
+  bits that the chip reads and no others: 4 of `AUDC`, 5 of `AUDF` and 4 of `AUDV`.
 - **What no test can say** is how it sounds. The user listens in Stella before the games are recorded.
 
 ## The work, in phases
