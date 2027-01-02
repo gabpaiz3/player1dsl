@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { assembleSource } from '@player1dsl/assembler';
 import { describe, expect, it } from 'vitest';
-import { heldOn, readMoves, Screen, STELLA_NTSC } from '../src/index.ts';
+import { heldOn, readMoves, Screen, type ScreenOptions, STELLA_NTSC } from '../src/index.ts';
 import { edited } from './support/playtest-corpus.ts';
 
 const IDLE = heldOn(readMoves('idle 1', 'moves'), 1);
@@ -22,12 +22,15 @@ function built(source: string, name: string): Uint8Array {
 }
 
 /** Frame 2 of a fixture, whose picture is the same in every frame. */
-function drawn(rom: Uint8Array) {
-  const screen = new Screen(rom);
+function drawn(rom: Uint8Array, options?: ScreenOptions) {
+  const screen = new Screen(rom, options);
   screen.frame(IDLE);
   screen.frame(IDLE);
   return screen.frame(IDLE);
 }
+
+/** What the command never sets, and only a card held to Stella needs. */
+const WIDE: ScreenOptions = { allowWide: true };
 
 const COLOURS: Readonly<Record<number, string>> = { 0x46: 'R', 0x86: 'B', 0x1e: 'Y' };
 
@@ -170,7 +173,7 @@ const STELLA_WIDE: readonly (readonly [string, string])[] = [
 ];
 
 describe('the picture of players two and four times as wide', () => {
-  const { pixels, lines } = drawn(fixture('wide-players'));
+  const { pixels, lines } = drawn(fixture('wide-players'), WIDE);
 
   it.each(STELLA_WIDE.map(([what, row], band) => [band, what, row] as const))(
     'band %i, %s, as Stella draws it on each of its four lines',
@@ -188,7 +191,7 @@ describe('the picture of players two and four times as wide', () => {
     ['07', 'R46-53 R58-61 R70-77'],
   ])('and of the test card with its first band`s NUSIZ0 at $%s', (size, row) => {
     const card = fixture('test-card', ['BAND_0_P0   = $01', `BAND_0_P0   = $${size}`]);
-    expect(runs(drawn(card).pixels, 45, 0xd0)).toBe(row);
+    expect(runs(drawn(card, WIDE).pixels, 45, 0xd0)).toBe(row);
   });
 });
 
@@ -365,8 +368,8 @@ Overscan
 }
 
 /** Why a bench is refused, or "drawn" if three frames of it are. */
-function verdict(parts: Bench): string {
-  const screen = new Screen(bench(parts));
+function verdict(parts: Bench, options?: ScreenOptions): string {
+  const screen = new Screen(bench(parts), options);
   try {
     for (let frame = 0; frame < 3; frame += 1) screen.frame(IDLE);
   } catch (error) {
@@ -387,6 +390,28 @@ describe('what the emulator does not model is refused, on whatever frame it happ
     screen.frame(IDLE);
     const { pixels, first } = screen.frame(IDLE);
     expect(runs(pixels, first + 10, 0)).toBe('R20 B40 R60 B80 Y100');
+  });
+
+  describe('a player two or four times as wide, in the picture or in vertical blank', () => {
+    it.each([
+      ['P0', 'NUSIZ0', 5],
+      ['P0', 'NUSIZ0', 7],
+      // And with the missile 2, 4 and 8 wide, which the same register holds.
+      ['P0', 'NUSIZ0', 0x15],
+      ['P0', 'NUSIZ0', 0x37],
+      ['P1', 'NUSIZ1', 5],
+      ['P1', 'NUSIZ1', 7],
+      ['P1', 'NUSIZ1', 0x25],
+      ['P1', 'NUSIZ1', 0x17],
+    ] as const)('%s with %s at %i', (player, register, size) => {
+      const wide = set(register, size);
+      // Only on blanked lines, and nothing of it is ever seen.
+      const unseen = `${wide}${ON[player]}    sta WSYNC\n    sta WSYNC\n${set(`GRP${player[1]}`, 0)}`;
+      expect(verdict({ blank: unseen })).toMatch(/^frame 1: line \d+ draws a player .*as wide/);
+      expect(verdict({ blank: wide + ON[player] })).toMatch(/as wide/);
+      // Not the missile that shares the register, nor the player that is not on.
+      expect(verdict({ blank: wide + ON[player === 'P0' ? 'M0' : 'M1'] })).toBe('drawn');
+    });
   });
 
   it.each(['RESMP0', 'RESMP1'])('a missile locked to its player with %s, in any frame', (lock) => {
@@ -466,12 +491,15 @@ describe('what the emulator does not model is refused, on whatever frame it happ
    */
   describe('a size changed in horizontal blank while a copy is on the first five pixels', () => {
     const change = (object: Name, register: string, from: number, to: number, at: number) =>
-      verdict({
-        at: { ...ALL, [object]: at },
-        start: set(register, from),
-        blank: ON[object],
-        line: store(8, register, to),
-      });
+      verdict(
+        {
+          at: { ...ALL, [object]: at },
+          start: set(register, from),
+          blank: ON[object],
+          line: store(8, register, to),
+        },
+        WIDE,
+      );
 
     it.each([
       // A wide player and a normal one, at the positions where Stella disagrees and then up to 4.
@@ -531,12 +559,15 @@ describe('what the emulator does not model is refused, on whatever frame it happ
           [size, 0],
         ] as const) {
           const change = (before: string, cycles: number) =>
-            verdict({
-              at: at(pixel),
-              start: set(register, from),
-              blank: ON[object],
-              line: before + store(cycles, register, to),
-            });
+            verdict(
+              {
+                at: at(pixel),
+                start: set(register, from),
+                blank: ON[object],
+                line: before + store(cycles, register, to),
+              },
+              WIDE,
+            );
           // On cycle 14 of the line, both times.
           expect(change(hmove, 11)).toMatch(new RegExp(`^frame 1: line 91 ${why(register)}`));
           expect(change('', 14)).toBe('drawn');
@@ -545,10 +576,13 @@ describe('what the emulator does not model is refused, on whatever frame it happ
 
       it('with the size first, late on the blanked line before', () => {
         const late = (then: string) =>
-          verdict({
-            at: at(80),
-            blank: `${ON[object]}    sta WSYNC\n${store(60, register, size)}    sta WSYNC\n${then}`,
-          });
+          verdict(
+            {
+              at: at(80),
+              blank: `${ON[object]}    sta WSYNC\n${store(60, register, size)}    sta WSYNC\n${then}`,
+            },
+            WIDE,
+          );
         expect(late(hmove)).toContain(why(register));
         expect(late('')).toBe('drawn');
         // A whole line between them.
@@ -557,7 +591,8 @@ describe('what the emulator does not model is refused, on whatever frame it happ
 
       it('with the object turned on, or the size changed, further along', () => {
         const nothing = set(off, 0);
-        const blanked = (code: string) => verdict({ at: at(140), blank: `    sta WSYNC\n${code}` });
+        const blanked = (code: string) =>
+          verdict({ at: at(140), blank: `    sta WSYNC\n${code}` }, WIDE);
         const on = `${wait(30)}${ON[object]}`;
         expect(blanked(hmove + set(register, size) + on)).toContain(why(register));
         expect(blanked(hmove + on + store(10, register, size))).toContain(why(register));
@@ -569,11 +604,44 @@ describe('what the emulator does not model is refused, on whatever frame it happ
 
     it('and not one that holds the same size already, or another object`s', () => {
       const line = (register: string, size: number) => `${hmove}${store(11, register, size)}`;
-      const start = set('NUSIZ0', 5);
+      const start = set('NUSIZ0', 1);
       const blank = ON.P0;
-      expect(verdict({ start, blank, line: line('NUSIZ0', 5) })).toBe('drawn');
-      expect(verdict({ start, blank, line: line('NUSIZ1', 5) })).toBe('drawn');
+      expect(verdict({ start, blank, line: line('NUSIZ0', 1) })).toBe('drawn');
+      expect(verdict({ start, blank, line: line('NUSIZ1', 1) })).toBe('drawn');
       expect(verdict({ start, blank, line: line('NUSIZ0', 0) })).toContain(why('NUSIZ0'));
+    });
+
+    it('and both players` sizes late on the line before, with either player on', () => {
+      const both = `    sta WSYNC\n${store(50, 'NUSIZ0', 1)}${set('NUSIZ1', 1)}    sta WSYNC\n`;
+      for (const [player, register] of [
+        ['P0', 'NUSIZ0'],
+        ['P1', 'NUSIZ1'],
+      ] as const) {
+        expect(verdict({ blank: ON[player] + both + hmove })).toContain(why(register));
+        expect(verdict({ blank: ON[player] + both })).toBe('drawn');
+        // Both on the line itself, past its first pixel, and the player turned on after them.
+        const late = store(45, 'NUSIZ0', 1) + set('NUSIZ1', 1) + ON[player];
+        expect(verdict({ blank: hmove + late })).toContain(why(register));
+        expect(verdict({ blank: `    sta WSYNC\n${late}` })).toBe('drawn');
+      }
+    });
+
+    it('and a size changed and changed back', () => {
+      // At 152 the second copy is on pixels 8 to 15, clear of the first five.
+      const back = (before: string) =>
+        verdict({
+          at: { ...ALL, P0: 152 },
+          start: set('NUSIZ0', 1),
+          blank: ON.P0,
+          line: before + set('NUSIZ0', 0) + set('NUSIZ0', 1),
+        });
+      expect(back(hmove)).toContain(why('NUSIZ0'));
+      expect(back('')).toBe('drawn');
+      // And past the line's first pixel, with the player turned on after it.
+      const late = store(45, 'NUSIZ0', 0) + set('NUSIZ0', 1) + ON.P0;
+      const start = set('NUSIZ0', 1);
+      expect(verdict({ start, blank: hmove + late })).toContain(why('NUSIZ0'));
+      expect(verdict({ start, blank: `    sta WSYNC\n${late}` })).toBe('drawn');
     });
 
     it('the size first on the same line, which an HMOVE may not follow at all', () => {
@@ -582,6 +650,65 @@ describe('what the emulator does not model is refused, on whatever frame it happ
         /^frame 1: line 91 strobes HMOVE, and not straight after a WSYNC/,
       );
     });
+  });
+
+  /*
+   * The rule above looks at the first pixel, where nothing is on here. Stella has no copy at 148
+   * from 0 to 1, as when the player is on throughout, and we draw the last pixel of one on 11.
+   */
+  describe('a size changed beside a copy at the left edge, and what it sizes turned on later', () => {
+    const line = (
+      object: Name,
+      register: string,
+      [from, to]: readonly [number, number],
+      pixel: number,
+      then = '',
+    ) => {
+      // A player's rightmost pixel alone, so that it can come on with the beam inside a copy.
+      const on = object.startsWith('P') ? set(`GRP${object[1]}`, 1) : ON[object];
+      const size = store(8, register, to) + then + wait(10);
+      return verdict({
+        at: { ...ALL, [object]: pixel },
+        start: set(register, from),
+        line: `${size}${on}    sta WSYNC\n${on.replace(/#\$?\w+/, '#0')}`,
+      });
+    };
+
+    it.each([
+      ['P0', 'NUSIZ0', 1, 148, 149],
+      ['P1', 'NUSIZ1', 1, 148, 149],
+      ['P0', 'NUSIZ0', 1, 137, 136],
+      ['M0', 'NUSIZ0', 1, 148, 149],
+      ['M1', 'NUSIZ1', 0x10, 159, 158],
+      ['BL', 'CTRLPF', 0x10, 159, 158],
+    ] as const)(
+      '%s with %s, 0 and %i: at %i, and not at %i',
+      (object, register, size, at, clear) => {
+        const why = `changes ${register} beside a copy at the left edge, and turns it on further along`;
+        for (const both of [
+          [0, size],
+          [size, 0],
+        ] as const) {
+          expect(line(object, register, both, at)).toContain(why);
+          expect(line(object, register, both, clear)).toBe('drawn');
+          // With a line between the change and turning it on, and with no change.
+          expect(line(object, register, both, at, '    sta WSYNC\n')).toBe('drawn');
+          expect(line(object, register, [size, size], at)).toBe('drawn');
+        }
+      },
+    );
+  });
+
+  it('but not once the size has changed again on a later line, with no copy there', () => {
+    const change = (size: number) => `${store(8, 'NUSIZ0', size)}    sta WSYNC\n`;
+    const line = (last: number) =>
+      verdict({
+        at: { ...ALL, P0: 148 },
+        line: `${change(1)}${change(0)}${store(8, 'NUSIZ0', last)}${wait(10)}${set('GRP0', 1)}    sta WSYNC\n${set('GRP0', 0)}`,
+      });
+    // $10 is a missile two wide, and the player's own size stays as it is.
+    expect(line(0x10)).toBe('drawn');
+    expect(line(0x11)).toContain('changes NUSIZ0 beside a copy at the left edge');
   });
 
   it('a size changed twice in one horizontal blank, when a copy of the first goes round', () => {

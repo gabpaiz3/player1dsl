@@ -2013,14 +2013,26 @@ of both lines on which the size changes, and the picture compared from pixel 8 o
 | 0 and 2, the second copy | 0 | 20 | up to 12, and at 12 from 0 to 2 only |
 | 0 and 5 | `$70` | 14 | up to 1 |
 | 0 and 5 | `$70` | 20 | up to 5. From 5 to 0, no further was tried |
-| 0 and 2, the second copy | `$70` | 20 | up to 8 |
+| 0 and 2, the second copy | `$70` | 20 | up to 8, and at 8 from 0 to 2 only |
 
 Predicted before these: the review's case, about 9 with no motion, and past 13 with `$70`. The last was wrong, when counted
 from where the `HMOVE` leaves the player. Counted from where it stood before, 7 pixels right, it is 15. How far along the
 fault reaches depends on the motion and on the cycle, so no number of pixels is safe.
 
+**The same when the player is turned on later on the line.** A review found this too: the size stored in the blank, the
+graphics off at the first pixel, and on at pixel 4, as `$01`. With no `HMOVE`, the same copies were predicted to differ as when
+the player is on throughout, and did:
+
+| Sizes, both ways | Positions tried | Stella differs from us |
+|---|---|---|
+| 0 and 1 | 141 to 152 | at 142 to 147. At 141 and 148, from 0 to 1 and not back: at 148 we draw pixel 11 and Stella does not |
+| 0 and 5 | 0 to 11 | at 0 and 1 |
+
 So `npm run look` refuses any change of size on a line with an `HMOVE` if the thing is on, wherever it is. On other lines it
 refuses a size changed in the blank before a line with a copy on any of its first five pixels, which is more than the first table. It had refused only a copy on both edges, and so it drew the last of 0 and 1 wrongly and said nothing.
+It remembers such a copy when the thing is off at the first pixel, and refuses the line if the thing comes on. And it refuses
+every wide player, because not everything that a change of size does near one is modelled. Only the tests and
+`tools/look-stella.ts` can ask for one to be drawn, for the cards above.
 The missiles and the ball are refused alike, and were not measured. Nor was a size changed in the middle of a line.
 
 ### Found beside it: a collision in vertical blank

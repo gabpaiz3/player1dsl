@@ -132,6 +132,34 @@ function card(...edits: readonly (readonly [string, string])[]): Uint8Array {
   ).rom;
 }
 
+/**
+ * No `.p1` has one, so the command itself cannot be given one. `pictureOf` is all that it does with
+ * a ROM, and takes no option to let one through.
+ */
+describe('a player two or four times as wide', () => {
+  it.each(['05', '07'])('is refused by what the command draws with, at NUSIZ0 $%s', (size) => {
+    const text = readFileSync('tests/fixtures/tia/test-card.asm', 'utf8');
+    const vcs = readFileSync('kernels/include/vcs.h', 'utf8');
+    const rom = (first: string) => {
+      const sized = edited(text, 'BAND_0_P0   = $01', `BAND_0_P0   = $${first}`);
+      return assembleSource(edited(sized, '    include "vcs.h"\n', vcs), 'card').rom;
+    };
+    const moves = readMoves('idle 2', 'moves');
+    expect(() => pictureOf(rom(size), moves, [2])).toThrow(
+      /^frame 1: line 43 draws a player two or four times as wide, and not everything/,
+    );
+    expect(pictureOf(rom('00'), moves, [2]).said.join()).toContain('lines 40 to 231');
+  });
+
+  it('is let through by nothing else in the package', () => {
+    const src = 'packages/playtest/src';
+    const names = readdirSync(src).filter((name) =>
+      readFileSync(`${src}/${name}`, 'utf8').includes('allowWide'),
+    );
+    expect(names).toEqual(['look-screen.ts']);
+  });
+});
+
 describe('a frame that is not as it should be', () => {
   const moves = readMoves('idle 2', 'moves');
   const pictured = (rom: Uint8Array) => {

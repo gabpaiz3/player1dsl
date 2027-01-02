@@ -114,7 +114,7 @@ one of `frog-crossing` with nothing held. It did so too for `tests/fixtures/tia/
 shows what those games do not use: missiles, reflected players, score mode, and a playfield in front.
 On the same day it agreed too for `tests/fixtures/tia/wide-players.asm`, whose players are two and four times as wide,
 and for two frames of `examples/new-year-2027`, whose players are four times as wide.
-`tools/look-stella.ts` makes the comparison.
+`tools/look-stella.ts` makes the comparison. It also draws players that wide, which `npm run look` refuses.
 
 **It takes only a `.p1`, because the emulator does not model everything that a hand-written ROM can do.** A
 `.bin` or a `.asm` could be drawn wrongly with nothing said. What the compiler builds uses the hardware in far fewer
@@ -123,9 +123,9 @@ ways.
 **As a second guard it stops, and says on which frame, when a game does something it is known not to model.** It
 looks on every frame it plays, pictured or not, and stops more than it must:
 
-- a missile locked to its player, vertical delay, a paddle, the button latch, `RSYNC`;
+- a player two or four times as wide, a missile locked to its player, vertical delay, a paddle, the button latch, `RSYNC`;
 - a size, a number of copies or a direction changed outside horizontal blank, or a size changed while a copy
-  of the thing goes round the right edge or is on the first five pixels at the left, or changed at all on a line
+  of the thing goes round the right edge or is on the first five pixels at the left, even if the thing is only turned on later on that line, or changed at all on a line
   that an `HMOVE` is on too, or late on the line before, if the thing is on;
 - a change to what the beam draws in the next four pixels;
 - a collision read, or the collisions cleared, on a line being drawn;

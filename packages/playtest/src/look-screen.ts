@@ -64,6 +64,10 @@ const SIZES = [
   { object: Present.M1, register: NUSIZ1, field: 'nusiz1' },
   { object: Present.BL, register: CTRLPF, field: 'ctrlpf' },
 ] as const;
+const PLAYERS = [
+  { player: Present.P0, register: NUSIZ0 },
+  { player: Present.P1, register: NUSIZ1 },
+] as const;
 
 /** Read addresses: the eight collision latches are below the four paddles. */
 const INPT0 = 0x08;
@@ -92,7 +96,7 @@ const COMB = 8;
  * pixel 4 had begun, and one on 5 had not. That is ONLY for a line with no HMOVE. An HMOVE moves
  * the copies on in horizontal blank, so that ones further along have begun too, and how far along
  * depends on the motion and on when the size is stored. So no number is used there, and every
- * change is refused: `judgeCombs`. docs/kernel-measurements.md, "A size changed as a copy begins".
+ * change is refused: `judgeSizes`. docs/kernel-measurements.md, "A size changed as a copy begins".
  */
 const BEGUN_BEFORE = 5;
 
@@ -115,6 +119,14 @@ function inFront(mask: number, control: number, pixel: number): number {
   if ((mask & (Present.P0 | Present.M0)) !== 0 || (score && left)) return COLUP0;
   if ((mask & (Present.P1 | Present.M1)) !== 0 || score) return COLUP1;
   return field ? COLUPF : COLUBK;
+}
+
+export interface ScreenOptions {
+  /**
+   * Draw players two and four times as wide, and do not refuse them. ONLY for the tests and for
+   * `tools/look-stella.ts`, which hold cards that have them to Stella. `npm run look` never sets it.
+   */
+  readonly allowWide?: boolean;
 }
 
 /** A ROM, played from power-on a frame at a time. */
@@ -147,8 +159,13 @@ export class Screen {
   private readonly resized = new Map<number, number>();
   /** The size registers changed for the line being drawn: in its blank, on it, or late on the last. */
   private changed = new Set<number>();
+  /** The objects that `judgeWraps` would have refused at the line's first pixel, had they been on. */
+  private unlessOff = 0;
 
-  constructor(rom: Uint8Array) {
+  private readonly allowWide: boolean;
+
+  constructor(rom: Uint8Array, { allowWide = false }: ScreenOptions = {}) {
+    this.allowWide = allowWide;
     this.machine = new Machine(rom);
     const { tia } = this.machine;
     const { objects } = tia;
@@ -272,11 +289,19 @@ export class Screen {
       throw this.not('draws an object that was not placed since the ROM started');
     }
     if ((mask & PLACED) !== 0) this.drawnLine = scanline;
+    for (const { player, register } of this.allowWide ? [] : PLAYERS) {
+      if ((mask & player) !== 0 && [5, 7].includes((tia.registers[register] ?? 0) & 0x07)) {
+        throw new Error(
+          `line ${this.line} draws a player two or four times as wide, and not everything that ` +
+            'a change of size does near one is modelled',
+        );
+      }
+    }
     if (this.strobed.line === scanline && (mask & this.strobed.objects) !== 0) {
       throw this.not('places an object and draws it further along');
     }
     if (pixel === 0) this.judgeWraps();
-    this.judgeCombs();
+    this.judgeSizes();
 
     const { line } = this;
     const at = line * SCREEN_WIDTH + pixel;
@@ -303,14 +328,16 @@ export class Screen {
    */
   private judgeWraps(): void {
     const { objects, registers } = this.machine.tia;
+    this.unlessOff = 0;
     for (const { object, register, field } of SIZES) {
       const was = this.resized.get(register);
-      if (was === undefined || !this.isOn(object)) continue;
-      // Asked of the emulator, with every bit of a player lit: is a copy on those pixels? One
-      // that goes round the edge is, and so is one that only began further right: too many.
+      if (was === undefined) continue;
+      // Asked of the emulator, with everything on and every bit of a player lit: is a copy on
+      // those pixels? One that goes round the edge is, and so is one that only began further
+      // right: too many.
       const now = registers[register] ?? 0;
-      const { grp0, grp1 } = objects;
-      Object.assign(objects, { grp0: 0xff, grp1: 0xff });
+      const { grp0, grp1, enam0, enam1, enabl } = objects;
+      Object.assign(objects, { grp0: 0xff, grp1: 0xff, enam0: 2, enam1: 2, enabl: 2 });
       const begun = [was, now].some((size) => {
         objects[field] = size;
         for (let pixel = 0; pixel < BEGUN_BEFORE; pixel += 1) {
@@ -318,8 +345,9 @@ export class Screen {
         }
         return false;
       });
-      Object.assign(objects, { grp0, grp1, [field]: now });
-      if (begun) {
+      Object.assign(objects, { grp0, grp1, enam0, enam1, enabl, [field]: now });
+      if (begun && !this.isOn(object)) this.unlessOff |= object;
+      else if (begun) {
         const name = registerName(register);
         throw this.not(
           `changes ${name} while a copy goes round the right edge or starts just past it`,
@@ -331,14 +359,21 @@ export class Screen {
   }
 
   /**
-   * A size changed on a line that an HMOVE is on too. Asked on every pixel, because the change, or
-   * what turns the object on, can come after the first.
+   * A size changed on a line that an HMOVE is on too, or for an object that `judgeWraps` passed
+   * only because it was off at the line's first pixel. Asked on every pixel, because the change,
+   * or what turns the object on, can come after the first.
    */
-  private judgeCombs(): void {
-    if (this.changed.size === 0 || this.combLine !== this.machine.tia.scanline) return;
+  private judgeSizes(): void {
+    if (this.changed.size === 0) return;
+    const comb = this.combLine === this.machine.tia.scanline;
     for (const { object, register } of SIZES) {
-      if (this.changed.has(register) && this.isOn(object)) {
-        throw this.not(`changes ${registerName(register)} on a line with an HMOVE`);
+      if (!this.changed.has(register) || !this.isOn(object)) continue;
+      const name = registerName(register);
+      if (comb) throw this.not(`changes ${name} on a line with an HMOVE`);
+      if ((this.unlessOff & object) !== 0) {
+        throw this.not(
+          `changes ${name} beside a copy at the left edge, and turns it on further along`,
+        );
       }
     }
   }
