@@ -37,7 +37,8 @@ lost between calls, and to try something else from the same point you copy the f
 A call takes about 8 seconds for each 1,000 frames, and a file may hold 36,000, which is ten minutes of play.
 Give a long one more time than your shell's usual limit.
 It exits 0 with a picture and 2 without one. It takes away the older picture of that name before it
-plays, so what is there afterwards is always this call's.
+plays, so what is there afterwards is always this call's. Without `--frames` the name ends in `last`, however
+long the moves are: to keep a picture while you add moves, copy the moves file or give `--out`.
 
 ### Moves
 
@@ -126,7 +127,7 @@ looks on every frame it plays, pictured or not, and stops more than it must:
 - an object placed in horizontal blank, where an `HMOVE` has blanked the line, or while it is on, one drawn on the
   rest of the line it is placed on, and one that only the clear at power-on placed.
 
-No `.p1` here that compiles does any of these. If a game is refused, that is a finding for whoever maintains the
+None of the 16 `.p1` files here that compile did any of these in about 1,000 frames of each. If a game is refused, that is a finding for whoever maintains the
 emulator, and not a fault you saw in the game.
 
 It says nothing when it shows:
