@@ -25,8 +25,8 @@ import { compileSilenced, plays, soundingByHand, starts } from './support/playte
  * What the ROM holds in the six sound registers beside what the interpreter expects.
  *
  * The ROM is `sounds.p1` with its sounds played by assembly written by hand
- * (`support/playtest-sound.ts`), since the compiler builds no game with sound yet. That shows
- * the comparison can agree and can fail. It says nothing about the compiler.
+ * (`support/playtest-sound.ts`). That shows the comparison can agree and can fail, and says
+ * nothing about the compiler: `playtest-sound-soak.test.ts` plays its ROMs.
  */
 
 const HOP: Heard = { sound: 'hop', frame: 1, frames: 4, kind: 'tone', pitch: 12, volume: 6 };

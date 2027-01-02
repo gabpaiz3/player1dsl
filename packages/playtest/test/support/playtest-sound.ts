@@ -46,9 +46,9 @@ export function channel(state: Pick<Interpreter, 'heard'>, number: 0 | 1): strin
 }
 
 /*
- * `sounds.p1` with its sounds played by assembly written here by hand, from the design: until
- * phase 2 of sound no ROM of the compiler's plays any. The compiler builds the game with its
- * sounds taken out, and what is below is added to that. The interpreter reads the game whole.
+ * `sounds.p1` with its sounds played by assembly written here by hand, from the design, before
+ * the compiler could play any: a second player beside its own. The compiler builds the game with
+ * its sounds taken out, and what is below is added to that. The interpreter reads the game whole.
  */
 
 /** The sounds in the order they are in the table. */

@@ -17,9 +17,8 @@ import { FROG_LIVES, readGame } from './support/playtest-lives.ts';
 import { channel, SOUNDS, SOUNDS_FIELD } from './support/playtest-sound.ts';
 
 /**
- * The variants of a game with sound, as far as they go with no ROM of the compiler's. Until
- * phase 2 of sound, `judgeVariant` calls every one of them refused, with `E708`: that says
- * nothing, so none is judged here but those refused for what they say.
+ * The variants of a game with sound, with no ROM but for the refused ones, which build none.
+ * `playtest-sound-variants-rom.test.ts` plays them on the compiler's.
  */
 
 const LANES_TEXT = readFileSync(SOUNDS, 'utf8');
@@ -152,6 +151,9 @@ describe('the variants of a game with sound', () => {
       0,
       [...Array(30).fill('tone 12/6'), ...Array(30).fill('tone 11/6')],
     ],
+    // Half way is 10.5, and "halves round up" (the design): 11 both ways.
+    ['sound-slide (hop 10 to 11 for 3)', 0, ['tone 10/6', 'tone 11/6', 'tone 11/6']],
+    ['sound-slide (hop 11 to 10 for 3)', 0, ['tone 11/6', 'tone 11/6', 'tone 10/6']],
     ['sound-volume (hop 15)', 0, Array(4).fill('tone 12/15')],
     ['sound-length (hop 1)', 0, ['tone 12/6']],
     ['sound-channel (hop 1)', 1, Array(4).fill('tone 12/6')],

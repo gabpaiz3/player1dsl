@@ -617,6 +617,15 @@ export const SOUND_VARIANTS: readonly { readonly name: string; make(text: string
     name: 'sound-slide (hop 12 to 11 for 60)',
     make: (t) => edit.soundLine(t, 'hop', 0, { to: 11, frames: 60 }),
   },
+  {
+    // Half way is half a pitch, and no slide of the fixtures' lands on one.
+    name: 'sound-slide (hop 10 to 11 for 3)',
+    make: (t) => edit.soundLine(t, 'hop', 0, { pitch: 10, to: 11, frames: 3 }),
+  },
+  {
+    name: 'sound-slide (hop 11 to 10 for 3)',
+    make: (t) => edit.soundLine(t, 'hop', 0, { pitch: 11, to: 10, frames: 3 }),
+  },
   { name: 'sound-volume (hop 15)', make: (t) => edit.soundLine(t, 'hop', 0, { volume: 15 }) },
   { name: 'sound-volume (splat 2)', make: (t) => edit.soundLine(t, 'splat', 0, { volume: 2 }) },
   { name: 'sound-length (hop 1)', make: (t) => edit.soundLine(t, 'hop', 0, { frames: 1 }) },

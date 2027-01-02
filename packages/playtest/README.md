@@ -14,7 +14,7 @@ npm run variants                                  # variants of the lanes game, 
 CI plays 2,000 frames of each corpus game without lives (`examples/tank-arena/tank-arena.p1`,
 `tests/fixtures/p1/rally-surface.p1` and `tests/fixtures/p1/frog-crossing-surface.p1`, the
 lane-crossing design's listing, with two counters and no lives) from one fixed seed, the
-[games with lives](#a-game-with-lives), and 2,000 of `tests/fixtures/p1/frog-crossing-reference.p1`,
+[games with lives](#a-game-with-lives) and [with sound](#a-game-with-sound), and 2,000 of `tests/fixtures/p1/frog-crossing-reference.p1`,
 whose uneven heights, lane with no traffic in the middle and art that is not its own upside-down
 image the surface fixture lacks. `examples/rally` is left out because `rally-behaviour.test.ts` holds
 it to the same assembly as that fixture, so it is the same ROM. `examples/frog-crossing` is left out for the same reason: it is a game with lives, held to the
@@ -88,11 +88,14 @@ whichever side is wrong. Never tune the interpreter until the two agree.
 
 ## A game with sound
 
-**No ROM of the compiler's has been compared yet.** Until phase 2 of sound, `p1 build` refuses these
-games, and `npm run playtest` and `npm run variants` stop on them or call them refused (`E708`), which
-says nothing. What has been played is `sounds.p1` with its sounds added to the silent game's ROM in
-assembly written by hand (`test/support/playtest-sound.ts`): every planned run agrees, and twelve
-faults in that assembly, one at a time, are each caught.
+Two corpus games have sound: `tests/fixtures/p1/sounds.p1` and `sounds-field.p1`. CI plays 2,000 frames of
+each (`playtest-sound-soak.test.ts`) and eleven faults put into their ROMs, one at a time, each of which must be
+caught (`playtest-sound-known-positives.test.ts`).
+
+The interpreter's side was written and finished before any ROM with sound could be built. Until then it was
+held to `sounds.p1` with its sounds added to the silent game's ROM in assembly written by hand
+(`test/support/playtest-sound.ts`). That player stays: it is a second one, written from the design, and twelve
+faults in it are each caught.
 
 Most sounds last longer than a staged run, so the plan has one run more for each sound: the first
 planned run that starts it, up to that frame, and then nobody touching anything until the frame after
@@ -412,9 +415,11 @@ A game with lives has nine more named variants and five more refusals, and five 
 pairs: how many lives, icons or a digit, where they are, and the game over's colour and joystick.
 `no-counters` is left out of it, because it would leave the lives with no band.
 
-A game with sound has ten more named variants and six more refusals, and seven more edits in its pairs:
+A game with sound has twelve more named variants and six more refusals, and seven more edits in its pairs:
 another kind, pitch, slide, volume, length or channel, and a sound taken out with its `play`. The named
-ones are written for `tests/fixtures/p1/sounds.p1`. A game with sound and no lanes has pairs
+ones are written for `tests/fixtures/p1/sounds.p1`, and CI plays them
+(`playtest-sound-variants-rom.test.ts`). Two are slides through half a pitch, one each way, which no sound of
+the fixtures' has. A game with sound and no lanes has pairs
 of the sound edits alone, and keeps whichever named variants find something to edit.
 
 ## Games the compiler once got wrong

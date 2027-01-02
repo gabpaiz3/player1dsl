@@ -20,6 +20,8 @@ const CORPUS = [
   'tests/fixtures/p1/lives/frog-lives.p1',
   'tests/fixtures/p1/lives/frog-lives-digit.p1',
   'tests/fixtures/p1/lives/rally-lives.p1',
+  'tests/fixtures/p1/sounds.p1',
+  'tests/fixtures/p1/sounds-field.p1',
 ];
 
 /**
