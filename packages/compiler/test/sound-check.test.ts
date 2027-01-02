@@ -117,6 +117,11 @@ describe('sound in the game IR', () => {
     ]);
   });
 
+  it('keeps a slide to pitch 0, which is not a line without one', () => {
+    const { sounds } = checked(line('tone pitch 12 to 0 volume 6 for 4 frames'));
+    expect(sounds[0]?.lines[0]).toMatchObject({ pitch: 12, toPitch: 0 });
+  });
+
   /** The two sides each work the frames out for themselves, from nothing but what was written. */
   it('TRUTH-4: gives a line the fields of the contract and no others', () => {
     for (const { lines, ...sound } of checked(LANES).sounds) {
@@ -359,6 +364,124 @@ describe('E256: two sounds on one channel in one rule', () => {
   });
 });
 
+/**
+ * LANG-2, for hints that are read together: an author with several E256s takes every channel
+ * they offer, and where one offers none, the other way out. What is left must check clean.
+ */
+describe('E256: every offer in a game, taken at once', () => {
+  const offerOf = (d: Diagnostic) => /"sound (\w+) channel ([01]):"/.exec(d.hint ?? '');
+  const rechannel = (text: string, name: string, channel: string) =>
+    text.replace(new RegExp(`^sound ${name}\\b[^:]*:`, 'm'), `sound ${name} channel ${channel}:`);
+  const take = (text: string, found: readonly Diagnostic[]) =>
+    found.reduce((now, d) => {
+      const [, name, channel] = offerOf(d) ?? [];
+      return name && channel ? rechannel(now, name, channel) : now;
+    }, text);
+  const dropLines = (text: string, lines: readonly number[]) =>
+    text
+      .split('\n')
+      .filter((_, i) => !lines.includes(i + 1))
+      .join('\n');
+  const codes = (text: string) => refusals(() => check(parse(text, 'sound.p1')));
+
+  /** `splat` is played beside `crossed`, on channel 1, in another rule, so it must stay. */
+  const sirens = edit(
+    edit(
+      edit(LANES, 'sound splat channel 1:', 'sound splat:'),
+      '  play splat\n',
+      '  play siren\n  play splat\n  play squeal\n',
+    ),
+    '  play crossed\n',
+    '  play crossed\n  play splat\n',
+  ).replace('\nscene ', `\nsound siren:\n  ${HOP_LINE}\n\nsound squeal:\n  ${HOP_LINE}\n\nscene `);
+
+  it('offers a move only on the line that it parts', () => {
+    const found = expectRefused(
+      sirens,
+      ['E256', 'play splat', '"sound siren channel 1:"'],
+      ['E256', 'play squeal', 'remove one of the two'],
+    );
+    expect(found[1]?.hint).not.toContain('channel');
+    // With `siren` moved, it is `splat` that `squeal` still cuts off.
+    expect(found[1]?.message).toContain('would cut off "splat"');
+    const moved = take(sirens, found);
+    expectRefused(moved, ['E256', 'play squeal', 'remove one of the two']);
+    clean(edit(edit(moved, '  play squeal\n', ''), `sound squeal:\n  ${HOP_LINE}\n\n`, ''));
+  });
+
+  it('offers one move again in another rule that it parts as well', () => {
+    const text = edit(
+      edit(LANES, 'sound thud channel 0:', 'sound thud channel 1:'),
+      '  play splat\n',
+      '  play splat\n  play thud\n',
+    );
+    const found = expectRefused(
+      text,
+      ['E256', 'play thud', '"sound thud channel 0:"'],
+      ['E256', 'play thud', '"sound thud channel 0:"'],
+    );
+    clean(take(text, found));
+  });
+
+  /** The same for games nobody thought of: five sounds, and three rules that play some of them. */
+  it('leaves nothing refused in 400 games, and no offer harms a game taken alone', () => {
+    let seed = 1;
+    const random = (n: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    const names = ['aa', 'bb', 'cc', 'dd', 'ee'];
+    let several = 0;
+    let none = 0;
+    for (let game = 0; game < 400; game += 1) {
+      const some = () => {
+        const left = [...names];
+        return Array.from({ length: 1 + random(4) }, () => left.splice(random(left.length), 1)[0]);
+      };
+      const plays = () =>
+        some()
+          .map((name) => `  play ${name}\n`)
+          .join('');
+      const sounds = names.map((n) => `sound ${n} channel ${random(2)}:\n  ${HOP_LINE}\n\n`);
+      const text = edit(
+        edit(
+          edit(
+            edit(QUIET, '\nscene ', `\n${sounds.join('')}scene `),
+            'when frog hits traffic:\n',
+            `when frog hops:\n${plays()}\nwhen frog hits traffic:\n${plays()}`,
+          ),
+          'when frog reaches goal:\n',
+          `when frog reaches goal:\n${plays()}`,
+        ),
+        `  ${OVER}\n`,
+        `  play aa\n  ${OVER}\n`,
+      );
+      // A sound this game never plays is another matter (E259).
+      const unplayed = (found: readonly Diagnostic[]) => found.filter((d) => d.code !== 'E259');
+      const found = unplayed(codes(text));
+      expect(new Set(found.map((d) => d.code)).size, text).toBeLessThan(2);
+      const offers = found.filter(offerOf);
+      if (offers.length > 1) several += 1;
+      if (offers.length < found.length) none += 1;
+
+      for (const offer of offers) {
+        const left = unplayed(codes(take(text, [offer]))).map((d) => d.span.line);
+        expect(left, `${offer.hint}\n${text}`).not.toContain(offer.span.line);
+        expect(
+          found.map((d) => d.span.line),
+          `${offer.hint}\n${text}`,
+        ).toEqual(expect.arrayContaining(left));
+      }
+      const removed = found.filter((d) => !offerOf(d)).map((d) => d.span.line);
+      const all = dropLines(take(text, offers), removed);
+      expect(unplayed(codes(all)), text).toEqual([]);
+    }
+    // The games were ones where it could have gone wrong (TRUTH-5).
+    expect(several).toBeGreaterThan(50);
+    expect(none).toBeGreaterThan(50);
+  });
+});
+
 describe('E257: how much sound a game can have', () => {
   const total = checked(LANES)
     .sounds.flatMap((s) => s.lines)
@@ -424,6 +547,31 @@ describe('E258, E259 and E260: sounds and the rules that play them', () => {
     clean(edit(text, `sound spare channel 1:\n  ${HOP_LINE}\n\n`, ''));
   });
 
+  it('names every sound that nothing plays', () => {
+    const text = extra('sound spare channel 1:', HOP_LINE, '', 'X').replace(
+      '  \n  X\n',
+      `\nsound other channel 1:\n  ${HOP_LINE}\n`,
+    );
+    expectRefused(
+      text,
+      ['E259', 'sound spare channel 1:', '"play spare"'],
+      ['E259', 'sound other channel 1:', '"play other"'],
+    );
+  });
+
+  it('takes the first of two sounds with one name as the one that is meant', () => {
+    const text = edit(
+      LANES,
+      '\nscene ',
+      `\nsound spare:\n  ${HOP_LINE}\n\nsound spare channel 1:\n  ${HOP_LINE}\n\nscene `,
+    );
+    expectRefused(
+      text,
+      ['E260', 'sound spare channel 1:', 'another name'],
+      ['E259', 'sound spare:', '"play spare"'],
+    );
+  });
+
   it('refuses two sounds with one name, at the second, and accepts either way out', () => {
     const text = extra('sound hop channel 1:', HOP_LINE);
     const [found] = expectRefused(text, ['E260', 'sound hop channel 1:', 'another name']);
@@ -440,6 +588,28 @@ describe('E261: a play in every frame', () => {
     const [found] = expectRefused(text, ['E261', 'play hop', 'in the `when` rule']);
     expect(found?.message).toContain('never get past its first frame');
     clean(edit(edit(text, '  play hop\n', ''), 'when frog hits', `${HOPS_RULE}when frog hits`));
+  });
+});
+
+describe('E261: whatever else is true of the play', () => {
+  it('refuses it when a `when` rule plays the sound too, and accepts it without', () => {
+    const text = edit(LANES, 'every frame:\n', 'every frame:\n  play splat\n');
+    const [found] = expectRefused(text, ['E261', 'play splat', 'in the `when` rule']);
+    expect(found?.span.line).toBe(text.split('\n').indexOf('every frame:') + 2);
+    clean(LANES);
+  });
+
+  /** Describing the sound, which is all E258 would say, only brings the author to E261. */
+  it('says so of a name that is no sound, and that it is none', () => {
+    const text = edit(LANES, 'every frame:\n', 'every frame:\n  play siren\n');
+    const [found] = expectRefused(text, ['E261', 'play siren', 'in the `when` rule']);
+    expect(found?.hint).toContain('"sound siren:"');
+    const moved = edit(
+      edit(text, '  play siren\n', ''),
+      '  play splat\n',
+      '  play splat\n  play siren\n',
+    );
+    clean(edit(moved, '\nscene ', `\nsound siren:\n  ${HOP_LINE}\n\nscene `));
   });
 });
 
@@ -468,6 +638,17 @@ describe('E262, E263, E264 and older codes: `when CROSSER hops`', () => {
     clean(edit(text, 'every frame:\n', `every frame:\n${HOPS}`));
   });
 
+  it('offers the joystick the crosser is controlled by', () => {
+    const text = edit(edit(LANES, HOPS, ''), 'controls joystick1', 'controls joystick2');
+    expectRefused(text, ['E262', 'when frog hops:', '"frog hops with joystick2 within road"']);
+    clean(edit(text, 'every frame:\n', `every frame:\n${HOPS.replace('joystick1', 'joystick2')}`));
+  });
+
+  it('finds the hop wherever it stands in every frame', () => {
+    const last = `  score p0 = 1\n  score p0 = 2\n  score p0 = 3\n${HOPS}`;
+    clean(edit(LANES, HOPS, last));
+  });
+
   it('refuses a second rule, and accepts one', () => {
     const text = `${LANES}\n${HOPS_RULE.trimEnd()}\n`;
     const [found] = expectRefused(text, ['E263', 'when frog hops:', 'one rule']);
@@ -479,7 +660,8 @@ describe('E262, E263, E264 and older codes: `when CROSSER hops`', () => {
     ['toad', 'E204'],
   ])('refuses `when %s hops`, and names the crosser', (name, code) => {
     const text = edit(LANES, 'when frog hops:', `when ${name} hops:`);
-    expectRefused(text, [code, `when ${name} hops:`, '"frog"']);
+    const [found] = expectRefused(text, [code, `when ${name} hops:`, '"frog"']);
+    if (code === 'E241') expect(found?.message).toBe('"traffic hops": only the crosser hops');
   });
 
   it('refuses it about the lives, and says what the rule about them is', () => {
@@ -489,11 +671,13 @@ describe('E262, E263, E264 and older codes: `when CROSSER hops`', () => {
 
   it('refuses it in a game with no lanes', () => {
     const text = `${FIELD}\nwhen puck hops:\n  play knock\n`;
-    expectRefused(text, ['E239', 'when puck hops:', 'lanes block']);
+    const [found] = expectRefused(text, ['E239', 'when puck hops:', 'lanes block']);
+    expect(found?.message).toContain('"puck hops" is a lanes form');
   });
 
   it.each([
     ['score p0 += 1', 'when frog reaches LANE:'],
+    ['score p0 = 0', 'when frog reaches LANE:'],
     ['frog returns to start', 'when frog reaches LANE:'],
     ['lives frogs -= 1', 'when frog reaches LANE:'],
     ['traffic moves within road', 'every frame'],
@@ -506,6 +690,35 @@ describe('E262, E263, E264 and older codes: `when CROSSER hops`', () => {
 
   it('accepts what it refuses in the rule it names', () => {
     clean(edit(LANES, '  play crossed\n', '  play crossed\n  score p0 += 1\n'));
+  });
+
+  /** LANG-2: each of these was sent to a rule that refuses it as well. */
+  it.each([
+    ['frog.x = 4', '"frog returns to start"', 'play crossed', 'frog returns to start'],
+    [
+      'frog moves with joystick1 speed 1 within road',
+      '"frog hops with joystick1 within road"',
+      '',
+      '',
+    ],
+    ['lives frogs -= 2', '"lives frogs -= 1"', 'play splat', 'lives frogs -= 1'],
+    ['lives frogs += 1', '"lives frogs -= 1"', 'play splat', 'lives frogs -= 1'],
+    ['score p9 += 1', 'no state named', '', ''],
+  ])('says what works instead of `%s`, which no rule takes', (statement, says, beside, works) => {
+    const text = edit(LANES, HOPS_RULE, `when frog hops:\n  play hop\n  ${statement}\n\n`);
+    const [found] = expectRefused(text, ['E264', statement, says]);
+    expect(found?.hint).not.toContain('What a hop into a lane does');
+    // Where the older rules send it, it is refused: that is why it is not sent there.
+    const elsewhere = edit(LANES, '  play crossed\n', `  play crossed\n  ${statement}\n`);
+    expect(refusals(() => checked(elsewhere)).length).toBeGreaterThan(0);
+    if (works) {
+      const without = LANES.replace(
+        new RegExp(`(  ${beside}\\n(?:  .*\\n)*?)  ${works}(\\n|$)`),
+        '$1',
+      );
+      expect(without).not.toBe(LANES);
+      clean(without.replace(`  ${beside}\n`, `  ${beside}\n  ${works}\n`));
+    }
   });
 
   it('does not say as well that nothing takes a life, when the only one is taken there', () => {
@@ -525,6 +738,16 @@ describe('E249: sound in a run out rule', () => {
     const text = edit(LANES, `  play thud\n  ${OVER}\n`, `  ${OVER}\n  play thud\n`);
     const [found] = expectRefused(text, ['E249', 'play thud', 'above the `game over`']);
     expect(found?.message).toContain('after the game over');
+  });
+
+  /** It is never played, so it cuts nothing off: one line has one thing wrong with it. */
+  it('counts no channel for a play after the game over', () => {
+    const text = edit(LANES, `  ${OVER}\n`, `  ${OVER}\n  play splat\n`);
+    const lines = text.split('\n');
+    const found = refusals(() => checked(text));
+    expect(found.map((d) => [d.code, d.span.line])).toEqual([
+      ['E249', lines.indexOf(`  ${OVER}`) + 2],
+    ]);
   });
 
   /** LANG-1: until this was asked, it checked clean and ended the game in black. */
