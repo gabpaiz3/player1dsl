@@ -304,6 +304,42 @@ That was measured by resampling 400 games of each skill on two roads written for
 most, and one skill under two names was called better about one time in 40 and NOT better nearly all
 the rest. No committed game's road was used for it, because nearly all have the example's lanes.
 
+**What it says of `frog-crossing`** (400 games a player, on the ROM, 2027-01-01): one who never moves scores
+nothing, and **the better player gets across more often**, at both seeds tried.
+
+| | Seed 1 | Seed 2 |
+|---|---|---|
+| strong | 12.5% of 1,372 attempts (10.8% to 14.4%) | 12.5% of 1,372 (10.8% to 14.4%) |
+| average | 0.9% of 1,211 (0.3% to 1.6%) | 1.0% of 1,212 (0.4% to 1.7%) |
+| beginner | 0.1% of 1,201 (0.0% to 0.5%) | 0.2% of 1,202 (0.0% to 0.6%) |
+| strong less beginner | 12.5 points (10.7 to 14.3) | 12.4 points (10.6 to 14.2) |
+| one who never moves | no crossing in 60 seconds | the same |
+
+A run like these shows 2.6 points four times in five. An attempt took the strong player 1.7 seconds and the
+beginner 1.2, and no game reached its limit. The two seeds' 172 crossings are a coincidence: the games
+differ, as the lanes show.
+
+Times each lane was hopped into from the next, and squashes in it, seed 1 then seed 2. Lane 8 is the first
+one the frog meets:
+
+| Lane | strong | average | beginner | strong | average | beginner |
+|---|---|---|---|---|---|---|
+| goal | 172, 0 | 11, 0 | 1, 0 | 172, 0 | 12, 0 | 2, 0 |
+| lane 1 | 182, 10 | 11, 0 | 1, 0 | 189, 17 | 12, 0 | 2, 0 |
+| lane 2 | 223, 41 | 17, 6 | 1, 0 | 228, 39 | 16, 4 | 2, 0 |
+| lane 3 | 235, 10 | 22, 5 | 4, 3 | 239, 11 | 26, 10 | 2, 0 |
+| lane 4 | 254, 19 | 28, 6 | 4, 0 | 262, 23 | 32, 6 | 5, 3 |
+| lane 5 | 355, 1 | 52, 9 | 7, 2 | 365, 3 | 58, 9 | 14, 7 |
+| lane 6 | 839, 438 | 377, 325 | 176, 169 | 869, 467 | 393, 333 | 173, 159 |
+| lane 7 | 891, 132 | 520, 151 | 262, 87 | 916, 128 | 505, 119 | 239, 67 |
+| lane 8 | 1533, 549 | 1315, 698 | 1258, 939 | 1528, 512 | 1341, 719 | 1253, 964 |
+| start | 139, 0 | 97, 0 | 57, 0 | 137, 0 | 119, 0 | 50, 0 |
+
+No lane stops everybody: the strong player gets through all eight. But **the game is very hard for these
+players.** Just over half of the strong player's hops into lane 6, three cars 32 pixels apart, end in a
+squash there, and so do three in four of the beginner's into lane 8. Whether that is the game or the
+guesses about people cannot be told from this. The user, who has played it, said that it plays well.
+
 **Which games.** Any with one goal above the start, a goal rule that scores and returns the crosser, and a
 `hits traffic` rule that takes a life and returns it. The command says which of these a game lacks. A
 lane that only sends the crosser back is allowed, and nobody can cross it.

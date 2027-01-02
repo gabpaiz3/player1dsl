@@ -32,9 +32,9 @@ npm run check            # lint + typecheck + tests, as CI runs them
 
 ## What exists
 
-2576 tests across 108 files (59 of them skipped where DASM has not been run), regenerated from
-the suite's JSON report on 2027-01-01, when a game too big for the
-cartridge was refused and a review's findings were met. It had said 2521 across 107 when the frame after power-on was put right, 2471
+2642 tests across 109 files (59 of them skipped where DASM has not been run), regenerated from
+the suite's JSON report on 2027-01-01, when a simulated player learned to cross a road. It had said 2576 across 108 when a game too big for the
+cartridge was refused and a review's findings were met, 2521 across 107 when the frame after power-on was put right, 2471
 across 106 at phase 4 of lives and game over, which was merged after phase 5, 2238 across 98 after phase 5, 2236 at phase 5, 2206 at phase 3, 2023 across 94
 and 1838 across 90 earlier the same day, 1775 across 89
 on 2026-12-31, when the emulator learned the fire buttons, 1753 across 88 on 2026-12-22, at lane
