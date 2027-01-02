@@ -1,0 +1,246 @@
+# The fourth game: a fixed shooter (`space-swarm`) — design
+
+**Status: draft, for the user's approval.** On 2027-01-01 the user chose a swarm of **24, with 12 as
+the fallback**. Nothing is built until this document is approved.
+
+Nothing here has been measured for this game. Numbers marked *derived* are arithmetic from costs that
+other kernels measured. Phase A measures them, and can change the design before any compiler work.
+
+## The game
+
+You move a turret along the bottom and fire upwards at a swarm that marches from side to side, drops a
+step at each edge, and lets bombs fall. Clear the swarm and a faster one comes.
+
+```text
+ +--------------------------------+
+ |              0 7               |   score, 00 to 99
+ |                                |
+ |     W  W  W  W  W  W           |   four rows of six, each row its own
+ |     M  M     M  M  M           |   shape and colour
+ |     M  M  M  M  M  M           |
+ |     O  O  O  |     O           |   your shot, one at a time
+ |                                |
+ |           :                    |   its bomb, one at a time
+ |                 A              |   you
+ |            A  A                |   lives left
+ +--------------------------------+
+```
+
+The art, name and layout are our own (ORIG-1).
+
+**In:** one swarm of up to four rows of six, one shot, one bomb, three lives, a two-digit score, waves
+that get faster, and a game over when the lives run out or the swarm lands.
+**Out, for now:** shields, sound, a bonus ship, more points for some rows, two players, animated raiders,
+an explosion, and more than one shot or bomb. Shields need a playfield kept in RAM, which is the brick
+breaker's work.
+
+## What the author writes
+
+```p1
+scene attack:
+  background space
+
+  band top height 12:
+    score hits at (72, 2) digits 2 start 0 color white
+
+  swarm raiders:
+    row of 6 uses moth color red
+    row of 6 uses crab color yellow
+    row of 6 uses crab color green
+    row of 6 uses beetle color blue
+    ship turret uses cannon at 76 color white controls joystick1
+    shot bolt color white speed 4
+    bomb egg color orange speed 2
+
+  band bottom height 12:
+    lives ships at (60, 2) start 3 icon cannon color white
+
+every frame:
+  raiders march every 16 frames
+  turret moves with joystick1 speed 1
+  turret fires bolt with joystick1
+  raiders drop egg
+
+when bolt hits raiders:
+  raiders lose one
+  score hits += 1
+
+when egg hits turret:
+  lives ships -= 1
+  turret returns
+
+when raiders are gone:
+  raiders return faster
+
+when raiders land:
+  game over color red until joystick1 fires
+
+when ships run out:
+  game over color red until joystick1 fires
+```
+
+## What each form means
+
+**`swarm NAME:`** holds one to four `row` lines, drawn from the top down, then one `ship`, one `shot` and
+one `bomb`. It takes the lines that the bands leave, as `lanes` does.
+
+- **`row of N uses ART color C`.** N is 1 to 6. Art is 8 wide and at most 8 tall. Raiders stand 16 pixels
+  apart, and the rows 14 lines apart. A wave starts with the whole swarm at the middle of the screen, 8
+  lines below the top of its space.
+- **`ship`** moves left and right only, and states an x and no y. It stands on the last lines of the swarm's space.
+- **`shot` and `bomb`** are 2 pixels wide and 4 lines tall. Speed is in lines a frame: 1 to 4 for a shot,
+  1 to 3 for a bomb.
+
+**`raiders march every N frames`** (N is 8, 16, 24 or 32).
+
+- Each step moves the whole swarm 2 pixels. When a step would take a *living* raider past an edge, the swarm
+  drops 8 lines and turns round instead. So a swarm that has lost its outer columns marches further.
+- **The fewer are left, the faster it marches.** With more than 16 left it steps every N frames, with 9 to
+  16 every N/2, with 3 to 8 every N/4, and with 1 or 2 every N/8. Halves are rounded down, and never below 1.
+
+**`turret fires bolt with joystick1`.** A press of the button fires if no shot is in the air. The button
+must be let go between shots. A press while a shot is flying does nothing, and is used up. The shot starts
+just above the ship's middle, and is gone when it hits or reaches the top.
+
+**`raiders drop egg`.** Once 32 frames have passed with no bomb in the air, one falls from a column chosen by a
+pseudo-random sequence, among the columns with a living raider. **It starts below the lowest living row
+of the whole swarm**, not from the raider's own row. The hardware gives no choice: see
+[below](#how-it-maps-to-the-hardware). If the swarm drops onto a bomb, the bomb is moved to just below it.
+The sequence starts the same way at each power-on, and moves on every frame, a game over included. So the
+same button presses on the same frames always give the same game (ROM-1).
+
+**`when bolt hits raiders:`** and **`raiders lose one`.** The raider that the shot touched disappears, and
+so does the shot. One shot hits one raider.
+
+**`when egg hits turret:`** and **`turret returns`.** The ship goes back to the x it was declared with, and
+the shot and the bomb disappear.
+
+**`when raiders are gone:`** and **`raiders return faster`.** On the frame after the last one is hit, a whole
+swarm stands at its starting place, and N is 4 less than before, but not below 8. Without `faster`, N stays.
+
+**`when raiders land:`** runs when a drop would bring the lowest living row into the ship's lines. The drop
+is not made, so a raider is never drawn over the ship.
+
+**`score NAME ... digits 2`** counts 00 to 99, then goes back to 00. It uses both of the band's objects, so it
+is alone in its band.
+
+**The order of a frame:** march, ship, shot, bomb, then the picture, then `bolt hits`, `egg hits`, `gone`,
+`land`, `run out`. If the last life and the last raider go in one frame, the game is over.
+
+## Approaches considered
+
+**How a row is drawn.**
+
+| | For | Against |
+|---|---|---|
+| **Both sprites tripled and interleaved (chosen)** | Six in a row. Every pattern of survivors can be drawn, at no cost inside a row | Both sprites must be placed again above every row |
+| One sprite tripled: 12 raiders | Half the work above each row | Three in a row, 32 pixels apart: sparse. **The fallback** |
+| Change the picture in the middle of each line | Could give every raider its own shape | Needs writes timed to the pixel that move with the swarm. Nothing here has measured that |
+
+**How the author writes it.**
+
+| | For | Against |
+|---|---|---|
+| **A `swarm` block (chosen)** | Reads like `lanes`. Everything that shares the kernel is in one place, so the compiler can refuse what it cannot draw | New words |
+| General actors with `fire`, `spawn` and `destroy`, as SPEC 4.3 sketches | Could express many shooters | Each actor would need an object of its own, and the console has five. It would be refused almost always |
+
+## How it maps to the hardware
+
+| In the game | On the TIA |
+|---|---|
+| Raiders 1, 3 and 5 of a row | P0, tripled 32 pixels apart |
+| Raiders 2, 4 and 6 | P1, the same, 16 pixels further right |
+| Your shot | **The ball** |
+| The bomb | **M1**, drawn only below the swarm |
+| The ship | P0 again, placed after the last living row |
+| Score | P0 and P1, one digit each |
+| Lives | P1's copies, as in `frog-crossing`, in a band below the ship |
+
+**Why the ball is the shot.** A missile takes its copies from its sprite's `NUSIZ`. A missile that crossed the
+swarm would be drawn three times. The ball never is. For the same reason the bomb stays below the swarm,
+where P1 is set back to one copy.
+
+**Any survivors can be drawn.** Three copies give eight patterns, and each is a setting plus a starting
+place: all three, two neighbours, two with a gap, one, or none.
+
+**Which raider was hit.** The latch says that the ball touched P0 or P1. The shot's line gives the row, and
+its x gives the column. The shot is shorter than the gap between rows, and the raiders are 16 pixels
+apart, so there is only ever one answer.
+
+**What it should cost** (all *derived*):
+
+| | Estimate | Limit |
+|---|---|---|
+| A line inside a row, with the shot | about 35 cycles | 76 |
+| Placing both sprites above a row | 4 to 5 lines | 6, the gap between rows |
+| The swarm, four rows | 50 lines | |
+| Room to fall | about 100 lines, 12 drops | |
+| RAM | about 40 bytes | about 94 free in `frog-crossing` |
+| Working out each row's place and copies | about 7 lines of vertical blank | 36 |
+
+## The real risks, and what settles them
+
+Phase A is one hand-written ROM that answers these before anything else is built:
+
+1. **The shot must not blink between rows.** The lines that place the sprites have almost no time to spare,
+   and the shot has to be drawn on them too. This is the likeliest thing to fail.
+2. **Every pattern of survivors, at every x the swarm can reach,** is drawn right in every row.
+3. **Empty rows at the bottom.** When the lowest row dies, the swarm can fall further, and the lines for the dead
+   row must not run into the ship.
+4. **Every frame is 262 lines**, wherever the swarm, the shot and the bomb are.
+
+**The rule for falling back,** set now: 24 is kept if all four hold, with every write that changes the picture
+landing before it is seen. If the first fails only for two sprites, 12 is built: three in a row, and the
+same language with `row of 3`. If it fails for one sprite too, I stop and ask. A shot that blinks is
+never the quiet answer (LANG-5).
+
+## Refused, each with a message that says what to write
+
+- More than four rows, or more than six in a row; art wider or taller than 8.
+- A swarm with no ship, or a second one; a `shot` or `bomb` that nothing fires or drops.
+- A scene background that is not black. Placing sprites leaves a short black mark at the left edge, which shows on
+  any other colour.
+- `lanes` and `swarm` in one scene, a playfield in the swarm, or any other band than one above and one below.
+- `raiders lose one` outside a `bolt hits` rule; a swarm that can be cleared with no `gone` rule; one that marches
+  with no `land` rule.
+- More rows than the lines allow, with the count in the message.
+
+## Rules this loosens, which need your yes
+
+- **`game over` may also be in a `land` rule.** Today only `run out` may hold it (`E249`).
+- **`digits 2` is accepted**, where it stands alone in its band. Today it is always refused (`E217`).
+- **Lives as icons are accepted beside a `swarm`.** Today only a lanes game may have them.
+
+Nothing that an author can write today changes its meaning (LANG-6), and the three shipped games keep their
+ROMs byte for byte (ROM-2).
+
+## The work, in phases
+
+Each phase is one branch with an independent review.
+
+| # | Phase |
+|---|---|
+| A | The hand-written ROM, with predictions written first, and stills in Stella. Ends with the choice of 24 or 12 |
+| B | Parser, `p1 fmt`, checker and game IR, with every refusal above. `p1 build` refuses the block until C |
+| C | The kernel and the line ledger, held to A's ROM |
+| D | The rules: march, fire, drop, hits, waves, landing |
+| E | `examples/space-swarm`, its tests, and a Stella review with the user |
+| F | The playtester's interpreter and the variants, from this document, by someone who has not seen C or D |
+| G | The golden, and a simulated player |
+
+## When it counts as working
+
+The five checks, with the fifth asked for one player: **a better simulated player destroys more raiders before
+its game ends, and one who never touches the controls scores nothing.** The player and the pass mark are
+pushed before the first run on the example (TRUTH-7).
+
+Variants for the fourth check: fewer rows, fewer in a row, other art and colours, other speeds, a digit for the
+lives, and waves that do not get faster.
+
+## Calls made here, for you to change
+
+1. The swarm speeds up as it shrinks.
+2. Every raider is worth one point, and the score goes back to 00 after 99.
+3. Bombs fall from under the swarm, in a fixed pseudo-random order.
+4. A hit ship goes straight back to the middle. There is no explosion or pause.
+5. The swarm landing ends the game, however many lives are left.
