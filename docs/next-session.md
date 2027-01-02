@@ -407,6 +407,12 @@ COLU registers still have no deadline.**
   shooter's compiler work.
 - **Guidance for people who want to contribute** (2027-01-02): a `CONTRIBUTING.md` that leads to the rules, the way a
   form is added, and the tests it needs. It follows the review.
+- **A maze shooter, as a sixth game** (asked for on 2027-01-02, with our own name, art and rooms: ORIG-1). You walk
+  through rooms of robots that shoot. What the user wants from it: you leave a room by walking off its edge, and cannot
+  go back the way you came; lives show only between rooms; your shot goes the way you last moved; the robots never
+  flicker, all look the same, and have an eye that moves; and the player's death is worth watching. It needs rooms,
+  walls inside a field, shots in eight directions, enemies that walk and shoot, and sprites with more than one
+  picture. It has no design yet. The shooter's shot and explosion, and the brick breaker's playfield in RAM, come first.
 - **A user's guide to the language** (asked for on 2027-01-02): for someone who writes games and has never read
   `docs/SPEC.md`. It starts from a small game and builds it up, shows every form with an example, says what the
   console can and cannot do in plain words, and lists what each refusal means and what to write instead. Every
