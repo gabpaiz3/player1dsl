@@ -211,8 +211,7 @@ export class Screen {
         trace: true,
       });
       if (!writes) throw new Error('the emulator kept no trace');
-      // A ROM starts by clearing every register there is, in frame 0.
-      if (this.frameNumber > 0) this.refuse(writes, draw);
+      this.refuse(writes, draw);
       if (!draw) return null;
       if (this.asked === 0) throw new Error('the emulator drew no pixel');
       const pixels = this.pixels.slice(0, scanlines * SCREEN_WIDTH);
@@ -231,6 +230,8 @@ export class Screen {
         new Error(`line ${line} ${what}, which the emulator does not model`);
       const lock = LOCKS[register];
       if (lock && (value & 0x02) !== 0) throw not(`locks a missile to its player with ${lock}`);
+      // A ROM starts by storing 0 in every register there is, and so strobes them all.
+      if (this.frameNumber === 0) continue;
       if (register === RSYNC) throw not('resets the beam with RSYNC');
 
       const now = line * CLOCKS_A_LINE + clock;
@@ -247,8 +248,15 @@ export class Screen {
         }
       }
       const placed = PLACES[register];
-      if (drawn && placed && pixel >= 0) {
-        const [strobe, object] = placed;
+      if (!placed) continue;
+      const [strobe, object] = placed;
+      if (pixel < 0) {
+        throw new Error(
+          `line ${line} strobes ${strobe} in horizontal blank, and where the emulator puts an ` +
+            'object then was never measured',
+        );
+      }
+      if (drawn) {
         const from = line * SCREEN_WIDTH;
         const rest = this.presence.subarray(from + pixel, from + SCREEN_WIDTH);
         if (rest.some((mask) => (mask & object) !== 0)) {

@@ -33,6 +33,8 @@ its frame's number. Up to four are drawn larger. To see a detail, ask for that f
 
 Every call plays from power-on, and the same moves always give the same pictures. So nothing is
 lost between calls, and to try something else from the same point you copy the file and change its end.
+A call takes about 5 seconds for each 1,000 frames, and a file may hold 36,000, which is ten minutes of play.
+Give a long one more time than your shell's usual limit.
 It exits 0 with a picture and 2 without one.
 
 ### Moves
@@ -107,14 +109,14 @@ shows what those games do not use: missiles, reflected players, score mode, and 
 
 **It stops, and says on which frame, when a ROM does what the emulator does not model:** a player two or four times as
 wide, vertical delay, a missile locked to its player, paddles, the button latch, `RSYNC`, an `HMOVE` anywhere but
-at the start of a line or where its comb would show, an object placed on a line it is then drawn on, and a
+at the start of a line or where its comb would show, an object placed on a line it is then drawn on or while the beam is blanked at the left, and a
 change to something the beam is just drawing. No game or fixture here that compiles does any of these. If one is refused, that is a
 finding for whoever maintains the emulator, and not a fault you saw in the game.
 
 It says nothing when it shows:
 
 - **No sound.** There is none to hear.
-- **An object placed while the beam was blanked at the left of the screen.** Where it lands was never
-  measured here. None of the three examples does it.
+- **What a ROM strobes before its first frame.** It clears every register then, so only a missile locked to
+  its player is looked for.
 - **One clean start.** Memory is all zeros at power-on, where a console's is not.
 - **A frame that is not 262 lines** is drawn, and the text says so, because a television's picture would roll.

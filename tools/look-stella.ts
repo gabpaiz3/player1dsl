@@ -5,10 +5,10 @@
  *   npx tsx tools/look-stella.ts still.png game.bin [frames]   compare
  *   npx tsx tools/look-stella.ts still.png                     print what the still shows
  *
- * The still is one that scripts/stella-shot.ps1 takes with a `-basedir` of its own, so that no
- * settings are read or changed, and these, so that a TIA pixel is 6 by 3 of the still's:
+ * The still is one that scripts/stella-shot.ps1 takes with this, in PowerShell, so that a TIA
+ * pixel is 6 by 3 of the still's:
  *
- *   -tia.zoom 3 -tia.correct_aspect 0 -tia.inter 0 -tv.filter 0 -palette standard
+ *   -Extra '-tia.zoom','3','-tia.correct_aspect','0','-tia.inter','0','-tv.filter','0'
  *
  * WHERE THE PICTURE IS IN THE WINDOW is fixed below, and never fitted to the picture being
  * compared: a fit would hide an offset of a pixel. The left edge is the playfield's in
@@ -26,7 +26,7 @@ import { STELLA_NTSC } from '../packages/playtest/src/look-palette.ts';
 import { decodePng } from '../packages/playtest/test/support/png.ts';
 
 const LEFT = 8;
-/** The middle one of line 41's three rows. Stella blends the first with the line above. */
+/** The last of line 41's three rows, 76 to 78. Stella blends the first with the line above. */
 const LINE_41 = 78;
 const ACROSS = 6;
 const DOWN = 3;

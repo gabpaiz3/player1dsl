@@ -194,6 +194,21 @@ describe('what the emulator does not model is refused, with the frame', () => {
     expect(() => again.frame(IDLE, false)).toThrow(named);
   });
 
+  it('a missile locked before the first frame, and never again', () => {
+    const start = '    lda #$46                ; red\n';
+    const locks = (value: string) =>
+      fixture('test-card', [start, `    lda #${value}\n    sta RESMP0\n${start}`]);
+    expect(() => new Screen(locks('2')).frame(IDLE, false)).toThrow(/^frame 0: .*RESMP0/);
+    expect(() => new Screen(locks('0')).frame(IDLE, false)).not.toThrow();
+  });
+
+  it('an object placed while the beam is blanked at the left, drawn or not', () => {
+    const fifth = '    sta WSYNC               ; fifth\n';
+    const screen = new Screen(fixture('test-card', [fifth, `${fifth}    sta RESBL\n`]));
+    screen.frame(IDLE, false);
+    expect(() => screen.frame(IDLE, false)).toThrow(/^frame 1: .*RESBL in horizontal blank/);
+  });
+
   it('but not a missile told that it is not locked', () => {
     expect(() => drawn(added('    lda #0\n    sta RESMP1\n'))).not.toThrow();
   });
