@@ -22,6 +22,7 @@ the name of any new test that proves one.
 - **LANG-1** Nothing is dropped silently. Every line the compiler accepts has its effect in the ROM, or is
   refused. This covers combinations of forms too, not only each form alone.
 - **LANG-2** A refusal has a code, points at the author's line, and says what to write instead.
+  Every way out that a new or changed hint offers is one that can work in that game, and a test follows it.
 - **LANG-3** The `.p1` text is the only source of a game. Any editor reads and writes that file, and
   `p1 fmt` never changes what it means.
 - **LANG-4** Every form has a cost known when the game is compiled. No unbounded loops, no recursion, and
@@ -51,6 +52,9 @@ the name of any new test that proves one.
 - **TRUTH-5** A checker is not trusted until it has been seen to fail on the fault it is for, in a scene
   where that fault can happen. *(the disciplines in `docs/testing.md`)*
 - **TRUTH-6** "It works in Stella" says who looked and what they tried. What nobody tried is listed.
+- **TRUTH-7** The pass mark is set before the answer is seen. Simulated players, their settings and the verdict
+  rules are pushed before their first run on a shipped game, or on one that shares most of its layout. What is
+  changed after that run is listed, with the results from before and after.
 
 ## The spec
 

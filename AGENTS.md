@@ -14,6 +14,9 @@
 - Read `docs/SPEC.md` before architecture, language, compiler, renderer, or recovery-workflow changes.
 - Keep `README.md` concise and user-oriented. Put technical design details in `docs/`.
 - When a decision changes, update the specification in the same change.
+- Check a plan's facts before anyone builds from it. Its author opens each file, number and example
+  that it names. On 2027-01-01 a plan called a practice road different from the game's, and the two
+  shared seven of eight traffic lanes.
 
 ## Engineering expectations
 
@@ -45,6 +48,8 @@
   surfaces while the branch is still in progress rather than at review time. Do not
   wait for a PR to get a signal.
 - Merge only once CI is green on the branch head that is actually being merged.
+- A fix made after a review is checked too, by the reviewer or by someone else who did not write
+  it, before the merge. If it changes an existing test, the test auditor sees it as well.
 - Large work splits into one branch per plan rather than one branch per step, so each
   merge stays reviewable and the bisect surface stays small.
 
