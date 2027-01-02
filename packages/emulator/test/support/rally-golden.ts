@@ -46,7 +46,7 @@ export const RALLY: CompiledGolden = {
     'packages/emulator/test/rally-golden-coverage.test.ts',
     'packages/playtest/test/playtest-rally-soak.test.ts',
   ],
-  heldTo: 'field band matched the hand-written examples/rally/reference/field.asm, the',
+  heldTo: ['field band matched the hand-written examples/rally/reference/field.asm, the'],
 };
 
 export { bodyOf, missingFiles, readRepo } from './compiled-golden.ts';

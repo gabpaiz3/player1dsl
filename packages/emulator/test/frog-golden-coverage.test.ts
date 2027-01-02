@@ -209,6 +209,21 @@ const stick2InPlay = (seen: Run) =>
       ),
     ]),
   );
+/** Joystick 2 pushed on the frame before a hop, which a press of its own would use up. */
+const stick2BeforeHop = (seen: Run) =>
+  Object.fromEntries(
+    WAYS.map((way) => [
+      way,
+      framesWhere(
+        seen,
+        (now, before) =>
+          before.stick2 === way &&
+          now.stick2 === '' &&
+          fresh(now, before, 'up') &&
+          at(now) === after(before, 'up'),
+      ),
+    ]),
+  );
 const fire2InPlay = (seen: Run) =>
   framesWhere(seen, (now, before) => now.fire2 && undisturbed(now, before));
 /** Presses of fire that were also let go before the game ended. */
@@ -248,9 +263,9 @@ const sticksInGameOver = (which: 'stick' | 'stick2') => (seen: Run) =>
   );
 const fire2InGameOver = (seen: Run) => inGameOver(seen, (now) => now.fire2);
 
-/** The same picture, whatever was pressed: SPEC 11.1's equivalence, on the writes alone. */
-const sameFrame = (a: GoldenFrame, b: GoldenFrame | undefined) =>
-  b !== undefined && compareGolden([b], [{ ...b, records: a.records }]).length === 0;
+/** The same picture, whatever was pressed: SPEC 11.1's equivalence, on lines and writes. */
+const sameFrame = ({ records, scanlines, regions }: GoldenFrame, b: GoldenFrame | undefined) =>
+  b !== undefined && compareGolden([b], [{ ...b, records, scanlines, regions }]).length === 0;
 
 /** `from` to `to`, every `by`. */
 const range = (from: number, to: number, by = 1) =>
@@ -290,7 +305,7 @@ const none = { up: [], down: [], left: [], right: [] };
 const LEFTS = range(35, 51, 2);
 const RIGHTS = [59, ...range(92, 108, 2)];
 const UPS = [...range(2, 12, 2), 15, 57, ...range(74, 86, 2), 112, 114, ...range(117, 127, 2), 131];
-const SECOND_UPS = [...range(169, 183, 2), 187, 189, 191];
+const SECOND_UPS = [...range(169, 183, 2), 187, 191, 193, 195];
 
 const CASES: readonly Case[] = [
   {
@@ -326,8 +341,15 @@ const CASES: readonly Case[] = [
   {
     name: 'hops down',
     find: hops('down'),
-    found: [72],
-    without: edited([72, 90, 161], 'p0'),
+    found: [72, 189],
+    without: edited([72, 90, 161, 189], 'p0'),
+    left: [],
+  },
+  {
+    name: 'hops down from the last lane of the road to the start',
+    find: (seen) => hops('down')(seen).filter((i) => seen[i]?.shown.frog.lane === START_LANE),
+    found: [189],
+    without: edited([189], 'p0'),
     left: [],
   },
   {
@@ -395,6 +417,14 @@ const CASES: readonly Case[] = [
     find: stick2InPlay,
     found: { up: [61], left: [63], right: [65], down: [67] },
     without: edited([61, 63, 65, 67], 'p1'),
+    left: none,
+    nothing: true,
+  },
+  {
+    name: "pushes joystick 2 just before hops, which does not use up joystick 1's press",
+    find: stick2BeforeHop,
+    found: { up: [74], down: [76], left: [78], right: [80] },
+    without: edited([73, 75, 77, 79], 'p1'),
     left: none,
     nothing: true,
   },
@@ -470,15 +500,25 @@ const CASES: readonly Case[] = [
   {
     name: 'is squashed in the new game',
     find: (seen) => squashes(seen).filter(([i]) => Number(i) > secondGame(seen)),
-    found: [[191, 2, false]],
-    without: edited([191], 'p0'),
+    found: [[195, 2, false]],
+    without: edited([195], 'p0'),
     left: [],
   },
 ];
 
 describe("the script behind frog-crossing's golden", () => {
-  it('is 195 frames, in which the frog is seen in every lane but the goal', () => {
-    expect(run).toHaveLength(195);
+  /** What "draws the same" rests on, below. */
+  it('tells a frame from one with another length, split or write', () => {
+    const golden = run[2]?.golden;
+    if (!golden) throw new Error('no frame 2');
+    expect(sameFrame({ ...golden, swcha: 0, fire0: true }, golden)).toBe(true);
+    expect(sameFrame({ ...golden, scanlines: 263 }, golden)).toBe(false);
+    expect(sameFrame({ ...golden, regions: [3, 36, 193, 30] }, golden)).toBe(false);
+    expect(sameFrame({ ...golden, records: golden.records.slice(1) }, golden)).toBe(false);
+  });
+
+  it('is 199 frames, in which the frog is seen in every lane but the goal', () => {
+    expect(run).toHaveLength(199);
     expect([...new Set(run.map((s) => s.shown.frog.lane))].sort()).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9,
     ]);

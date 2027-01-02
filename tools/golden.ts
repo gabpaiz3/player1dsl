@@ -13,6 +13,7 @@ import { assemble } from '../packages/assembler/src/index.ts';
 import {
   compareGolden,
   type GoldenFrame,
+  type GoldenMismatch,
   type InputScript,
   parseGolden,
   serialiseGolden,
@@ -154,6 +155,9 @@ export const GOLDEN_DEFAULTS = {
   runGate: runVitest as (paths: readonly string[]) => GateReport,
 } as const;
 
+/** A game's frames, or what plays it for them, which can fail. */
+type Frames = readonly GoldenFrame[] | (() => readonly GoldenFrame[]);
+
 export interface GoldenOptions {
   readonly argv: readonly string[];
   /** Where the traces are read and written. The repository's by default. */
@@ -164,9 +168,9 @@ export interface GoldenOptions {
    */
   readonly gate?: readonly string[];
   readonly runGate?: (paths: readonly string[]) => GateReport;
-  /** Rally's frames, and frog-crossing's, if the caller has them already. */
-  readonly rallyFrames?: readonly GoldenFrame[];
-  readonly frogFrames?: readonly GoldenFrame[];
+  /** Rally's frames, and frog-crossing's, if the caller has them already or makes them. */
+  readonly rallyFrames?: Frames;
+  readonly frogFrames?: Frames;
   readonly log?: (line: string) => void;
   readonly error?: (line: string) => void;
 }
@@ -181,7 +185,7 @@ const readIfThere = (path: string) => (existsSync(path) ? readFileSync(path, 'ut
 /** What checking or recording one golden needs, once the arguments have been read. */
 interface Job {
   readonly golden: CompiledGolden;
-  readonly frames: readonly GoldenFrame[];
+  readonly frames: Frames;
   readonly dir: string;
   /** Replace the trace, if the gate passes, rather than only check it. */
   readonly record: boolean;
@@ -192,28 +196,62 @@ interface Job {
   readonly error: (line: string) => void;
 }
 
+/** The run's exit code for one golden, and what became of it, to be read after its name. */
+interface Outcome {
+  readonly code: 0 | 1;
+  readonly became: string;
+}
+
+const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const firstLine = (text: string) => text.split('\n')[0] ?? '';
+
 /** One golden from the compiler. Only ever checked, unless asked and allowed. */
-function checkOrRecord(job: Job): number {
-  const { golden, frames, record, gate, log } = job;
+function checkOrRecord(job: Job): Outcome {
+  const { golden, record, gate, log } = job;
   const path = join(job.dir, `${golden.name}.trace`);
-  const refuse = (...why: string[]): number => {
+  const refuse = (became: string, ...why: string[]): Outcome => {
     job.error([`REFUSED to replace ${path}`, ...why].join('\n'));
-    return 1;
+    return { code: 1, became };
   };
+  /** Said and counted, not thrown: one game that cannot be checked must not stop the other. */
+  const uncheckable = (what: string, why: string): Outcome =>
+    refuse(
+      `could not be checked: ${what}: ${firstLine(why)}`,
+      'It cannot be checked.',
+      `${what}: ${why}`,
+    );
+
+  let frames: readonly GoldenFrame[];
+  try {
+    frames = typeof job.frames === 'function' ? job.frames() : job.frames;
+  } catch (cause) {
+    return uncheckable(`${golden.source}, played with ${golden.input}`, messageOf(cause));
+  }
 
   const self = compareGolden(frames, frames);
-  if (self.length > 0) throw new Error(`${golden.name} fails against itself: ${self[0]?.detail}`);
+  if (self.length > 0) {
+    const why = `${golden.name} fails against itself: ${self[0]?.detail}`;
+    if (record) throw new Error(why);
+    return uncheckable(golden.source, why);
+  }
 
   const committed = readIfThere(path);
   const recorded = traceText(golden, frames, committed, record ? job.review : undefined);
   if (committed === recorded) {
     log(`${path}: unchanged`);
-    return 0;
+    return { code: 0, became: 'is unchanged' };
   }
 
   if (!record) {
-    if (committed === null) return refuse('It does not exist.');
-    const found = compareGolden(parseGolden(committed), frames);
+    if (committed === null) return refuse('does not exist', 'It does not exist.');
+    let found: readonly GoldenMismatch[];
+    try {
+      const kept = parseGolden(committed);
+      if (kept.length === 0) return uncheckable(path, 'it holds no frames');
+      found = compareGolden(kept, frames);
+    } catch (cause) {
+      return uncheckable(path, messageOf(cause));
+    }
     const [first] = found;
     if (!first) {
       log(`${path}: equivalent, so left as it is. What differs is only what the`);
@@ -221,21 +259,31 @@ function checkOrRecord(job: Job): number {
       log('what a strobe was left holding; and the clock of a write, except a strobe that');
       log('places an object, so long as PF0-PF2, GRP0, GRP1 and ENABL still beat their');
       log('deadlines and HMOVE and RSYNC stay in horizontal blank.');
-      return 0;
+      return { code: 0, became: 'is equivalent' };
     }
+    // What is pressed, and for how many frames (a mismatch on no frame), is the
+    // script's to say. Nothing the compiler does can change either.
+    const pressed = first.kind === 'input' || first.frame < 0;
+    const where = `[frame ${first.frame}] ${first.kind}: ${first.detail}`;
     return refuse(
-      `The compiler no longer does what it recorded. First of ${found.length}:`,
-      `  [frame ${first.frame}] ${first.kind}: ${first.detail}`,
+      `still differs: ${firstLine(where)}`,
+      pressed
+        ? `The trace or ${golden.input} has changed, not the compiler. First of ${found.length}:`
+        : `The compiler no longer does what it recorded. First of ${found.length}:`,
+      `  ${where}`,
       'Find out why before anything else. If the change is intended, read docs/testing.md,',
       `"Goldens", and then: npm run golden -- ${golden.flag}`,
     );
   }
 
   const missing = missingFiles(gate);
-  if (missing.length > 0) return refuse(`A test it rests on is gone: ${missing.join(', ')}`);
+  if (missing.length > 0) {
+    return refuse('was NOT recorded', `A test it rests on is gone: ${missing.join(', ')}`);
+  }
   const verdict = gateVerdict(job.runGate(gate), gate);
   if (verdict !== null) {
     return refuse(
+      'was NOT recorded',
       `The tests it rests on did not all run and pass, so it is not worth keeping: ${verdict}`,
     );
   }
@@ -246,7 +294,7 @@ function checkOrRecord(job: Job): number {
     log('Its header says the picture is NOT YET REVIEWED. Look at it in Stella, then');
     log(`npm run golden -- ${golden.flag} --stella-review "who, when, what"`);
   }
-  return 0;
+  return { code: 0, became: 'was recorded' };
 }
 
 /**
@@ -326,10 +374,11 @@ export function runGolden(options: GoldenOptions): number {
     [RALLY, options.rallyFrames],
     [FROG_CROSSING, options.frogFrames],
   ]);
-  const codes = COMPILED.map((golden) =>
-    checkOrRecord({
+  const outcomes = COMPILED.map((golden) => ({
+    golden,
+    ...checkOrRecord({
       golden,
-      frames: given.get(golden) ?? framesOf(golden),
+      frames: given.get(golden) ?? (() => framesOf(golden)),
       dir,
       record: recording.includes(golden),
       review,
@@ -338,6 +387,15 @@ export function runGolden(options: GoldenOptions): number {
       log,
       error,
     }),
-  );
-  return Math.max(...codes);
+  }));
+
+  // A recording's gate prints hundreds of lines, before or after what was said of
+  // the other golden. So when that one is why the run fails, it is the last line.
+  const asked = outcomes.find(({ golden }) => recording.includes(golden));
+  const others = outcomes.filter((outcome) => outcome !== asked && outcome.code !== 0);
+  if (asked && others.length > 0) {
+    const say = ({ golden, became }: (typeof outcomes)[number]) => `${golden.name}.trace ${became}`;
+    error(`${say(asked)}, ${asked.code === 0 ? 'but' : 'and'} ${others.map(say).join('; ')}`);
+  }
+  return Math.max(...outcomes.map(({ code }) => code));
 }

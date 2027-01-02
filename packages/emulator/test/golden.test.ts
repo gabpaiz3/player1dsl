@@ -142,6 +142,10 @@ describe('golden records', () => {
     expect(text).toContain('66..67 GRP0 $00');
     expect(text).toContain('65 GRP1 $00 px10');
     expect(text.endsWith('\n')).toBe(true);
+    // In the order `compareGolden` looks.
+    expect(text).toContain(
+      "# Compared, in order: what was pressed; the frame's lines; each write's",
+    );
   });
 });
 

@@ -40,7 +40,7 @@ const summary = (found: readonly GoldenMismatch[]) => found.map((m) => `[${m.fra
 
 describe("frog-crossing's golden", () => {
   it('was recorded with the committed script, all of it, buttons included', () => {
-    expect(golden).toHaveLength(195);
+    expect(golden).toHaveLength(199);
     expect(pressed(golden)).toEqual(expandInputs(script));
     // The extraction found buttons: fire and joystick 2's, in play and after it.
     const held = (button: 'fire0' | 'fire1') => golden.flatMap((f) => (f[button] ? [f.index] : []));
@@ -61,6 +61,20 @@ describe("frog-crossing's golden", () => {
     expect(header).toContain('NOT INDEPENDENT EVIDENCE');
     expect(header).toContain('npm run golden -- --record-frog-crossing');
     expect(header).toMatch(/^# behaviour tests passed, (but|and) the picture /m);
+    expect(header).toContain('# Compared, in order: what was pressed;');
+  });
+
+  /** `lanes-emitted` plays the reference's own .p1, and the soak plays frog-lives.p1. */
+  it('says which game each check was made on', () => {
+    const header = text.slice(0, text.indexOf('\nframe 0 ')).replaceAll('\n# ', ' ');
+    expect(header).toContain(
+      "code of the lane kernel matched the hand-written lanes.asm, on that reference's own " +
+        'road, art and HUD and not on this game',
+    );
+    expect(header).toContain(
+      "this game's own picture matched the playtester's interpreter of the source " +
+        '(playtest-lives-frog-soak), on frog-lives.p1, which builds the same assembly',
+    );
   });
 
   /** As `rally-recording.test.ts` has it for rally. */
@@ -159,6 +173,22 @@ describe("frog-crossing's golden rejects", () => {
       "joystick 2's button read for joystick 1's",
       '[156] record',
       once('    bit INPT4 ', '    bit INPT5 '),
+    ],
+    [
+      "joystick 2 using up joystick 1's press",
+      '[74] record',
+      once(
+        '    ora #$0F                ; only joystick1',
+        '    ora #$00                ; only joystick1',
+      ),
+    ],
+    [
+      'a hop down to the start refused',
+      '[189] record',
+      once(
+        '    cpx #9                  ; the last lane',
+        '    cpx #8                  ; the last lane',
+      ),
     ],
   ] as const)('%s', (_fault, difference, edit) => {
     const source = edit(frog.source);

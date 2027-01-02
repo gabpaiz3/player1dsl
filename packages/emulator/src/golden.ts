@@ -208,13 +208,15 @@ export function serialiseGolden(frames: readonly GoldenFrame[], header: GoldenHe
     '# regenerate: npm run golden',
     '#',
     // The goldens committed before 2026-12-20 say "Equality is asserted on (line,
-    // register, value)", which was never quite true. They keep it: a recording
-    // whose frames are unchanged keeps its committed text, header and all.
-    "# Compared, in order: each write's register; its value, unless the hardware ignores",
-    '# it (a strobe); and its line, from line 40 on. The pixel is recorded for visible',
-    '# writes. A strobe that places an object must land on the same pixel; HMOVE and',
-    '# RSYNC in horizontal blank; PF0-PF2, GRP0, GRP1 and ENABL before the beam reads',
-    '# them. Nothing else is held to a pixel: a late COLUxx or ENAMx write still passes.',
+    // register, value)", which was never quite true, and those before 2027-01-01 leave
+    // out what was pressed, which was not compared. They keep it: a recording whose
+    // frames are unchanged keeps its committed text, header and all.
+    "# Compared, in order: what was pressed; the frame's lines; each write's register; its",
+    '# value, unless the hardware ignores it (a strobe); and its line, from line 40 on. The',
+    '# pixel is recorded for visible writes. A strobe that places an object must land on the',
+    '# same pixel; HMOVE and RSYNC in horizontal blank; PF0-PF2, GRP0, GRP1 and ENABL before',
+    '# the beam reads them. Nothing else is held to a pixel: a late COLUxx or ENAMx write',
+    '# still passes.',
   ];
   for (const frame of frames) {
     out.push(

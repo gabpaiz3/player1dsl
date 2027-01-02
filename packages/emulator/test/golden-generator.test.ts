@@ -24,7 +24,13 @@ import {
 import { expandInputs, type GoldenFrame, parseGolden } from '../src/index.ts';
 import { framesOf, scriptOf } from './support/compiled-golden.ts';
 import { FROG_CROSSING } from './support/frog-golden.ts';
-import { compileRally, playRally, RALLY_RESTS_ON, rallyScript } from './support/rally-golden.ts';
+import {
+  compileRally,
+  playRally,
+  RALLY,
+  RALLY_RESTS_ON,
+  rallyScript,
+} from './support/rally-golden.ts';
 
 /**
  * `npm run golden` itself, run against copies of the committed traces in a
@@ -99,7 +105,10 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     expect(run([])).toBe(0);
     expect(inDir('tank-arena.trace')).toBe(committed('tank-arena.trace'));
     expect(inDir('rally.trace')).toBe(committed('rally.trace'));
-    expect(said.join('\n')).toContain('unchanged');
+    // By name: either golden's line alone would pass for the other's.
+    for (const name of ['rally.trace', 'frog-crossing.trace']) {
+      expect(said).toContain(`${join(dir, name)}: unchanged`);
+    }
   });
 
   it('refuses a change it is not asked to record, and touches nothing', () => {
@@ -296,6 +305,15 @@ describe('npm run golden, for frog-crossing', { timeout: 30_000 }, () => {
     expect(said.join('\n')).toContain(`${join(dir, TRACE)}: unchanged`);
   });
 
+  /** A header reworded since is not a change: neither of these has today's sentence. */
+  it("writes none of today's header into the two traces recorded before it", () => {
+    for (const name of ['tank-arena.trace', 'rally.trace']) {
+      expect(committed(name)).not.toContain('what was pressed');
+    }
+    expect(run([])).toBe(0);
+    untouched('tank-arena.trace', 'rally.trace');
+  });
+
   it('refuses a change it is not asked to record, and names the way to record it', () => {
     expect(run([], { frogFrames: frogChanged })).toBe(1);
     untouched('rally.trace', TRACE);
@@ -338,8 +356,19 @@ describe('npm run golden, for frog-crossing', { timeout: 30_000 }, () => {
       );
       expect(run([])).toBe(1);
       expect(said.join('\n')).toContain(`[frame ${frame}] input: `);
+      // No compiler can change what is pressed.
+      expect(said.join('\n')).toContain(
+        'The trace or tests/goldens/frog-crossing.input.json has changed, not the compiler',
+      );
+      expect(said.join('\n')).not.toContain('The compiler no longer');
     },
   );
+
+  it('says the same of a trace with a frame too few', () => {
+    expect(run([], { frogFrames: frogFrames.slice(0, -1) })).toBe(1);
+    expect(said.join('\n')).toContain('structure: expected 199 frames, got 198');
+    expect(said.join('\n')).not.toContain('The compiler no longer');
+  });
 
   it('refuses a review named outside a recording, and says what it needs', () => {
     expect(run(['--stella-review', 'six captures'])).toBe(1);
@@ -405,8 +434,16 @@ describe('npm run golden, for frog-crossing', { timeout: 30_000 }, () => {
     expect(written).not.toBe(committed(TRACE));
     expect(written).toContain('the picture is NOT YET REVIEWED in Stella');
     expect(written).toContain(`# regenerate: npm run golden -- ${FLAG}, after reading`);
-    expect(written).toContain(
-      'matched the hand-written examples/frog-crossing/reference/lanes.asm',
+    // What it says it rests on is what the committed one says: that is kept for as long
+    // as the frames match, so a claim corrected only in the code would never show.
+    const headerOf = (text: string) => {
+      const [from, to] = [text.indexOf('# NOT INDEPENDENT'), text.indexOf('# tank-arena.trace is')];
+      if (from < 0 || to < from) throw new Error('the header has changed shape');
+      return text.slice(from, to);
+    };
+    const review = /^# behaviour tests passed.*$/m;
+    expect(headerOf(written).replace(review, '')).toBe(
+      headerOf(committed(TRACE)).replace(review, ''),
     );
     expect(
       parseGolden(written).map(({ swcha, fire0 = false, fire1 = false }) => ({
@@ -433,6 +470,96 @@ describe('npm run golden, for frog-crossing', { timeout: 30_000 }, () => {
     expect(inDir(mine)).toContain('NOT YET REVIEWED');
     untouched('tank-arena.trace', other);
     expect(said.join('\n')).toContain(`REFUSED to replace ${join(dir, other)}`);
+    // The gate's output comes after that refusal, or before it, and is long.
+    expect(said.at(-1)).toContain(`${mine} was recorded, but ${other} still differs: [frame 0] `);
+    expect(said.at(-1)).not.toContain('\n');
+  });
+
+  it('ends on the other golden too when there was nothing to record', () => {
+    expect(run([FLAG], { rallyFrames: changed })).toBe(1);
+    expect(gateRuns).toBe(0);
+    expect(said.at(-1)).toContain(`${TRACE} is unchanged, but rally.trace still differs: `);
+  });
+
+  it.each<[string, Partial<GoldenOptions>]>([
+    ['missing', { gate: ['packages/emulator/test/lives-renamed.test.ts'] }],
+    ['failing', { runGate: (paths) => ({ ...passing(paths), exitStatus: 1 }) }],
+  ])('ends on both when the recording was refused as well, its gate %s', (_what, over) => {
+    expect(run([FLAG], { rallyFrames: changed, frogFrames: frogChanged, ...over })).toBe(1);
+    untouched('rally.trace', TRACE);
+    expect(said.at(-1)).toContain(`${TRACE} was NOT recorded, and rally.trace still differs: `);
+  });
+
+  it('ends on neither when both are as they should be', () => {
+    expect(run([FLAG], { frogFrames: frogChanged })).toBe(0);
+    expect(said.at(-1)).toContain('--stella-review "who, when, what"');
+  });
+
+  // Each of these stopped the recording, and none said which file it was about.
+  describe.each([
+    [FLAG, TRACE, RALLY],
+    ['--record-rally', 'rally.trace', FROG_CROSSING],
+  ])('%s, with the other golden broken', (flag, mine, other) => {
+    const broken = `${other.name}.trace`;
+    const both = { rallyFrames: changed, frogFrames: frogChanged };
+    /** Both games changed, so that `mine` has something to record. */
+    const recordsAndSays = (over: Partial<GoldenOptions>, why: string) => {
+      expect(run([flag], { ...both, ...over })).toBe(1);
+      expect(gateRuns).toBe(1);
+      expect(inDir(mine)).toContain('NOT YET REVIEWED');
+      expect(inDir(mine)).not.toBe(committed(mine));
+      expect(said.at(-1)).toContain(`${mine} was recorded, but ${broken} could not be checked: `);
+      expect(said.at(-1)).toContain(why);
+    };
+
+    it.each([
+      ['an empty trace', '', 'it holds no frames'],
+      ['a header alone', '# player1dsl golden trace v1\n', 'it holds no frames'],
+      ['a trace cut by a merge', '\nframe 0 <<<<<<< HEAD\n', 'line 2'],
+    ])('%s is named and left, and the recording made', (_what, text, why) => {
+      writeFileSync(join(dir, broken), text);
+      recordsAndSays({}, why);
+      expect(inDir(broken)).toBe(text);
+    });
+
+    it('a game that does not parse is named, and the recording made', () => {
+      const over = () => framesOf({ ...other, source: 'README.md' });
+      recordsAndSays(
+        other === RALLY ? { rallyFrames: over } : { frogFrames: over },
+        `${other.source}, played with ${other.input}: `,
+      );
+      expect(said.at(-1)).toContain('E004');
+      untouched(broken);
+    });
+
+    it('a game whose frames fail against themselves is named, and the recording made', () => {
+      const [first, ...rest] = other === RALLY ? frames : frogFrames;
+      if (!first) throw new Error('no frames');
+      const pf0 = { line: 100, endLine: 100, register: 0x0d, value: 0, pixel: 150 };
+      const late = [{ ...first, records: [...first.records, pf0] }, ...rest];
+      recordsAndSays(
+        other === RALLY ? { rallyFrames: late } : { frogFrames: late },
+        'fails against itself',
+      );
+      untouched(broken);
+    });
+  });
+
+  it('names a game that does not parse when it is the one to record, and keeps its trace', () => {
+    const frogFrames = () => framesOf({ ...FROG_CROSSING, source: 'README.md' });
+    expect(run([FLAG], { frogFrames })).toBe(1);
+    untouched(TRACE, 'rally.trace');
+    expect(said.join('\n')).toContain(`REFUSED to replace ${join(dir, TRACE)}`);
+    expect(said.join('\n')).toContain(`${FROG_CROSSING.source}, played with`);
+  });
+
+  it('records over a trace with no frames in it, and writes tank-arena again over one', () => {
+    for (const name of ['tank-arena.trace', TRACE]) writeFileSync(join(dir, name), '');
+    expect(run([FLAG])).toBe(0);
+    expect(gateRuns).toBe(1);
+    for (const name of ['tank-arena.trace', TRACE]) {
+      expect(parseGolden(inDir(name))).toEqual(parseGolden(committed(name)));
+    }
   });
 
   it('refuses, rather than crashing, when there is no trace to check', () => {

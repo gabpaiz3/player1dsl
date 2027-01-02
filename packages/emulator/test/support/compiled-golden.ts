@@ -34,10 +34,11 @@ export interface CompiledGolden {
    */
   readonly restsOn: readonly string[];
   /**
-   * The header's line for what the recorded picture was held to. It follows "It
-   * was recorded after the", and goes on to "behaviour tests passed".
+   * The header's lines for what the recorded picture was held to. They follow "It
+   * was recorded after the", and go on to "behaviour tests passed". A test made on
+   * another game's picture is said to be that.
    */
-  readonly heldTo: string;
+  readonly heldTo: readonly string[];
 }
 
 const root = new URL('../../../../', import.meta.url);
@@ -87,11 +88,13 @@ const BODY = '\nframe 0 ';
 const REVIEW_LINE = /^# behaviour tests passed.*$/m;
 const NOT_REVIEWED = '# behaviour tests passed, but the picture is NOT YET REVIEWED in Stella.';
 
-/** Everything from the first frame on: what a trace records, without what it says of it. */
-export const bodyOf = (text: string): string => {
+/**
+ * Everything from the first frame on: what a trace records, without what it says of
+ * it. Null when it has no frame: a file emptied or cut short records nothing.
+ */
+export const bodyOf = (text: string): string | null => {
   const at = text.indexOf(BODY);
-  if (at < 0) throw new Error('the golden has no first frame');
-  return text.slice(at);
+  return at < 0 ? null : text.slice(at);
 };
 
 /**
@@ -136,7 +139,7 @@ export function traceText(
     '#',
     "# NOT INDEPENDENT EVIDENCE. This is the compiler's own output, so matching it",
     '# means only that the compiler still does what it did. It was recorded after the',
-    `# ${golden.heldTo}`,
+    ...golden.heldTo.map((line) => `# ${line}`),
     reviewLine,
     '# tank-arena.trace is different: that one records a hand-written ROM.',
   ];
