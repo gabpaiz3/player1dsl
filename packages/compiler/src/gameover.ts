@@ -20,6 +20,7 @@ import {
 import type { GameIr, Variable, WhenRunOutIr } from './ir.ts';
 import type { RamMap } from './ram.ts';
 import { openingLineBreak, type Region, ruleLines } from './rule-lines.ts';
+import { channelByte, soundChannels } from './sound.ts';
 
 /**
  * 0 while a game is played. 1 once it is over, until the button is found up, and
@@ -169,7 +170,8 @@ const BUTTONS: Readonly<Record<WhenRunOutIr['control'], string>> = {
 
 /**
  * Vertical blank while the game is over: read the button once, and on the frame
- * that restarts, put back EVERY value the game declares, zeros included.
+ * that restarts, put back EVERY value the game declares, zeros included, and
+ * silence every channel it uses: what plays on them is not a declared value.
  *
  * One fragment reads the button. Up arms the restart. Down restarts once armed,
  * and before that is a button held since the game was played, which does not
@@ -183,7 +185,11 @@ const BUTTONS: Readonly<Record<WhenRunOutIr['control'], string>> = {
 export function frozenBlank(game: GameIr, label: string): string[] {
   const rule = game.runOut;
   if (!rule) throw new Error('a game that never ends has no frozen arm');
-  const zeroPage = new Set([GAME_OVER, ...game.variables.map((v) => v.name)]);
+  const declared = [
+    ...game.variables.map((variable): Store => [variable.name, variable.initial & 0xff]),
+    ...soundChannels(game).map((channel): Store => [channelByte(channel), 0]),
+  ];
+  const zeroPage = new Set([GAME_OVER, ...declared.map(([name]) => name)]);
 
   const restart = (values: readonly Store[], i: number): string[] => [
     `    lda ${GAME_OVER}`,
@@ -193,8 +199,7 @@ export function frozenBlank(game: GameIr, label: string): string[] {
     WSYNC,
   ];
   const lines: Store[][] = [[]];
-  for (const variable of game.variables) {
-    const value: Store = [variable.name, variable.initial & 0xff];
+  for (const value of declared) {
     const line = lines.at(-1) ?? [];
     const cycles = cycleCost(restart([...line, value], 0), { zeroPage });
     if (cycles <= CPU_CYCLES_PER_SCANLINE) line.push(value);
@@ -229,13 +234,19 @@ export function frozenOverscan(): string[] {
 
 /**
  * `when NAME run out`: after every `hits` rule, the game is over at 0 lives. One
- * fragment. It runs only in the live arm, so it ends a game once.
+ * fragment. It runs only in the live arm, so it ends a game once. `plays` is its
+ * sounds, lowered: the player runs after this, so they are heard from this frame.
  */
-export function runOutCheck(rule: WhenRunOutIr, label: string): string[] {
+export function runOutCheck(
+  rule: WhenRunOutIr,
+  label: string,
+  plays: readonly string[] = [],
+): string[] {
   return [
     `; when ${rule.lives} run out`,
     `    lda ${rule.variable}`,
     `    bne ${label}Done`,
+    ...plays,
     `    lda #${WAITING}                  ; over, and waiting for the button to be up`,
     `    sta ${GAME_OVER}`,
     `${label}Done`,

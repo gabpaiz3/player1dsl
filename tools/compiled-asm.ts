@@ -102,6 +102,15 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
     p1: 'tests/fixtures/p1/lives/rally-lives.p1',
     static: true,
   },
+  // Sound, phase 2: the player after a game-over gate, and with none.
+  { name: 'compiled-sounds', p1: 'tests/fixtures/p1/sounds.p1', static: false },
+  { name: 'compiled-sounds.static', p1: 'tests/fixtures/p1/sounds.p1', static: true },
+  { name: 'compiled-sounds-field', p1: 'tests/fixtures/p1/sounds-field.p1', static: false },
+  {
+    name: 'compiled-sounds-field.static',
+    p1: 'tests/fixtures/p1/sounds-field.p1',
+    static: true,
+  },
   { name: 'compiled-hits-only', p1: 'tests/fixtures/p1/lanes/hits-only.p1', static: false },
   {
     name: 'compiled-uneven.static',
@@ -142,9 +151,6 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
  */
 export const REFUSED_SCENES: readonly RefusedScene[] = [
   { p1: 'tests/fixtures/p1/lanes/one-lane.p1', code: 'E517' },
-  // Checked, and not built until sound's phase 2.
-  { p1: 'tests/fixtures/p1/sounds.p1', code: 'E708' },
-  { p1: 'tests/fixtures/p1/sounds-field.p1', code: 'E708' },
 ];
 
 /** One scene, built as `p1 build` builds it. */

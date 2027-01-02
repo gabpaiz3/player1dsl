@@ -44,6 +44,8 @@ export const NTSC_OVERSCAN_LINES = 30;
 export const NTSC_FIRST_VISIBLE_LINE = NTSC_VSYNC_LINES + NTSC_VBLANK_LINES;
 
 export interface FrameOptions {
+  /** Equates for registers only some games name, after the ones they all do. */
+  readonly registers?: readonly string[];
   /**
    * Zero-page symbols, as `name = $XX` equates.
    *
@@ -210,6 +212,7 @@ export function emitFrame(options: FrameOptions): string[] {
     '    processor 6502',
     '',
     ...registerEquates(),
+    ...(options.registers ?? []),
     '',
     "; Zero page, from the compiler's RAM allocator. The stack grows down into",
     '; the same 128 bytes, which is why the allocator reserves the top of them.',

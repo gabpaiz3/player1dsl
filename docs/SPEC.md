@@ -200,7 +200,7 @@ the other one does nothing.
    lives is `C` on every line of that band, and on no other line. The band's lines are the ones its `height`
    gives it: the lines between it and the field or lanes below keep their ordinary colours. Contacts in these pictures are forgotten:
    none of them can fire a `hits` rule later. **A sound that is already playing is the one thing that goes on**:
-   it plays to its end and then its channel is silent. Nothing starts a new one. (Not built yet: see "Sound" below.)
+   it plays to its end and then its channel is silent. Nothing starts a new one.
 4. **The button.** Each frame that begins with the game over reads the button once, before its picture.
    Every game over starts by waiting for a release: the first such frame that finds the button up **arms**
    the restart, and does nothing more. On a later frame, once armed, finding the button down **restarts**
@@ -210,8 +210,7 @@ the other one does nothing.
 5. **The restart frame.** Before its picture, all of the game's state goes back to what it is at power-on:
    every score, the lives, every position and velocity, every car and the crosser at the values they were
    declared with, every contact flag clear, and the crosser's stick counted as held. Both sound channels are
-   silenced too, before any rule of the frame, so a sound its `hits` rules start is heard. (Not built yet, as
-   in 3.) Then it draws the
+   silenced too, before any rule of the frame, so a sound its `hits` rules start is heard. Then it draws the
    new game, with the scene's own background behind the lives. Its `every frame`, `touches` and `reaches`
    rules do not run, so this picture shows the declared positions themselves; the first frame after
    power-on does run them, and shows one step further. Its `hits` rules and its `run out` rule do run, after
@@ -224,8 +223,7 @@ the other one does nothing.
 
 A `--static` build runs no rules, so its game never ends: it draws the lives a game starts with.
 
-**Sound (2027-01-01).** *Read and checked, and not built yet: `p1 build` refuses a game with any of it
-(`E708`), and `p1 check` accepts it.* The design is
+**Sound (2027-01-01).** *Built since 2027-01-01.* The design is
 [`docs/superpowers/specs/2027-01-01-sound-design.md`](superpowers/specs/2027-01-01-sound-design.md); how a
 sound is described is in §4.5.
 
@@ -255,7 +253,13 @@ when frogs run out:
 - **When a game ends, sounds already playing finish**, those its `run out` rule has just started included.
   A new game begins with both channels silent. Items 3 and 5 above say on which frame.
 
-A `--static` build runs no rules, so it will make no sound.
+A frame's sound is written at the end of its overscan, after all of its rules. Each channel that a sound uses takes
+one line of overscan on every frame, silent or not, which `E705` counts, and one byte of RAM. A `hops` rule
+takes a line of vertical blank and a byte. Each frame of sound takes 3 bytes of the cartridge. `p1 check`
+and `p1 build` say how many of the 240 frames a game uses.
+
+A `--static` build runs no rules, so it makes no sound, and writes no sound register after the reset has cleared
+them all.
 
 ### 4.4 Scenes, bands, and playfields
 
@@ -452,7 +456,7 @@ expressible feature is 4 pixels wide.
 
 Sprites are 1-bit 8-pixel-wide shapes with a color per scanline or a declared color regime. Authors can use inline pixel art or import PNGs through a tool that quantizes/crops them and presents the resulting `.p1` asset for review.
 
-**Sounds (2027-01-01).** *Read and checked, and not built yet (`E708`).* A sound is described once, beside the
+**Sounds (2027-01-01).** A sound is described once, beside the
 sprites, in words, and §4.3 says how a rule plays it:
 
 ```p1
@@ -970,9 +974,9 @@ no `run out` rule, a `run out` rule with no lives, and a life taken from anythin
 `every frame`. Their other refusals are raised where the source line is known, by `p1 check` as well
 as `p1 build`.
 
-Sound's phase 1 (2027-01-01) uses `E708` the same way: `build()`, full or `--static`, refuses any game with a
-`sound`, a `play` or a `hops` rule until phase 2 lowers them. Until then `p1 check` cannot say that a game with
-sound is too big (`E519`, below), since it learns the size from a build.
+Sound's phase 1 (2027-01-01) used `E708` the same way, until phase 2 lowered it on the same day. What is left is
+for a game IR made by hand, full or `--static`: a play of no sound, or in `every frame`; a sound that nothing
+plays; and a `hops` rule with no hop. The checker refuses each (`E258`, `E259`, `E261`, `E262`).
 
 `E519` (2027-01-01) refuses a game whose code and art do not fit in the 4,092 bytes a 4 KiB
 cartridge has beside its reset vectors, full or `--static`. The size is the assembled program's own,
@@ -982,7 +986,7 @@ error with no code. Every `sprite` is put in the ROM whether or not anything dra
 the first one nothing draws and the hint names them. When every sprite is drawn it points at the
 `cartridge` line, and the hint offers only what can help that game: beside a ball, each sprite takes
 256 bytes whatever its height and a byte a row more, so there it says first to share sprites, and to shorten
-only tall ones.
+only tall ones. A sound is offered too, in a build that plays any: 3 bytes a frame.
 `p1 check` raises it too: it makes the full build to learn the size, and writes nothing. So it also refuses
 a game that fits only with `--static`.
 It still does not report the other refusals only `p1 build` makes, such as `E701` and `E705`, and a game

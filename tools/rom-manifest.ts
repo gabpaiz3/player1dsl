@@ -101,6 +101,10 @@ export const CASES: readonly RomCase[] = [
     example: 'tests/fixtures/p1/lives/rally-lives.p1',
     static: true,
   },
+  { name: 'sounds.bin', example: 'tests/fixtures/p1/sounds.p1', static: false },
+  { name: 'sounds.static.bin', example: 'tests/fixtures/p1/sounds.p1', static: true },
+  { name: 'sounds-field.bin', example: 'tests/fixtures/p1/sounds-field.p1', static: false },
+  { name: 'sounds-field.static.bin', example: 'tests/fixtures/p1/sounds-field.p1', static: true },
 ];
 
 /** What one CLI run left behind. */
