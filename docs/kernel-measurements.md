@@ -1940,6 +1940,38 @@ on cycle 76 in `tank-arena.asm`, `field.asm` and `lanes.asm`, and on 66 in `lane
 clear of the fault, so a change to one of their resets has to be measured. `tank-arena.asm` has the wrong split,
 3/0/229/30. The other three turn `VBLANK` on in every vertical sync, and are 3/37/192/30 from the first frame.
 
+### Sound
+
+Sound, phase 2. **Predicted on 2027-01-01, before any of its code was written**, by hand from the instructions
+planned. "Charged" takes every branch the long way and every indexed read across a page. "Ran" does not.
+
+| Code | Predicted, charged | Predicted, ran |
+|---|---|---|
+| The player, for each channel used, `sta WSYNC` included | 41 cycles, one line | 36 when silent and on a sound's last frame, 35 on its other frames; up to 3 more if its tables cross a page |
+| The same after the live arm of a game that can end, whose `jmp` is on its line | 44, channel 0 or the only channel | 3 more than above on a played frame, none on a frozen one |
+| `play` | 5 | 5 |
+| The hop's gate, with `hopArrived` and without | 52, and 49 (from 49 and 44) | |
+| Its vertical hop | 66, and 58 (from 60 and 52) | |
+| Its sideways hop | 56 (from 50) | |
+| `when CROSSER hops` with one `play`, and with two | 15, and 20 | |
+| `run out` with two plays | 25 (from 15) | |
+| A miss in `sounds-field`, its longest rule | 73 | |
+
+The design estimated about 40 cycles for a channel and 3, 10 and 10 more in the hop's three parts. Writing Y as the
+flag, which is never 0 where a hop moves, should cost 3 for each of the four moves, where an `inc` costs 5.
+
+| | `sounds.p1` | `sounds-field.p1` |
+|---|---|---|
+| The same game without its sounds, measured first: overscan; vertical blank | 2 lines; 19 lines, 458 cycles | 2 lines; 17 lines, 430 cycles |
+| Overscan, predicted | 4 | 3 |
+| Vertical blank, predicted | 20 lines, 493 cycles | 17 lines, 445 cycles |
+| The restart's stores | no line more: both channels go beside the last value | no restart |
+| Frame lines the player runs on | 234 and 235 | 234 |
+| Its writes of `AUDC`, `AUDF` and `AUDV` complete on | cycles 10, 17 and 24, three later for channel 0 on a played frame | 10, 17 and 24 |
+| RAM | 3 bytes: two channels and the hop's flag | 1 byte |
+| ROM, tables: 3 bytes a frame, and 3 for silence | 243 (80 frames) | 132 (43 frames) |
+| ROM, code | 92 to 94 | 46 |
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
