@@ -1,8 +1,8 @@
 # Sound — design
 
-**Status: draft, for the user's approval.** On 2027-01-01 the user asked for sound before the fixed
-shooter, in all three games, and chose to have it written **in words** rather than in the chip's numbers.
-Nothing is built until this document is approved.
+**Status: approved by the user on 2027-01-01**, with the sounds written in words, the channel chosen by the
+author, sounds that finish after a game ends, `play` allowed in a `run out` rule, and the changes to existing
+tests. Building follows [its plan](../plans/2027-01-01-sound.md), phase by phase.
 
 None of the games makes a sound today: the language cannot say one. Numbers marked *derived* are arithmetic.
 Phase B measures them.
@@ -167,7 +167,7 @@ Nothing else about the games changes: not their rules, their pictures or their s
 - `when X hops` where X is not the crosser, or nothing makes it hop; a second such rule; anything in it but `play`.
 - In a `run out` rule, `play` after `game over`.
 
-## One rule this loosens, which needs your yes
+## One rule this loosens, approved with this document
 
 **A `run out` rule may hold `play` as well as `game over`.** Today it holds exactly one action (`E249`), and
 its messages say so.
