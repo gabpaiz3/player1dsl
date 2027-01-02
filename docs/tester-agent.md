@@ -36,8 +36,9 @@ Every call plays from power-on, and the same moves always give the same pictures
 lost between calls, and to try something else from the same point you copy the file and change its end.
 A call takes about 8 seconds for each 1,000 frames, and a file may hold 36,000, which is ten minutes of play.
 Give a long one more time than your shell's usual limit.
-It exits 0 with a picture and 2 without one. It takes away the older picture of that name before it
-plays, so what is there afterwards is always this call's. Without `--frames` the name ends in `last`, however
+It exits 0 with a picture and 2 without one. Before it plays it takes away the older picture of that name, if
+`look` made it and it is not read-only, and a call that is then refused says so. Any other file there is kept, and the
+call refused: give another name with `--out`. Without `--frames` the name ends in `last`, however
 long the moves are: to keep a picture while you add moves, copy the moves file or give `--out`.
 
 ### Moves

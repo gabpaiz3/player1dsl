@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assembleSource } from '@player1dsl/assembler';
 import { afterAll, describe, expect, it } from 'vitest';
-import { compile, look, pictureOf, readMoves } from '../src/index.ts';
+import { compile, encodePng, look, pictureOf, readMoves } from '../src/index.ts';
 import { edited, RALLY, TANK } from './support/playtest-corpus.ts';
 import { decodePng } from './support/png.ts';
 
@@ -26,8 +27,10 @@ const BLUE = '373dc1';
 const BLACK = '000000';
 const GREY = '505050';
 
-/** A picture from some other call: all that says so is how every PNG begins. */
-const OLD = Buffer.from('\x89PNG\r\n\x1a\nan older one', 'latin1');
+/** A picture from some earlier call. */
+const OLD = Buffer.from(encodePng({ width: 1, height: 1, rgb: new Uint8Array(3) }));
+/** The same picture as somebody's own, which is all but the text chunk that says who made it. */
+const THEIRS = Buffer.concat([OLD.subarray(0, 33), OLD.subarray(33 + 12 + OLD.readUInt32BE(33))]);
 
 /** Run the command on moves, and read its picture back. An older one is there to begin with. */
 function run(file: string, moves: string, ...options: readonly string[]) {
@@ -210,6 +213,7 @@ describe('a picture that cannot be made exits 2, says why, and leaves no older o
   const refused = (...args: Parameters<typeof run>) => {
     const { code, text, image } = run(...args);
     expect([code, image]).toEqual([2, null]);
+    expect(text).toContain('picture.png was removed');
     return text;
   };
 
@@ -265,6 +269,8 @@ describe('a picture that cannot be made exits 2, says why, and leaves no older o
       const args = [TANK, '--moves', at('wide.txt'), '--out', at('wide.png')];
       expect(look(args, (line) => lines.push(line))).toBe(2);
       expect(lines.join()).toContain('wide.txt has UTF-16 text in it, and must be UTF-8');
+      // There was no older picture to take away.
+      expect(lines.join()).not.toContain('removed');
       expect(refused(at('wide.p1'), 'idle 1')).toContain('wide.p1 has UTF-16 text in it');
     }
   });
@@ -284,7 +290,7 @@ describe('the file it writes', () => {
     writeFileSync(moves, 'idle 1');
     for (const [name, why] of [
       ['kept.txt', 'the picture is a .png'],
-      ['notes.png', 'is not a picture, and is kept'],
+      ['notes.png', 'was not made by npm run look, and is kept'],
     ] as const) {
       writeFileSync(at(name), 'idle 1');
       const lines: string[] = [];
@@ -295,14 +301,128 @@ describe('the file it writes', () => {
     }
   });
 
-  it('is named for the game, the moves and the frames, and is gone after a refusal', () => {
-    // The default is in build/look below wherever the command is run: here, a folder of its own.
+  /** Run something in a folder of its own, since the default is in build/look below that. */
+  const inFolder = (name: string, what: (game: string) => void) => {
     const game = join(process.cwd(), TANK);
     const before = process.cwd();
-    const home = at('home');
-    mkdirSync(home);
-    process.chdir(home);
+    mkdirSync(at(name));
+    process.chdir(at(name));
     try {
+      what(game);
+    } finally {
+      process.chdir(before);
+    }
+  };
+
+  it('has a mark, and without all of it is somebody`s own', () => {
+    expect(decodePng(THEIRS)).toEqual(decodePng(OLD));
+    const moves = at('mark.txt');
+    writeFileSync(moves, 'idle 1');
+    const out = at('mark.png');
+    const again = () => look([TANK, '--moves', moves, '--out', out], quiet);
+    expect([again(), again()]).toEqual([0, 0]);
+
+    const made = readFileSync(out);
+    const changed = (at: number) => {
+      const copy = Buffer.from(made);
+      copy[at] = (copy[at] ?? 0) ^ 1;
+      return copy;
+    };
+    // The first and last of the eight bytes that begin a PNG, and of the mark; and too short.
+    const end = 33 + 12 + made.readUInt32BE(33) - 1;
+    for (const other of [THEIRS, ...[0, 7, 33, end].map(changed), made.subarray(0, end)]) {
+      writeFileSync(out, other);
+      expect(again()).toBe(2);
+      expect(readFileSync(out).equals(other)).toBe(true);
+    }
+  });
+
+  describe('is not one of somebody`s own, whatever is wrong with the call', () => {
+    const DEFAULT = 'build/look/tank-arena-m-last.png';
+    const CALLS: readonly (readonly [string, string, (game: string) => string[]])[] = [
+      ['nothing', 'a.png', (game) => [game, '--moves', 'm.txt', '--out', 'a.png']],
+      [
+        'several names after --out',
+        'a.png',
+        (game) => [game, '--moves', 'm.txt', '--out', 'a.png', 'b.png', 'c.png'],
+      ],
+      [
+        '--out twice',
+        'a.png',
+        (game) => [game, '--moves', 'm.txt', '--out', 'a.png', '--out', 'b.png'],
+      ],
+      ['--out alone', DEFAULT, (game) => [game, '--moves', 'm.txt', '--out']],
+      ['no game', 'a.png', () => ['--moves', 'm.txt', '--out', 'a.png']],
+      [
+        'a mistyped option',
+        'a.png',
+        (game) => [game, '--move', 'm.txt', '--moves', 'm.txt', '--out', 'a.png'],
+      ],
+      ['a .bin as the game', 'a.png', () => ['game.bin', '--moves', 'm.txt', '--out', 'a.png']],
+      [
+        '--frames past the end',
+        'a.png',
+        (game) => [game, '--moves', 'm.txt', '--frames', '9', '--out', 'a.png'],
+      ],
+    ];
+    const FILES = ['a.png', 'b.png', 'c.png', DEFAULT];
+
+    it.each(CALLS)('%s', (what, out, args) => {
+      inFolder(`theirs ${what}`, (game) => {
+        mkdirSync('build/look', { recursive: true });
+        writeFileSync('m.txt', 'idle 1');
+        writeFileSync('game.bin', compile(readFileSync(game, 'utf8'), game).rom);
+        const call = (readOnly: boolean, file: Uint8Array) => {
+          for (const name of FILES) writeFileSync(name, file);
+          if (readOnly) chmodSync(out, 0o444);
+          const lines: string[] = [];
+          const code = look(args(game), (line) => lines.push(line));
+          if (readOnly) chmodSync(out, 0o644);
+          const changed = FILES.filter(
+            (name) => !existsSync(name) || !readFileSync(name).equals(file),
+          );
+          return { code, text: lines.join('\n'), changed };
+        };
+
+        const kept = `${out} was not made by npm run look, and is kept: give another name with --out`;
+        expect(call(false, THEIRS)).toEqual({ code: 2, text: kept, changed: [] });
+        expect(call(true, THEIRS)).toEqual({ code: 2, text: kept, changed: [] });
+        const locked = `${out} is read-only, and is kept: give another name with --out`;
+        expect(call(true, OLD)).toEqual({ code: 2, text: locked, changed: [] });
+
+        // One of our own is taken away, and only the one that was named.
+        const ours = call(false, OLD);
+        expect(ours.changed).toEqual([out]);
+        expect(ours.code).toBe(what === 'nothing' ? 0 : 2);
+        expect(ours.text.endsWith(`\nThe older picture at ${out} was removed`)).toBe(
+          what !== 'nothing',
+        );
+      });
+    });
+  });
+
+  it('is in build/look, whatever --frames and --step hold', () => {
+    inFolder('slashes', (game) => {
+      writeFileSync('m.txt', 'idle 1');
+      const away = '/../../away';
+      for (const [options, folder] of [
+        [['--frames', away], 'tank-arena-m-'],
+        [['--step', away], 'tank-arena-m-last-by-'],
+      ] as const) {
+        // With this folder there, the name as it was given leads to build/away.png.
+        mkdirSync(`build/look/${folder}`, { recursive: true });
+        writeFileSync('build/away.png', OLD);
+        const lines: string[] = [];
+        const args = [game, '--moves', 'm.txt', ...options];
+        expect(look(args, (line) => lines.push(line))).toBe(2);
+        expect(lines.join()).toContain(away);
+        expect(existsSync('build/away.png')).toBe(true);
+      }
+    });
+  });
+
+  it('is named for the game, the moves and the frames, and is gone after a refusal', () => {
+    inFolder('names', (game) => {
       writeFileSync('a.txt', 'idle 30');
       writeFileSync('b.txt', 'up 30');
       const ranges = [[], ['--frames', '9'], ['--frames', '1-9', '--step', '4']];
@@ -322,8 +442,6 @@ describe('the file it writes', () => {
       expect(look([game, '--moves', 'b.txt', '--frames', '9'], quiet)).toBe(2);
       const gone = ['tank-arena-a-last.png', 'tank-arena-b-9.png'];
       expect(readdirSync('build/look')).toEqual(all.filter((name) => !gone.includes(name)));
-    } finally {
-      process.chdir(before);
-    }
+    });
   });
 });

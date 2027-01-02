@@ -78,9 +78,17 @@ export function sheet(
 }
 
 const SIGNATURE = Buffer.from('\x89PNG\r\n\x1a\n', 'latin1');
+/** In every picture made here, straight after its header, so that no other is taken for one. */
+const MARK = chunk('tEXt', Buffer.from('Software\0player1dsl: npm run look', 'latin1'));
+/** After the signature and the header's chunk, which is 13 bytes and the 12 that every chunk has. */
+const MARK_AT = SIGNATURE.length + 25;
 
-export function isPng(file: Uint8Array): boolean {
-  return SIGNATURE.equals(file.subarray(0, SIGNATURE.length));
+/** Is this file a picture that `encodePng` made? */
+export function isOurs(file: Uint8Array): boolean {
+  return (
+    SIGNATURE.equals(file.subarray(0, SIGNATURE.length)) &&
+    Buffer.from(MARK).equals(file.subarray(MARK_AT, MARK_AT + MARK.length))
+  );
 }
 
 /** The image as a PNG file: 8 bits a channel, three channels, no filter. */
@@ -97,6 +105,7 @@ export function encodePng({ width, height, rgb }: Image): Uint8Array {
   return Buffer.concat([
     SIGNATURE,
     chunk('IHDR', header),
+    MARK,
     chunk('IDAT', deflateSync(rows)),
     chunk('IEND', Buffer.alloc(0)),
   ]);

@@ -55,7 +55,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   '@player1dsl/emulator': ['FrameResult', 'Machine', 'Present', 'registerName'],
   '@player1dsl/runtime/font': ['DIGIT_FONT'],
   'node:child_process': ['fork'],
-  'node:fs': ['mkdirSync', 'readFileSync', 'rmSync', 'writeFileSync'],
+  'node:fs': ['mkdirSync', 'readFileSync', 'rmSync', 'statSync', 'writeFileSync'],
   'node:os': ['availableParallelism'],
   'node:path': ['basename', 'dirname'],
   'node:url': ['fileURLToPath'],

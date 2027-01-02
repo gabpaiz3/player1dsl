@@ -1,7 +1,7 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { heldOn, type Moves, readMoves, showHeld } from './look-moves.ts';
-import { encodePng, enlarge, type Image, isPng, type Shown, sheet } from './look-png.ts';
+import { encodePng, enlarge, type Image, isOurs, type Shown, sheet } from './look-png.ts';
 import { Screen } from './look-screen.ts';
 import { FIRST_VISIBLE_LINE, FRAME_LINES, LAST_VISIBLE_LINE } from './observe.ts';
 import { compile } from './play.ts';
@@ -16,6 +16,8 @@ const FRAMES_A_SECOND = 60;
  * is likely to be shown at its full size. A larger one is made smaller first, and details go.
  */
 const MOST_PICTURES = 24;
+/** The bit of a file's mode that is off when it is read-only, on Windows too. */
+const OWNER_WRITES = 0o200;
 
 /** How large the pictures are, in rows of the file for each line, and how many across. */
 function layoutFor(pictures: number): { scale: number; columns: number } {
@@ -32,12 +34,13 @@ function layoutFor(pictures: number): { scale: number; columns: number } {
  * exit code: 0 if there is a picture, and 2 if there is not.
  */
 export function look(args: readonly string[], print: (line: string) => void): number {
+  let removed = '';
   try {
     const { file, options, wrong } = read(args);
     const movesFile = options.get('--moves') ?? '';
     const out = options.get('--out') ?? defaultOut(file, movesFile, options);
     // First, so that a picture left from before is never taken for what this call saw.
-    makeWay(out);
+    if (makeWay(out)) removed = `\nThe older picture at ${out} was removed`;
     if (wrong !== undefined) throw new Error(`${wrong}\n${USAGE}`);
     if (file === '' || movesFile === '') throw new Error(USAGE);
     const moves = readMoves(textOf(movesFile), movesFile);
@@ -49,7 +52,7 @@ export function look(args: readonly string[], print: (line: string) => void): nu
     for (const line of said) print(line);
     return 0;
   } catch (error) {
-    print(error instanceof Error ? error.message : String(error));
+    print(`${error instanceof Error ? error.message : error}${removed}`);
     return 2;
   }
 }
@@ -159,18 +162,27 @@ function defaultOut(file: string, movesFile: string, options: ReadonlyMap<string
   return `build/look/${game}-${moves}-${which.replace(/[^\w-]/g, '_')}.png`;
 }
 
-/** Takes away the picture an earlier call left at a path. Anything but a PNG there is kept. */
-function makeWay(out: string): void {
+/**
+ * Takes away the picture an earlier call left at a path, and says if there was one. Anything else
+ * there is somebody's own and is kept, for `--out *.png` names every picture in a folder.
+ */
+function makeWay(out: string): boolean {
   if (!out.endsWith('.png')) throw new Error(`--out ${out}: the picture is a .png`);
   let old: Buffer;
   try {
     old = readFileSync(out);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
     throw new Error(`cannot write ${out}: ${(error as Error).message.split(',')[0]}`);
   }
-  if (!isPng(old)) throw new Error(`${out} is not a picture, and is kept: give another --out`);
+  const why = !isOurs(old)
+    ? 'was not made by npm run look'
+    : (statSync(out).mode & OWNER_WRITES) === 0
+      ? 'is read-only'
+      : '';
+  if (why !== '') throw new Error(`${out} ${why}, and is kept: give another name with --out`);
   rmSync(out);
+  return true;
 }
 
 function romOf(file: string): Uint8Array {

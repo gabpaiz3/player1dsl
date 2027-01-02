@@ -335,8 +335,13 @@ describe('what the emulator does not model is refused, on whatever frame it happ
     it.each([
       ['P0', 'NUSIZ0', 5],
       ['P0', 'NUSIZ0', 7],
+      // And with the missile 2, 4 and 8 wide, which the same register holds.
+      ['P0', 'NUSIZ0', 0x15],
+      ['P0', 'NUSIZ0', 0x37],
       ['P1', 'NUSIZ1', 5],
       ['P1', 'NUSIZ1', 7],
+      ['P1', 'NUSIZ1', 0x25],
+      ['P1', 'NUSIZ1', 0x17],
     ] as const)('%s with %s at %i', (player, register, size) => {
       const wide = set(register, size);
       // Only on blanked lines, and nothing of it is ever seen.
@@ -376,9 +381,13 @@ describe('what the emulator does not model is refused, on whatever frame it happ
       ['NUSIZ0', 1],
       ['NUSIZ1', 1],
       ['CTRLPF', 1],
+      // The widths of the missiles and the ball alone.
+      ['NUSIZ0', 0x10],
+      ['NUSIZ1', 0x20],
+      ['CTRLPF', 0x30],
       ['REFP0', 8],
       ['REFP1', 8],
-    ])('%s', (register, value) => {
+    ])('%s to %i', (register, value) => {
       const why = `line 91 changes ${register} outside horizontal blank`;
       // Pixel 76 is the middle of the line, 1 the first a store can reach, and 20 cycles is blank.
       expect(verdict({ line: store(46, register, value) })).toContain(why);
@@ -413,6 +422,19 @@ describe('what the emulator does not model is refused, on whatever frame it happ
       expect(change(other, round, 20)).toBe('drawn');
       expect(change(round, round, pixel)).toBe('drawn');
     });
+  });
+
+  it('a size changed twice in one horizontal blank, when a copy of the first goes round', () => {
+    const twice = (from: number, middle: number, to: number) =>
+      verdict({
+        at: { ...ALL, P0: 140 },
+        start: set('NUSIZ0', from),
+        blank: ON.P0,
+        line: store(8, 'NUSIZ0', middle) + set('NUSIZ0', to),
+      });
+    // Two close puts a copy on pixels 156 to 163. One alone, and two wide, put none there.
+    expect(twice(1, 0, 4)).toContain('changes NUSIZ0 while a copy goes round the right edge');
+    expect(twice(0, 4, 0)).toBe('drawn');
   });
 
   describe('a collision latch read, or the latches cleared, on a line being drawn', () => {
@@ -478,6 +500,15 @@ describe('what the emulator does not model is refused, on whatever frame it happ
     });
   });
 
+  it('an object placed and turned on further along, with another placed in between', () => {
+    // P0 on pixel 76, two close: its last pixel is 107. The ball on 85, and P0 turned on at 94.
+    const line = (gap: string) =>
+      `${store(46, 'RESP0', 1)}    sta RESBL\n${gap}    sta GRP0\n    sta WSYNC\n${set('GRP0', 0)}`;
+    const start = set('NUSIZ0', 1);
+    expect(verdict({ start, line: line('') })).toMatch(/line 91 places an object and draws it/);
+    expect(verdict({ start, line: line('    sta WSYNC\n') })).toBe('drawn');
+  });
+
   it.each(['HMP0', 'HMP1', 'HMM0', 'HMM1', 'HMBL', 'HMCLR'])(
     '%s changed within 24 cycles of an HMOVE',
     (register) => {
@@ -516,6 +547,17 @@ describe('what the emulator does not model is refused, on whatever frame it happ
       expect(colour(here + on)).toMatch(/line 91 changes COLUPF where/);
     expect(colour(here + 4)).toBe('drawn');
     expect(colour(here - 1)).toBe('drawn');
+  });
+
+  it('and a thing turned on there in its background`s own colour, which can still collide', () => {
+    const unseen = (pixel: number) =>
+      verdict({
+        at: { ...ALL, BL: pixel },
+        blank: set('COLUPF', 0),
+        line: store(46, 'ENABL', 2),
+      });
+    expect(unseen(pixelAt(46) + 2)).toMatch(/line 91 changes ENABL where/);
+    expect(unseen(pixelAt(46) + 4)).toBe('drawn');
   });
 
   it('a ROM that stops making frames', () => {
