@@ -339,6 +339,12 @@ describe('E256: two sounds on one channel in one rule', () => {
     clean(edit(text, '  play thud\n  play hop\n', '  play thud\n'));
   });
 
+  it('guesses no channel for a sound described twice, on one channel and then the other', () => {
+    const again = `\nsound thud channel 0:\n  ${HOP_LINE}\n\nscene `;
+    const text = edit(same, '\nscene ', again);
+    expectRefused(text, ['E260', 'sound thud channel 0:', 'another name']);
+  });
+
   it('offers the other channel to one of three sounds on one, since it holds one', () => {
     const three = edit(same, '  play thud\n', '  play thud\n  play splat\n');
     const found = expectRefused(
@@ -458,6 +464,7 @@ describe('E262, E263, E264 and older codes: `when CROSSER hops`', () => {
   it('gives a joystick to a crosser controlled by something else', () => {
     const text = edit(edit(LANES, HOPS, ''), 'controls joystick1', 'controls paddle1');
     expectRefused(text, ['E262', 'when frog hops:', 'hops with joystick1']);
+    clean(edit(text, 'every frame:\n', `every frame:\n${HOPS}`));
   });
 
   it('refuses a second rule, and accepts one', () => {
