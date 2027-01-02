@@ -128,7 +128,22 @@ build can map touch directly to the emulated port — not Stella.
 | `-debug` | start in the debugger |
 | `-usemouse never` | stop the mouse being claimed as a controller |
 
-Stella persists settings between runs, so anything changed in its UI sticks.
+Stella persists settings between runs, so anything changed in its UI sticks. **So does every option on
+the command line**, until it is given again or changed in the UI. `-basedir <folder>` keeps them in a
+folder of their own.
+
+## Opening it without taking the keyboard
+
+`scripts/stella-shot.ps1` takes a still without disturbing whoever is using the computer. To do the
+same by hand, set this in PowerShell before starting Stella:
+
+```powershell
+$env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN = "1"
+```
+
+Measured on 2027-01-01 with Stella 7.0c, looking ten times a second at which window was active: Stella in
+17 of 20 looks without it, and in 0 of 60 with it. Stella ignores a request to start hidden, and one to
+open off the screen, and saves the position it was given. The script sends it behind the other windows instead.
 
 ## If it looks wrong
 

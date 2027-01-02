@@ -3,6 +3,10 @@
 # PrintWindow renders a specific window into our own bitmap, so it works while
 # the window is behind others -- and it CANNOT capture anything else, which the
 # whole-desktop grab could and twice did.
+#
+# It leaves whoever is using the computer alone: Stella opens without taking the
+# keyboard, goes behind every other window, and keeps its settings in a folder of its
+# own, because it saves every option on its command line for the next time it is run.
 param(
   [Parameter(Mandatory=$true)][string]$Rom,
   [Parameter(Mandatory=$true)][string]$Out,
@@ -20,16 +24,33 @@ public class Win32Cap {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
 }
 "@
 }
 [Win32Cap]::SetProcessDPIAware() | Out-Null
 
-$p = Start-Process -FilePath $Stella -PassThru -ArgumentList (@("-fullscreen","0","-tia.zoom","3") + $Extra + @($Rom))
-Start-Sleep -Seconds $SettleSeconds
+$settings = Join-Path ([System.IO.Path]::GetTempPath()) ("p1-stella-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory $settings | Out-Null
+$activation = $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN
+$env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN = "1"
+try {
+  $p = Start-Process -FilePath $Stella -PassThru -ArgumentList (@("-basedir",$settings,"-fullscreen","0","-tia.zoom","3") + $Extra + @($Rom))
+} finally { $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN = $activation }
+
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
+while ($p.MainWindowHandle -eq [IntPtr]::Zero -and -not $p.HasExited -and $clock.Elapsed.TotalSeconds -lt $SettleSeconds) {
+  Start-Sleep -Milliseconds 15
+  $p.Refresh()
+}
+# 1 is the bottom of the pile; 0x13 keeps its size and place, and does not activate it.
+[Win32Cap]::SetWindowPos($p.MainWindowHandle, [IntPtr]1, 0, 0, 0, 0, 0x13) | Out-Null
+$left = $SettleSeconds - $clock.Elapsed.TotalSeconds
+if ($left -gt 0) { Start-Sleep -Milliseconds ([int]($left * 1000)) }
 $p.Refresh()
 if ($p.MainWindowHandle -eq [IntPtr]::Zero) {
-  if (-not $p.HasExited) { $p.Kill() }
+  if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
+  Remove-Item -Recurse -Force $settings -ErrorAction SilentlyContinue
   Write-Output "FAILED: Stella has no window"
   exit 1
 }
@@ -57,5 +78,6 @@ for ($y = 0; $y -lt $h; $y += 17) {
 $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
 $g.Dispose(); $bmp.Dispose()
 if (-not $p.HasExited) { $p.CloseMainWindow() | Out-Null; Start-Sleep -Seconds 1 }
-if (-not $p.HasExited) { $p.Kill() }
+if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
+Remove-Item -Recurse -Force $settings -ErrorAction SilentlyContinue
 Write-Output "PrintWindow=$ok  ${w}x${h}  lit samples=$lit  -> $Out"
