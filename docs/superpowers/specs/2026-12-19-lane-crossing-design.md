@@ -335,8 +335,8 @@ traffic one way, taller art, other speeds and copies, and no counters.
   simulated player can measure that. *Measured 2027-01-01:* nobody is shut out. The same player with no delay and no
   error crosses 99.9% of the time. In the example the lane of three medium copies moves at speed 1, and is the
   hardest: the strong player is squashed on a little over half of its hops into it. At speed 3, which is what this
-  risk names, the review of #79 played 25 games: the player with no delay and no error made 422 of 423 attempts, and
-  the strong one 5 of 185. So it can be crossed, but is far harder for a player who is slow and makes errors.
+  risk names, the review of #79 played the ROM at seed 1, each game cut at 3,000 frames: the player with no delay and
+  no error crossed on 422 of 423 attempts in 25 games, and the strong one on 5 of 185 in 60 games. So it can be crossed, but is far harder for a player who is slow and makes errors.
 - **Coordinate semantics.** The plan was to fix them before a third game. This one states no `y`, so I
   recommend not waiting. They still come before the language reference.
 
