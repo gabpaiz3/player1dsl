@@ -23,32 +23,7 @@
 import { readFileSync } from 'node:fs';
 import { heldOn, readMoves, Screen } from '../packages/playtest/src/index.ts';
 import { STELLA_NTSC } from '../packages/playtest/src/look-palette.ts';
-import { decodePng } from '../packages/playtest/test/support/png.ts';
-
-const LEFT = 8;
-/** The last of line 41's three rows, 76 to 78. Stella blends the first with the line above. */
-const LINE_41 = 78;
-const ACROSS = 6;
-const DOWN = 3;
-/** The lines Stella shows, less one at each end. */
-const FIRST = 27;
-const LAST = 254;
-const WIDTH = 160;
-
-const hex = (rgb: ArrayLike<number>) => Buffer.from(Array.from(rgb)).toString('hex');
-
-/** The colour of each pixel of lines FIRST to LAST, read at its middle. */
-function readStill(file: string): string[][] {
-  const { width, height, rgb } = decodePng(readFileSync(file));
-  return Array.from({ length: LAST - FIRST + 1 }, (_, i) =>
-    Array.from({ length: WIDTH }, (_, pixel) => {
-      const x = LEFT + pixel * ACROSS + ACROSS / 2;
-      const y = LINE_41 + (FIRST + i - 41) * DOWN;
-      if (x >= width || y >= height) throw new Error(`${file} is too small: ${width}x${height}`);
-      return hex(rgb.subarray((y * width + x) * 3, (y * width + x) * 3 + 3));
-    }),
-  );
-}
+import { FIRST, hex, LAST, readStill, WIDTH } from './stella-still.ts';
 
 /** "0-44 0e3200, 45-46 c23d3c, ..." */
 function runs(row: readonly string[]): string {

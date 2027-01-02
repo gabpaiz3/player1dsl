@@ -163,6 +163,8 @@ Reset
     dex
     bne .clear
     sta $00
+    lda #2
+    sta VBLANK              ; on from here to the picture, as overscan leaves it
     lda #$10
     sta CTRLPF              ; the ball is 2 wide
     lda #WHITE
@@ -197,7 +199,8 @@ MainLoop
     beq .still
     jsr NewGame
 .still
-    jmp Lowest
+    jsr FindLowest          ; the frame that starts a game runs no rules
+    jmp Prepare
 
 Play
     lda random              ; before anything reads it
@@ -267,12 +270,8 @@ Play
 
 Lowest
     jsr FindLowest
-    lda over
-    beq .ship
-    jmp Prepare
 
     ; The ship.
-.ship
     lda SWCHA
     asl                     ; D7 is right and D6 left, 0 when pushed
     bcs .notRight
@@ -651,7 +650,7 @@ RowGap subroutine
     cmp last_row            ; 35
     beq .below              ; 38
     inc row                 ; 42
-    bne RowGap              ; 45, and 46 across a page
+    jmp RowGap              ; 45
 .below
     ldy #$10                ; 40
     lda #0                  ; 42
