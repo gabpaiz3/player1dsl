@@ -133,24 +133,25 @@ describe('LANG-2: a game too big for the cartridge is E519', () => {
 
   /** The same of the diagnostic itself, for a game with rules: see the next block for real ones. */
   it.each([
-    ['tank-arena', TANKS, true, false],
-    ['tank-arena', TANKS, true, true],
-    // Its puck is the ball, so a shorter paddle frees none of the paddle's 256-byte table.
-    ['rally', RALLY, false, false],
-    ['rally', RALLY, false, true],
-  ])(
-    'points at the cartridge when every sprite is drawn (%s, case %#)',
-    (_, text, shorter, still) => {
-      const overrun = new OverrunError(0xf000, 0x10010, VECTORS, 'big.asm', 1);
-      const found = tooBig(check(parse(text, 'big.p1')), overrun, still);
-      expect([found.code, lineOf(text, found)]).toEqual(['E519', 'cartridge 4k']);
-      expect(found.message).toContain('is 20 bytes too big');
-      expect(found.hint).not.toContain('nothing draws');
-      expect(found.hint?.includes('shorten a sprite')).toBe(shorter);
-      // `--static` puts no rule in the ROM, so removing one would not help.
-      expect(found.hint?.includes('remove rules')).toBe(!still);
-    },
-  );
+    [
+      'tank-arena',
+      TANKS,
+      false,
+      'use fewer bands, or remove rules or actions, or shorten a sprite',
+    ],
+    // `--static` puts no rule in the ROM, so removing one would not help.
+    ['tank-arena', TANKS, true, 'use fewer bands, or shorten a sprite'],
+    // Its puck is the ball. The paddle is 16 rows, which give a byte each.
+    ['rally', RALLY, false, 'use fewer bands, or remove rules or actions, or shorten a sprite'],
+    ['rally', RALLY, true, 'use fewer bands, or shorten a sprite'],
+  ])('points at the cartridge when every sprite is drawn (%s, case %#)', (_, text, still, ways) => {
+    const overrun = new OverrunError(0xf000, 0x10010, VECTORS, 'big.asm', 1);
+    const found = tooBig(check(parse(text, 'big.p1')), overrun, still);
+    expect([found.code, lineOf(text, found)]).toEqual(['E519', 'cartridge 4k']);
+    expect(found.message).toContain('is 20 bytes too big');
+    expect(found.hint).not.toContain('nothing draws');
+    expect(found.hint?.split('. ')[0]).toBe(ways);
+  });
 
   it.each([
     ['an actor', TANKS],
@@ -172,25 +173,31 @@ describe('LANG-2: a game too big for the cartridge is E519', () => {
 });
 
 /**
- * The second review's game: every sprite is drawn, and there are no rules. Beside a ball
- * each sprite has a table of 256 bytes whatever its height, so shortening them, which the
- * hint used to offer first, gave nothing back.
+ * The second review's games: every sprite is drawn, and there are no rules. Beside a ball
+ * each sprite has a table of 256 bytes whatever its height, beside a byte for each row, so
+ * shortening short ones, which the hint used to offer first, gave nothing back.
  */
 describe('a game whose own sprites are too many', () => {
-  const band = (i: number, last: boolean, [left, right] = [`s${i}a`, `s${i}b`]) =>
+  /** Every band but the last is `height` lines, with its three actors at `y`. */
+  interface Bands {
+    readonly height: number;
+    readonly y: number;
+  }
+  const LOW: Bands = { height: 24, y: 5 };
+  const band = (i: number, last: boolean, [left, right]: readonly string[], { height, y }: Bands) =>
     [
-      `  band b${i}${last ? '' : ' height 24'}:`,
-      `    actor l${i} uses ${left} at (30, 5) color fg`,
-      `    actor r${i} uses ${right} at (90, 5) color fg`,
-      `    actor o${i} is block 2x4 at (70, 5) color fg`,
+      `  band b${i}${last ? '' : ` height ${height}`}:`,
+      `    actor l${i} uses ${left} at (30, ${y}) color fg`,
+      `    actor r${i} uses ${right} at (90, ${y}) color fg`,
+      `    actor o${i} is block 2x4 at (70, ${y}) color fg`,
     ].join('\n');
-  const game = (rows: number, bands: number, shared = false) => {
+  const game = (rows: number, bands: number, shared = false, shape = LOW) => {
     const all = Array.from({ length: bands }, (_, i) => i);
     const own = shared ? all.slice(0, -1) : all;
     const sprites = own.flatMap((i) => [sprite(`s${i}a`, rows), sprite(`s${i}b`, rows)]);
     const drawn = all.map((i) => {
       const from = Math.min(i, own.length - 1);
-      return band(i, i === bands - 1, [`s${from}a`, `s${from}b`]);
+      return band(i, i === bands - 1, [`s${from}a`, `s${from}b`], shape);
     });
     return `game "Six bands"\ntarget ntsc\ncartridge 4k\n\npalette six:\n  bg = $00\n  fg = $0E\n\n${sprites.join('')}scene main:\n  background bg\n${drawn.join('\n')}\n`;
   };
@@ -207,6 +214,19 @@ describe('a game whose own sprites are too many', () => {
     expect(found?.hint).not.toContain('remove rules');
     expect(found?.hint).not.toContain('shorten a sprite');
     expect(refusal(() => compile(game(1, 6)))?.message).toBe(found?.message);
+  });
+
+  it('offers shorter sprites last beside a ball, where tall ones give a byte a row', () => {
+    const TALL: Bands = { height: 30, y: 21 };
+    const found = refusal(() => compile(game(20, 5, false, TALL)));
+    expect([found?.code, found?.message]).toEqual([
+      'E519',
+      expect.stringContaining('is 4 bytes too big'),
+    ]);
+    expect(found?.hint).toMatch(
+      /^let actors share a sprite, or use fewer bands, or shorten a sprite/,
+    );
+    expect(compile(game(8, 5, false, TALL)).rom).toHaveLength(4096);
   });
 });
 
