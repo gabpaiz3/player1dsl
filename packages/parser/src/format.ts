@@ -35,6 +35,7 @@ import type {
   LanesDecl,
   MoveAxes,
   Program,
+  SoundDecl,
   SpriteDecl,
   Stmt,
 } from './ast.ts';
@@ -106,6 +107,9 @@ function statement(stmt: Stmt, depth: number, out: string[]): void {
     case 'gameOver':
       out.push(`${pad}game over color ${stmt.color} until ${stmt.control} fires`);
       return;
+    case 'play':
+      out.push(`${pad}play ${stmt.sound}`);
+      return;
     case 'if': {
       out.push(`${pad}if ${expr(stmt.condition)}:`);
       for (const inner of stmt.then) statement(inner, depth + 1, out);
@@ -132,6 +136,19 @@ function sprite(decl: SpriteDecl, out: string[]): void {
     }
     out.push(`${INDENT}${row}`);
   });
+}
+
+function sound(decl: SoundDecl, out: string[]): void {
+  const channel = decl.channel === null ? '' : ` channel ${decl.channel}`;
+  out.push(`sound ${decl.name}${channel}:`);
+  for (const line of decl.lines) {
+    comments(line.leading, 1, out);
+    const to = line.toPitch === null ? '' : ` to ${line.toPitch}`;
+    const fading = line.fading ? ' fading' : '';
+    out.push(
+      `${INDENT}${line.kind} pitch ${line.pitch}${to} volume ${line.volume}${fading} for ${line.frames} frames`,
+    );
+  }
 }
 
 function bandItem(item: BandItem, out: string[]): void {
@@ -251,6 +268,9 @@ function declaration(decl: Decl, out: string[]): void {
     case 'sprite':
       sprite(decl, out);
       return;
+    case 'sound':
+      sound(decl, out);
+      return;
     case 'scene': {
       out.push(`scene ${decl.name}:`);
       out.push(`${INDENT}background ${decl.background}`);
@@ -284,6 +304,11 @@ function declaration(decl: Decl, out: string[]): void {
     }
     case 'whenTouches': {
       out.push(`when ${decl.actor} touches ${decl.band} ${decl.edges.join(' or ')}:`);
+      for (const stmt of decl.body) statement(stmt, 1, out);
+      return;
+    }
+    case 'whenHops': {
+      out.push(`when ${decl.actor} hops:`);
       for (const stmt of decl.body) statement(stmt, 1, out);
       return;
     }

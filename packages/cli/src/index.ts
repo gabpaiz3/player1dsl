@@ -15,9 +15,12 @@ import {
   checkLayout,
   checkRomSize,
   formatLedger,
+  framesOfSound,
+  type GameIr,
   holderName,
   kernelObjects,
   layout,
+  SOUND_FRAMES,
 } from '@player1dsl/compiler';
 import { type Diagnostic, format, formatDiagnostic, P1Error, parse } from '@player1dsl/parser';
 
@@ -40,6 +43,14 @@ function reportDiagnostics(diagnostics: readonly Diagnostic[], sources: Map<stri
     console.error('');
   }
   console.error(`${diagnostics.length} error${diagnostics.length === 1 ? '' : 's'}`);
+}
+
+/** How much of the sound there is room for a game uses. Nothing for a game with none. */
+function reportSound(game: GameIr): void {
+  const frames = framesOfSound(game);
+  if (frames === 0) return;
+  console.log('');
+  console.log(`  sound: ${frames} of ${SOUND_FRAMES} frames`);
 }
 
 /**
@@ -167,6 +178,8 @@ export async function run(argv: readonly string[]): Promise<number> {
         `  vertical blank: ${budget.spent} of ${budget.available} cycles spent, ` +
           `${budget.free} free`,
       );
+      // `--static` plays nothing, so it uses none of them.
+      if (!staticOnly) reportSound(ir);
       console.log('');
       console.log(`wrote ${out}: ${rom.byteLength} bytes`);
       return 0;
@@ -193,6 +206,7 @@ export async function run(argv: readonly string[]): Promise<number> {
     console.log(
       `  ${ram.used} bytes used, ${ram.stackReserved} reserved for the stack, ${ram.free} free`,
     );
+    reportSound(ir);
 
     // The ledger is a hard gate: buildLedger throws rather than returning a
     // short frame, so reaching this print means the frame balances. The catch

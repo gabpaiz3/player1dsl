@@ -1940,6 +1940,165 @@ on cycle 76 in `tank-arena.asm`, `field.asm` and `lanes.asm`, and on 66 in `lane
 clear of the fault, so a change to one of their resets has to be measured. `tank-arena.asm` has the wrong split,
 3/0/229/30. The other three turn `VBLANK` on in every vertical sync, and are 3/37/192/30 from the first frame.
 
+### Sound
+
+Sound, phase 2. **Predicted on 2027-01-01, before any of its code was written**, by hand from the instructions
+planned. "Charged" takes every branch the long way and every indexed read across a page. "Ran" does not.
+
+| Code | Predicted, charged | Predicted, ran |
+|---|---|---|
+| The player, for each channel used, `sta WSYNC` included | 41 cycles, one line | 36 when silent and on a sound's last frame, 35 on its other frames; up to 3 more if its tables cross a page |
+| The same after the live arm of a game that can end, whose `jmp` is on its line | 44, channel 0 or the only channel | 3 more than above on a played frame, none on a frozen one |
+| `play` | 5 | 5 |
+| The hop's gate, with `hopArrived` and without | 52, and 49 (from 49 and 44) | |
+| Its vertical hop | 66, and 58 (from 60 and 52) | |
+| Its sideways hop | 56 (from 50) | |
+| `when CROSSER hops` with one `play`, and with two | 15, and 20 | |
+| `run out` with two plays | 25 (from 15) | |
+| A miss in `sounds-field`, its longest rule | 73 | |
+
+The design estimated about 40 cycles for a channel and 3, 10 and 10 more in the hop's three parts. Writing Y as the
+flag, which is never 0 where a hop moves, should cost 3 for each of the four moves, where an `inc` costs 5.
+
+| | `sounds.p1` | `sounds-field.p1` |
+|---|---|---|
+| The same game without its sounds, measured first: overscan; vertical blank | 2 lines; 19 lines, 458 cycles | 2 lines; 17 lines, 430 cycles |
+| Overscan, predicted | 4 | 3 |
+| Vertical blank, predicted | 20 lines, 493 cycles | 17 lines, 445 cycles |
+| The restart's stores | no line more: both channels go beside the last value | no restart |
+| Frame lines the player runs on | 234 and 235 | 234 |
+| Its writes of `AUDC`, `AUDF` and `AUDV` complete on | cycles 10, 17 and 24, three later for channel 0 on a played frame | 10, 17 and 24 |
+| RAM | 3 bytes: two channels and the hop's flag | 1 byte |
+| ROM, tables: 3 bytes a frame, and 3 for silence | 243 (80 frames) | 132 (43 frames) |
+| ROM, code | 92 to 94 | 46 |
+
+**Measured on 2027-01-01, after it was built. Every cost held; the size of one game's code did not.** The charges are
+read from the emitted code, and equal the predictions, as the lines and cycles of the second table do
+(`sound.test.ts` in the compiler). "Ran" is `observed` in our emulator, over 6,000 frames of each fixture, with squashes,
+crossings, ends and restarts staged in `sounds.p1`:
+
+| | Charged | Ran: the cycle `sta WSYNC` completes on |
+|---|---|---|
+| The player, channel 0 of `sounds.p1`, on a played frame | 44 | 38 or 39 |
+| The same on a frozen frame; on the restart frame | 41; 44 | 36 or 37; 39 |
+| The player, channel 1 of `sounds.p1` | 41 | 35, 36 or 37 |
+| The only channel of `sounds-field.p1` | 41 | 35 or 36 |
+| The hop's gate, vertical hop and sideways hop | 52, 66, 56 | at most 35, 38 and 31; without sound 32, 35 and 28 |
+| `when frog hops`, one play | 15 | 13, and 9 with no hop |
+
+- **The restart frame's overscan takes the live arm**, so its player has the `jmp` too. The prediction did not say so.
+- **The cycle for a page is paid by one table of `sounds.p1`.** `SoundVolume` starts at `$F6D4`, so entries 44 and up are
+  on the next page: a frame of `thud` writes `AUDV0` on cycle 25 and ends on 36, where the start of `lost` has 24 and 35.
+- The writes land where predicted: cycles 10, 17 and 24 of frame lines 234 and 235, or 234 alone, and 13, 20 and 27
+  after the live arm's `jmp`.
+- **RAM**, as predicted: 3 bytes, leaving 90 free, and 1, leaving 96.
+- **ROM.** The tables are 243 and 132 bytes, as predicted, and the code of `sounds.p1` grew by 94. That of `sounds-field.p1`
+  grew by 98, where 46 was predicted. The code itself is 46; the prediction forgot what it moves. 12 of those bytes come
+  before the row loop, which took its `align 64` from `$F200` to `$F240`, 52 bytes more of padding, and then both page-aligned
+  tables to the next page. So that ROM ends 388 bytes later, and not 178. `sounds.p1` ends 243 later: its code fitted in
+  the gap before the font. They end at `$F725` and `$F684`, which leaves 2,263 and 2,424 bytes before the vectors at `$FFFC`.
+
+## A wide player starts one pixel late
+
+**Measured against Stella 7.0c on 2027-01-01, and our model was wrong.** A player two or four times as
+wide (`NUSIZ` 5 and 7) is drawn from the pixel after the one it would start on at its normal width. The
+emulator drew it from that pixel itself. Only `examples/new-year-2027` uses these widths, and no `.p1` can.
+
+### Method
+
+Two cards, each read off one still with `tools/look-stella.ts`:
+
+- `wide-players.asm` for the picture: 16 bands, with both players at both widths, reflected and not, up to
+  the right edge and round it, and with the missiles on. The first band has both one wide, as a control.
+- `collide-wide.asm` for the latches: 32 bands, each with one lit column beside one playfield block, and its
+  answer as a colour. Each four step the player over the block.
+
+### Predicted and measured
+
+One clock late for every width was predicted from Stella's source, and after the two rows of the test card that
+had shown the fault. It was written down before either card was run.
+
+| | Predicted | Stella | Ours, before |
+|---|---|---|---|
+| P0 and P1, 2 and 4 wide, reflected or not | the position + 1 | **as predicted** | the position |
+| At the right edge | (the position + 1) mod 160: at 159, all of it from pixel 0 | **as predicted** | from 159 |
+| Both one wide, and the missiles of wide players, 1, 2, 4 and 8 wide | not moved | **as predicted** | the same |
+| The latches, every four bands | apart, touch, touch, apart | **as predicted**, in all 32 | apart, apart, touch, touch |
+| `new-year-2027`, two stills | the same in every pixel on some frame | frames 264 and 394 | none of 500: 192 and 84 pixels differ on those two |
+
+With the one pixel put in, both cards, and the test card with its first player at 5 and at 7, agree in all 160 by 228 pixels.
+
+### Why
+
+[Stella 7.0's source](https://github.com/stella-emu/stella/blob/7.0/src/emucore/tia/Player.cxx) has a counter for each copy.
+It starts at -5, and the graphics are read from 0, or from 1 when the player's clock is divided by two or four
+(`myRenderCounterTripPoint`). So the delay is one clock for both widths, and not half a wide pixel. The missiles have a
+counter of their own. **That explains Stella, and is no second witness**: a still and the source of one program cannot
+disagree. Developers on two forums say the same of the hardware, as far as a search shows it, and none was seen to have
+checked a console. Andrew Towers' *Atari 2600 TIA Hardware Notes* describe the divided clock, and no delay was found in them.
+
+### A size changed as a copy begins
+
+That counter begins five clocks before the copy's first pixel, and stands still in horizontal blank. So a copy that starts
+on the first pixels of a line began on the line before, and a `NUSIZ` written in that horizontal blank comes too late for
+part of it. The emulator has no such counter: it draws the whole line with the new size.
+
+Predicted from the source: a difference below about pixel 6. Measured with cards that were not kept, each band
+four lines with the size changed before the second and back before the fourth, and the player's graphics `$D3`.
+Player 0 was measured first. Player 1, and player 0 reflected, were predicted to differ at the same places, and did in
+every line of every card:
+
+| Sizes, both ways | Positions tried | Stella differs from us |
+|---|---|---|
+| 0 and 5, 0 and 7, 1 and 5, 1 and 7 | 0 to 7 | at 0 and 1 |
+| 5 and 7 | 0 to 7 | nowhere |
+| 0 and 5, 0 and 7 | 152 to 159 | at all of them |
+| 5 and 7 | 152 to 159 | at 152 to 158 |
+| 0 and 1 | 141 to 155 | at 141 to 147, whose second copy starts on 157 to 159 and 0 to 3. At 148, where it starts on 4, from 0 to 1 and not back |
+| 0 and 3 | 125 to 132 | at 125 to 131, whose third copy starts on the same pixels. At 132, from 0 to 3 and not back |
+| 2 and 5, 6 and 7 | 2 to 5 | nowhere |
+
+**All of that is for a line with no `HMOVE`.** An `HMOVE` clocks the copies on in horizontal blank, so ones well past pixel 4
+have begun when the size is stored. A review found it, and it was missing from this table. Player 0, `HMOVE` at the start
+of both lines on which the size changes, and the picture compared from pixel 8 on, because the comb hides the rest:
+
+| Sizes, both ways | `HMP0` | `NUSIZ0` stored on cycle | Stella differs from us for a player, or a later copy, that the `HMOVE` leaves at |
+|---|---|---|---|
+| 0 and 5 | 0 | 14 | up to 8. At 8, from 0 to 5: 8-10, 13-14 and 19-22 where we draw 9-12, 15-16 and 21-24, as the review had it |
+| 0 and 7 | 0 | 14 | up to 8 |
+| 5 and 7 | 0 | 14 | up to 5 |
+| 0 and 5 | 0 | 20 | up to 9 |
+| 0 and 2, the second copy | 0 | 20 | up to 12, and at 12 from 0 to 2 only |
+| 0 and 5 | `$70` | 14 | up to 1 |
+| 0 and 5 | `$70` | 20 | up to 5. From 5 to 0, no further was tried |
+| 0 and 2, the second copy | `$70` | 20 | up to 8, and at 8 from 0 to 2 only |
+
+Predicted before these: the review's case, about 9 with no motion, and past 13 with `$70`. The last was wrong, when counted
+from where the `HMOVE` leaves the player. Counted from where it stood before, 7 pixels right, it is 15. How far along the
+fault reaches depends on the motion and on the cycle, so no number of pixels is safe.
+
+**The same when the player is turned on later on the line.** A review found this too: the size stored in the blank, the
+graphics off at the first pixel, and on at pixel 4, as `$01`. With no `HMOVE`, the same copies were predicted to differ as when
+the player is on throughout, and did:
+
+| Sizes, both ways | Positions tried | Stella differs from us |
+|---|---|---|
+| 0 and 1 | 141 to 152 | at 142 to 147. At 141 and 148, from 0 to 1 and not back: at 148 we draw pixel 11 and Stella does not |
+| 0 and 5 | 0 to 11 | at 0 and 1 |
+
+So `npm run look` refuses any change of size on a line with an `HMOVE` if the thing is on, wherever it is. On other lines it
+refuses a size changed in the blank before a line with a copy on any of its first five pixels, which is more than the first table. It had refused only a copy on both edges, and so it drew the last of 0 and 1 wrongly and said nothing.
+It remembers such a copy when the thing is off at the first pixel, and refuses the line if the thing comes on. And it refuses
+every wide player, because not everything that a change of size does near one is modelled. Only the tests and
+`tools/look-stella.ts` can ask for one to be drawn, for the cards above.
+The missiles and the ball are refused alike, and were not measured. Nor was a size changed in the middle of a line.
+
+### Found beside it: a collision in vertical blank
+
+`collide-wide.asm` first had its players touch the block on a blanked line. Stella was blue in all 32 bands, and ours red in
+16. With that line not blanked, and black, Stella's latches were as above. So **Stella latches nothing in vertical blank, and
+our emulator does**. Not changed: it is another fault than this one.
+
 ## What is still unmeasured
 
 Carried forward. Nothing in this list may be treated as zero.
@@ -1955,6 +2114,8 @@ Carried forward. Nothing in this list may be treated as zero.
   Stella. It was recorded as pending here for three weeks after the fact. See
   [Not a guess, and never was](#not-a-guess-and-never-was-tim64ts-t). The frame driver still
   counts WSYNCs, for a reason that does not depend on this.
+- **Collisions in vertical blank.** Stella 7.0c latches none and our emulator does. Which is a console's was not looked up.
+  See [Found beside it](#found-beside-it-a-collision-in-vertical-blank).
 - **Strobes inside horizontal blank.** The golden format stores the pixel, so the comparator's
   new `exact` rule compares two RESPx strobes at different clocks inside blank as equal -- both
   are pixel -1. Coarse positioning happens in the visible region, so nothing in this repo hits

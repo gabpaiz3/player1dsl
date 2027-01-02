@@ -57,6 +57,9 @@ Consequences: arbitrary spacing is not expressible. Copies share graphics, color
 extent — they are one object drawn repeatedly, not independent sprites. More than 3 objects in a
 row means both players (6 total, consuming every player object) or multiplexing.
 
+A player at 5 or 7 starts **one pixel right** of where it starts at every other value. Its missile does
+not move (measured against Stella 7.0c, 2027-01-01).
+
 Bits 5–4 of NUSIZ set missile width; bits 5–4 of CTRLPF set ball width.
 
 ## Horizontal positioning ⚠️

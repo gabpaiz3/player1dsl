@@ -29,6 +29,8 @@ export const ROM_SOURCES: Readonly<Record<string, string>> = {
   'collide-playfield': 'tests/fixtures/tia/collide-playfield.asm',
   'collide-missile': 'tests/fixtures/tia/collide-missile.asm',
   'collide-ball': 'tests/fixtures/tia/collide-ball.asm',
+  'collide-wide': 'tests/fixtures/tia/collide-wide.asm',
+  'wide-players': 'tests/fixtures/tia/wide-players.asm',
   'ball-in-vblank': 'tests/fixtures/tia/ball-in-vblank.asm',
   'ball-in-vblank-unprotected': 'tests/fixtures/tia/ball-in-vblank-unprotected.asm',
   'collide-two-objects': 'tests/fixtures/tia/collide-two-objects.asm',

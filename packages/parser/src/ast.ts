@@ -82,7 +82,15 @@ export interface Call extends Node {
 // --- statements ------------------------------------------------------------
 
 export type Stmt =
-  Assign | AddAssign | LoseLifeStmt | MoveStmt | IfStmt | HopStmt | ReturnStmt | GameOverStmt;
+  | Assign
+  | AddAssign
+  | LoseLifeStmt
+  | MoveStmt
+  | IfStmt
+  | HopStmt
+  | ReturnStmt
+  | GameOverStmt
+  | PlayStmt;
 
 export interface Assign extends Node, Commented {
   readonly kind: 'assign';
@@ -159,6 +167,14 @@ export interface GameOverStmt extends Node, Commented {
   readonly colorSpan: Span;
   readonly control: string;
 }
+/**
+ * `play hop`: start that sound, on its own channel. It parses in any rule, `every frame`
+ * included, so that the checker can say where it may not go (E249, E261).
+ */
+export interface PlayStmt extends Node, Commented {
+  readonly kind: 'play';
+  readonly sound: string;
+}
 export interface IfStmt extends Node, Commented {
   readonly kind: 'if';
   readonly condition: Expr;
@@ -174,10 +190,12 @@ export type Decl =
   | CartridgeDecl
   | PaletteDecl
   | SpriteDecl
+  | SoundDecl
   | SceneDecl
   | EveryFrameDecl
   | WhenHitsDecl
   | WhenTouchesDecl
+  | WhenHopsDecl
   | WhenReachesDecl
   | WhenRunOutDecl;
 
@@ -212,6 +230,33 @@ export interface SpriteDecl extends Node, Commented {
   readonly rows: readonly number[];
   /** Comments interleaved among the pixel rows, keyed by row index. */
   readonly rowComments: ReadonlyMap<number, readonly string[]>;
+}
+
+/** The five of the chip's sounds that have a word. What each is like is SPEC 4.5. */
+export type SoundKind = 'tone' | 'low tone' | 'buzz' | 'noise' | 'engine';
+
+/**
+ * `noise pitch 12 to 2 volume 10 fading for 14 frames`
+ *
+ * The numbers are as written, in range or not: `p1 fmt` runs before the checker, which
+ * is what refuses them (E254).
+ */
+export interface SoundLine extends Node, Commented {
+  readonly kind: SoundKind;
+  readonly pitch: number;
+  /** The pitch it slides to, or null without `to`. */
+  readonly toPitch: number | null;
+  readonly volume: number;
+  readonly fading: boolean;
+  readonly frames: number;
+}
+/** `sound splat channel 1:` and its lines, heard one after another. */
+export interface SoundDecl extends Node, Commented {
+  readonly kind: 'sound';
+  readonly name: string;
+  /** Null when the source leaves it out, so `p1 fmt` does not put one in. It is then 0. */
+  readonly channel: number | null;
+  readonly lines: readonly SoundLine[];
 }
 
 export interface ScoreDecl extends Node, Commented {
@@ -384,6 +429,13 @@ export interface WhenTouchesDecl extends Node, Commented {
   readonly actor: string;
   readonly band: string;
   readonly edges: readonly Edge[];
+  readonly body: readonly Stmt[];
+}
+
+/** `when frog hops:`. Runs on each frame that a hop moves the crosser. */
+export interface WhenHopsDecl extends Node, Commented {
+  readonly kind: 'whenHops';
+  readonly actor: string;
   readonly body: readonly Stmt[];
 }
 

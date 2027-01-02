@@ -123,7 +123,7 @@ every frame:
 
 when bullet hits enemy:
   score += 10
-  sound explode
+  play explode
   destroy enemy
 
 every 120 frames:
@@ -150,7 +150,7 @@ The conventional contract is to read latches after the visible region and clear 
 
 **Every band reuses the same objects, so the latch is only as good as the rest of the frame** (2026-12-19). Read once a frame, it also reports two digits of a HUD touching, or two actors of another band. Until latches are read band by band, a `hits` rule is refused (`E514`) if any other band draws both of its TIA objects, unless that band holds only scores whose digits can share no pixel. Two actors of different bands share no scanline, so a rule about them is refused too (`E223`). A lanes block is checked the same way (lane crossing phase C): its crosser is bound to P0 and `traffic` to P1, with the lanes block as their band, even in a block with no traffic lane, so `when frog hits traffic` is refused only if another band, in practice the HUD, could light both. A HUD of scores whose digits share no pixel, or of one score, cannot.
 
-**Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then `reaches` rules, then the picture, then `hits` rules, then the `run out` rule (below). In a lanes game whose `every frame` rule moves the traffic before the hop, as the design's example writes it, that is the lane-crossing design's frame order (2026-12-21, phase D): traffic, then hops, then `reaches`, then the picture, then `hits`, so a hop into a car is seen for one frame, then scored.
+**Rules of one kind run in the order they are written, each seeing what the ones before it stored.** The kinds themselves have a fixed order, wherever they appear in the file: `every frame` actions, then `touches` rules, then the `hops` rule, then `reaches` rules, then the picture, then `hits` rules, then the `run out` rule (below). In a lanes game whose `every frame` rule moves the traffic before the hop, as the design's example writes it, that is the lane-crossing design's frame order (2026-12-21, phase D): traffic, then hops, then `reaches`, then the picture, then `hits`, so a hop into a car is seen for one frame, then scored.
 
 **Lives and the end of a game (2026-12-31).** *Built since 2027-01-01, and held to this section by the
 playtester.* The design is
@@ -170,8 +170,9 @@ when frogs run out:
   `NAME_lives -= 1` are the same action, as a score's `NAME.score` and `NAME_score` are. Nothing else
   changes lives: another amount, `+=`, `=`, a `-=` on anything that is not lives, and a life taken
   in `every frame` are `E246`.
-- **`when NAME run out:`** holds exactly one action, `game over color C until joystickN fires`, and
-  that action goes nowhere else (`E249`). Lives need the rule, and the rule needs something that
+- **`when NAME run out:`** holds `game over color C until joystickN fires` once, as its last line, and
+  that action goes nowhere else. Only `play NAME` may come before it, once for each channel, for the sound
+  of the end (below). Anything else there, and a rule with no game over, is `E249`. Lives need the rule, and the rule needs something that
   takes them (`E247`). A game has one such rule (`E248`), and its control is `joystick1` or
   `joystick2` (`E702`).
 - **`C` must not hide what the end of a game shows** (decided 2027-01-01, `E252`). It may not be the
@@ -198,7 +199,8 @@ the other one does nothing.
    left, no lives shown or the digit 0, with the final score. The background of the band that holds the
    lives is `C` on every line of that band, and on no other line. The band's lines are the ones its `height`
    gives it: the lines between it and the field or lanes below keep their ordinary colours. Contacts in these pictures are forgotten:
-   none of them can fire a `hits` rule later.
+   none of them can fire a `hits` rule later. **A sound that is already playing is the one thing that goes on**:
+   it plays to its end and then its channel is silent. Nothing starts a new one.
 4. **The button.** Each frame that begins with the game over reads the button once, before its picture.
    Every game over starts by waiting for a release: the first such frame that finds the button up **arms**
    the restart, and does nothing more. On a later frame, once armed, finding the button down **restarts**
@@ -207,7 +209,8 @@ the other one does nothing.
    one the game ended in.
 5. **The restart frame.** Before its picture, all of the game's state goes back to what it is at power-on:
    every score, the lives, every position and velocity, every car and the crosser at the values they were
-   declared with, every contact flag clear, and the crosser's stick counted as held. Then it draws the
+   declared with, every contact flag clear, and the crosser's stick counted as held. Both sound channels are
+   silenced too, before any rule of the frame, so a sound its `hits` rules start is heard. Then it draws the
    new game, with the scene's own background behind the lives. Its `every frame`, `touches` and `reaches`
    rules do not run, so this picture shows the declared positions themselves; the first frame after
    power-on does run them, and shows one step further. Its `hits` rules and its `run out` rule do run, after
@@ -219,6 +222,44 @@ the other one does nothing.
 7. **Every frame is 262 lines**: played, over, and the ones that end and restart a game.
 
 A `--static` build runs no rules, so its game never ends: it draws the lives a game starts with.
+
+**Sound (2027-01-01).** *Built since 2027-01-01.* The design is
+[`docs/superpowers/specs/2027-01-01-sound-design.md`](superpowers/specs/2027-01-01-sound-design.md); how a
+sound is described is in §4.5.
+
+```p1
+when frog hops:
+  play hop
+
+when frog hits traffic:
+  play splat
+  lives frogs -= 1
+  frog returns to start
+
+when frogs run out:
+  play lost
+  game over color red until joystick1 fires
+```
+
+- **`play NAME`** starts a sound, in a `hits`, `touches`, `reaches`, `hops` or `run out` rule. The frame it runs in
+  is the sound's first. It cuts off whatever its channel is playing, the same sound included, which starts
+  again; the other channel plays on. In `every frame` it is `E261`, and with a name that is no sound `E258`.
+- **A rule plays at most one sound on each channel** (`E256`), since the first of two could never be heard. If two
+  *rules* play on one channel in one frame, the later one is heard.
+- **`when CROSSER hops:`** runs on each frame that a hop moves the crosser, up, down or sideways. A press that
+  moves it nowhere, at an edge or with the stick still held, does not count. It runs after `every frame`
+  and before `reaches`. It holds only `play` (`E264`), a game has one such rule (`E263`), and something in
+  `every frame` must make the crosser hop (`E262`).
+- **When a game ends, sounds already playing finish**, those its `run out` rule has just started included.
+  A new game begins with both channels silent. Items 3 and 5 above say on which frame.
+
+A frame's sound is written at the end of its overscan, after all of its rules. Each channel that a sound uses takes
+one line of overscan on every frame, silent or not, which `E705` counts, and one byte of RAM. A `hops` rule
+takes a line of vertical blank and a byte. Each frame of sound takes 3 bytes of the cartridge. `p1 check`
+and `p1 build` say how many of the 240 frames a game uses.
+
+A `--static` build runs no rules, so it makes no sound, and writes no sound register after the reset has cleared
+them all.
 
 ### 4.4 Scenes, bands, and playfields
 
@@ -413,15 +454,53 @@ expressible feature is 4 pixels wide.
 
 ### 4.5 Assets
 
-Sprites are 1-bit 8-pixel-wide shapes with a color per scanline or a declared color regime. Authors can use inline pixel art or import PNGs through a tool that quantizes/crops them and presents the resulting `.p1` asset for review. Sound is authored in a small event notation matching the two TIA audio channels.
+Sprites are 1-bit 8-pixel-wide shapes with a color per scanline or a declared color regime. Authors can use inline pixel art or import PNGs through a tool that quantizes/crops them and presents the resulting `.p1` asset for review.
+
+**Sounds (2027-01-01).** A sound is described once, beside the
+sprites, in words, and §4.3 says how a rule plays it:
 
 ```p1
-sound laser:
-  channel 0 tone 4 frequency 22 volume 8 for 6 frames
+sound hop:
+  tone pitch 12 volume 6 for 4 frames
 
-sound engine:
-  channel 1 noise 2 frequency 9 volume 3 loop
+sound splat channel 1:
+  noise pitch 12 to 2 volume 10 fading for 14 frames
+
+sound crossed channel 1:
+  low tone pitch 14 volume 8 for 5 frames
+  low tone pitch 19 volume 8 for 5 frames
+  low tone pitch 24 volume 8 fading for 10 frames
 ```
+
+`sound NAME [channel 0 or 1]:` holds one or more lines, played one after another. Without `channel` it is channel 0.
+Its name may also be a sprite's or an actor's, because only `play` uses it. Each line reads
+`KIND pitch P [to Q] volume V [fading] for N frames`, in that order and no other (`E140`):
+
+- **`KIND`** is one of five words (`E141`):
+
+  | Word | Sounds like | The chip's number (`AUDC`) |
+  |---|---|---|
+  | `tone` | a clear beep | 4 |
+  | `low tone` | the same, lower | 12 |
+  | `buzz` | a rough beep | 1 |
+  | `noise` | a hiss, a crash | 8 |
+  | `engine` | a rumble | 3 |
+
+- **`P` and `Q`** are 0 to 31, and a higher number is a higher sound. The chip counts the other way: `AUDF` is 31 less
+  the pitch.
+- **`to Q`** slides evenly. Frame *i* of the line, counted from 0, has the pitch P + (Q − P) × *i* / (N − 1), rounded to the
+  nearest whole number, and halves rounded up.
+- **`V`** is 1 to 15. **`fading`** starts at V and falls evenly: frame *i* has the volume V × (N − *i*) / N, rounded up, so the
+  last frame can still be heard.
+- Both are worked out in whole numbers, multiplying before dividing. What is rounded is the pitch itself, not the
+  change in it.
+- **`N`** is 1 to 60, and there are 60 frames in a second. The word is `frames`, even for one.
+
+A number outside its range is `E254`. A `to` or a `fading` that can do nothing is `E255`: on a line of one frame, `to` the
+pitch the line starts at, and `fading` from a volume of 1. All the sounds of a game together last at most 240 frames,
+four seconds (`E257`). Each sound has a name of its own (`E260`) and some rule plays it (`E259`).
+
+Not in the language: sounds that loop or are stopped, rests inside a sound, and the chip's other settings.
 
 ## 5. More-than-two-sprite abstraction
 
@@ -845,8 +924,8 @@ with an existing one.
 | Range | Layer | Examples |
 |---|---|---|
 | `E0xx` | lexer | indentation, unterminated constructs |
-| `E1xx` | parser | unexpected token, repeated attribute, `E116` a playfield, actor or score with no `color`, `E136` a `touches` edge that is not `top`, `bottom`, `left` or `right`, `E137` something other than a `lane` line or the crosser in a `lanes` block (a playfield there included), `E138` a lane line that does not read `lane [NAME] [height N] color C [with ART at X color C moving left\|right speed N [copies N close\|medium\|wide]]`, `E139` a malformed `lives` line, `lives NAME -= 1`, `when NAME run out:` or `game over color C until joystickN fires` |
-| `E2xx` | checker | undefined name, type mismatch, `E219` movement bounded by (or `touches` the edges of) a band the actor does not live in, `E220` a block size the hardware cannot draw (width not 1, 2, 4 or 8; height not 1–192), `E221` negation of a state that is not `int8`, `E222` `moves by velocity` on an actor that declares none, `E223` a `hits` rule between actors of two bands, which never meet, `E224` `mode asymmetric`, not supported yet, `E230` band feasibility. Lanes (§4.4): `E231` a band beside a `lanes` block other than one band of scores above it (a band below, a second band, a band holding an actor or playfield) or a second `lanes` block, `E232` a `lanes` block with no crosser or with two, `E233` traffic in the crosser's starting lane or in the top lane, `E234` a traffic speed that is not 1, 2 or 3, `E235` a block as crosser or as traffic, `E236` an older form on a crosser (`moves`, `touches`, `velocity`) or a rule that writes the crosser's x, lane or held flag, or a car's x, `E237` `copies` other than 2 or 3, or `copies 3 wide`, `E238` `traffic` as an actor's or crosser's name, `E239` no lane or `lanes` block by that name, or a lanes form in a scene without one, `E240` `returns to` a lane other than the crosser's starting lane, `E241` a lanes form on the wrong subject (only the crosser hops, reaches, returns and hits traffic, as `CROSSER hits traffic`; only `traffic` moves by its own speed), `E242` two lanes with one name. Lives (§4.3, §4.4): `E243` a `start` outside 1 to 3 with an icon or 1 to 9 without, `E244` an icon that is no sprite, not 8 wide, over 8 rows, with nothing drawn in it, or whose last copy passes the right edge, `E245` an icon in a scene with no `lanes` block, or not the second item of its band, `E246` a `-=` other than `lives NAME -= 1` in a `when` rule, or a `+=` or `=` on lives, `E247` lives with no `run out` rule, or the rule with nothing that takes them, `E248` a second counter of lives or a second `run out` rule, `E249` `game over` outside a `run out` rule, or anything else inside one, `E250` lives and a score with one name, `E251` lives outside the scene's first band, `E252` a `game over` colour that looks the same as the scene's background or as a score in the lives' band, `E253` lives in a band with no height |
+| `E1xx` | parser | unexpected token, repeated attribute, `E116` a playfield, actor or score with no `color`, `E136` a `touches` edge that is not `top`, `bottom`, `left` or `right`, `E137` something other than a `lane` line or the crosser in a `lanes` block (a playfield there included), `E138` a lane line that does not read `lane [NAME] [height N] color C [with ART at X color C moving left\|right speed N [copies N close\|medium\|wide]]`, `E139` a malformed `lives` line, `lives NAME -= 1`, `when NAME run out:` or `game over color C until joystickN fires`, `E140` a malformed `sound` or line of one, `play NAME` or `when NAME hops:`, a sound or `hops` rule with nothing in it, a line of a sound indented further than the one above it, or a `sound` written in a rule, `E141` a kind of sound that is not `tone`, `low tone`, `buzz`, `noise` or `engine` |
+| `E2xx` | checker | undefined name, type mismatch, `E219` movement bounded by (or `touches` the edges of) a band the actor does not live in, `E220` a block size the hardware cannot draw (width not 1, 2, 4 or 8; height not 1–192), `E221` negation of a state that is not `int8`, `E222` `moves by velocity` on an actor that declares none, `E223` a `hits` rule between actors of two bands, which never meet, `E224` `mode asymmetric`, not supported yet, `E230` band feasibility. Lanes (§4.4): `E231` a band beside a `lanes` block other than one band of scores above it (a band below, a second band, a band holding an actor or playfield) or a second `lanes` block, `E232` a `lanes` block with no crosser or with two, `E233` traffic in the crosser's starting lane or in the top lane, `E234` a traffic speed that is not 1, 2 or 3, `E235` a block as crosser or as traffic, `E236` an older form on a crosser (`moves`, `touches`, `velocity`) or a rule that writes the crosser's x, lane or held flag, or a car's x, `E237` `copies` other than 2 or 3, or `copies 3 wide`, `E238` `traffic` as an actor's or crosser's name, `E239` no lane or `lanes` block by that name, or a lanes form in a scene without one, `E240` `returns to` a lane other than the crosser's starting lane, `E241` a lanes form on the wrong subject (only the crosser hops, reaches, returns and hits traffic, as `CROSSER hits traffic`; only `traffic` moves by its own speed), `E242` two lanes with one name. Lives (§4.3, §4.4): `E243` a `start` outside 1 to 3 with an icon or 1 to 9 without, `E244` an icon that is no sprite, not 8 wide, over 8 rows, with nothing drawn in it, or whose last copy passes the right edge, `E245` an icon in a scene with no `lanes` block, or not the second item of its band, `E246` a `-=` other than `lives NAME -= 1` in a `when` rule, or a `+=` or `=` on lives, `E247` lives with no `run out` rule, or the rule with nothing that takes them, `E248` a second counter of lives or a second `run out` rule, `E249` `game over` outside a `run out` rule, or inside one: no game over, a second, a `play` after it, or anything that is neither, `E250` lives and a score with one name, `E251` lives outside the scene's first band, `E252` a `game over` colour that looks the same as the scene's background or as a score in the lives' band, `E253` lives in a band with no height. Sound (§4.3, §4.5): `E254` a pitch, volume, number of frames or channel out of range, `E255` a `to` or `fading` that can do nothing, `E256` two sounds on one channel in one rule, `E257` more than 240 frames of sound, `E258` `play` with a name that is no sound, `E259` a sound nothing plays, `E260` two sounds with one name, `E261` `play` in `every frame`, `E262` a `hops` rule when nothing in `every frame` makes the crosser hop, `E263` a second `hops` rule, `E264` anything but `play` in one. A `hops` rule about anything but the crosser is `E239`, `E241` or `E204`, as a `reaches` rule is |
 | `E3xx` | RAM allocator | out of zero page, stack reservation exceeded |
 | `E4xx` | CLI | ambiguous project path |
 | `E5xx` | layout and ledger | `E501` too few movable objects, `E502` two remainder bands, `E503` frame does not sum to 192, `E504` no lines left for the remainder band, `E505` unaccounted exit lines, `E506` glyphs in one band disagree about their top line (for lives, `p1 check` says so too), `E507` more than one playfield in a scene, `E508` a block with no TIA object to draw it: a second block in one band, `E509` a block that disagrees with the playfield or another block on state the ball shares and the scene writes once (`COLUPF` colour, `CTRLPF` width), `E510` an authored x past 149, which the positioning routine cannot place in the lines it is charged for (at 150 it spends a third and the frame is 263 lines), `E511` a band holding both scores and actors, or lives and a playfield, which no kernel draws together, `E512` an object too tall for the ball kernel's 256-entry table (its height plus the loop's lines exceeds 256), `E513` an actor whose authored y, or height, its band cannot draw whole, or lives whose y it cannot, `E514` a `hits` rule whose two TIA objects can touch in another band, `E515` more lanes than fit: lanes without a height whose equal share is shorter than their art plus its blank row (the message gives the lines left, the lanes, the share and the share needed; it points at the `lanes` line, since no one lane is at fault), `E516` art that is not shorter than its lane, for a lane with a `height` ("sprite \"car\" is 9 rows, and lane 7 is 9 lines; art must be shorter than its lane"), `E517` a lanes block whose art does not fit on one 256-byte page (which also bounds every lane at 128 lines). `E518` is retired: it refused a lanes block with no band of scores above it until phase C2 drew one (2026-12-21), and is not reused. `E519` a game too big for the cartridge, with by how many bytes: see below. Beside lanes, `E502` is also a band with no `height`: the lanes already take the lines it would leave |
@@ -895,6 +974,10 @@ no `run out` rule, a `run out` rule with no lives, and a life taken from anythin
 `every frame`. Their other refusals are raised where the source line is known, by `p1 check` as well
 as `p1 build`.
 
+Sound's phase 1 (2027-01-01) used `E708` the same way, until phase 2 lowered it on the same day. What is left is
+for a game IR made by hand, full or `--static`: a play of no sound, or in `every frame`; a sound that nothing
+plays; and a `hops` rule with no hop. The checker refuses each (`E258`, `E259`, `E261`, `E262`).
+
 `E519` (2027-01-01) refuses a game whose code and art do not fit in the 4,092 bytes a 4 KiB
 cartridge has beside its reset vectors, full or `--static`. The size is the assembled program's own,
 measured by the assembler, and the message gives how many bytes too big it is at any size. Until then a
@@ -903,7 +986,8 @@ error with no code. Every `sprite` is put in the ROM whether or not anything dra
 the first one nothing draws and the hint names them. When every sprite is drawn it points at the
 `cartridge` line, and the hint offers only what can help that game: beside a ball, each sprite takes
 256 bytes whatever its height and a byte a row more, so there it says first to share sprites, and to shorten
-only tall ones.
+only tall ones. Shortening a sound is offered too, at 3 bytes a frame, in a build that plays any and while one of them
+has a frame to spare.
 `p1 check` raises it too: it makes the full build to learn the size, and writes nothing. So it also refuses
 a game that fits only with `--static`.
 It still does not report the other refusals only `p1 build` makes, such as `E701` and `E705`, and a game

@@ -102,6 +102,15 @@ export const COMPILED_SCENES: readonly CompiledScene[] = [
     p1: 'tests/fixtures/p1/lives/rally-lives.p1',
     static: true,
   },
+  // Sound, phase 2: the player after a game-over gate, and with none.
+  { name: 'compiled-sounds', p1: 'tests/fixtures/p1/sounds.p1', static: false },
+  { name: 'compiled-sounds.static', p1: 'tests/fixtures/p1/sounds.p1', static: true },
+  { name: 'compiled-sounds-field', p1: 'tests/fixtures/p1/sounds-field.p1', static: false },
+  {
+    name: 'compiled-sounds-field.static',
+    p1: 'tests/fixtures/p1/sounds-field.p1',
+    static: true,
+  },
   { name: 'compiled-hits-only', p1: 'tests/fixtures/p1/lanes/hits-only.p1', static: false },
   {
     name: 'compiled-uneven.static',

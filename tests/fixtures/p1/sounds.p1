@@ -1,0 +1,98 @@
+# Every form of sound in a lanes game with an end: both channels, all five kinds, a slide, a
+# fade, sounds of several lines, and a play from `hops`, `reaches`, `hits` and `run out`
+# (docs/superpowers/specs/2027-01-01-sound-design.md). The rest of it is frog-crossing.
+game "Frog Crossing"
+target ntsc
+cartridge 4k
+
+palette road:
+  night = $00
+  hud = $0E
+  grass = $D2
+  asphalt = $04
+  green = $C8
+  red = $46
+  yellow = $1E
+  blue = $86
+
+sprite frog 8x8:
+  X......X
+  .X.XX.X.
+  ..XXXX..
+  .XXXXXX.
+  ..XXXX..
+  .X.XX.X.
+  X......X
+  ........
+
+sprite car 8x6:
+  .XX..XX.
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  XXXXXXXX
+  .XX..XX.
+
+sound hop:
+  tone pitch 12 volume 6 for 4 frames
+
+# Falls as it fades.
+sound splat channel 1:
+  noise pitch 12 to 2 volume 10 fading for 14 frames
+
+sound crossed channel 1:
+  low tone pitch 14 volume 8 for 5 frames
+  low tone pitch 19 volume 8 for 5 frames
+  low tone pitch 24 volume 8 fading for 10 frames
+
+# The end plays on both channels, so the last splat is cut off by `lost`.
+sound lost channel 1:
+  # Slides, and does not fade.
+  buzz pitch 20 to 8 volume 12 for 12 frames
+  engine pitch 6 volume 8 fading for 20 frames
+
+sound thud channel 0:
+  low tone pitch 6 volume 9 fading for 10 frames
+
+scene crossing:
+  background night
+
+  band hud height 12:
+    score p0 at (60, 2) digits 1 start 0 color hud
+    lives frogs at (92, 2) start 3 icon frog color green
+
+  # Top to bottom, as they are drawn. No heights: the lanes share what the HUD leaves.
+  lanes road:
+    lane goal color grass
+    lane color asphalt with car at 0 color red moving right speed 1
+    lane color asphalt with car at 20 color yellow moving left speed 1 copies 2 close
+    lane color asphalt with car at 40 color blue moving right speed 2 copies 2 medium
+    lane color asphalt with car at 60 color red moving left speed 2
+    lane color asphalt with car at 80 color yellow moving right speed 3
+    lane color asphalt with car at 100 color blue moving left speed 1 copies 3 medium
+    lane color asphalt with car at 120 color red moving right speed 1
+    lane color asphalt with car at 140 color yellow moving left speed 2 copies 2 wide
+    lane start color grass
+    actor frog uses frog at 76 in start color green controls joystick1
+
+every frame:
+  traffic moves within road
+  frog hops with joystick1 within road
+
+when frog hops:
+  play hop
+
+when frog hits traffic:
+  play splat
+  lives frogs -= 1
+  frog returns to start
+
+when frogs run out:
+  play lost
+  play thud
+  game over color red until joystick1 fires
+
+when frog reaches goal:
+  play crossed
+  score p0 += 1
+  frog returns to start

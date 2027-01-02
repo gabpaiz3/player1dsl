@@ -12,7 +12,7 @@ That includes strategies such as player copies, multiplexing, specialized kernel
 
 ## Status
 
-The compiler works for a small subset of the language: one scene of stacked bands, two sprite actors in a band, plus a solid ball if the band has no walls, joystick movement at speed 1, collisions, edge events, one-digit scores, a `lanes` block of wrapping traffic crossed by hops, and lives with a game over that a fire button restarts. Projectiles, any other use of a button, sound, timers and multiple scenes are refused with a diagnostic. See [the draft specification](docs/SPEC.md) for the language this is growing into, and [the roadmap](docs/roadmap.md) for what is done.
+The compiler works for a small subset of the language: one scene of stacked bands, two sprite actors in a band, plus a solid ball if the band has no walls, joystick movement at speed 1, collisions, edge events, one-digit scores, a `lanes` block of wrapping traffic crossed by hops, lives with a game over that a fire button restarts, and short sounds described in words. Projectiles, any other use of a button, timers and multiple scenes are refused with a diagnostic. See [the draft specification](docs/SPEC.md) for the language this is growing into, and [the roadmap](docs/roadmap.md) for what is done.
 
 Some layouts the examples do not use built with no diagnostic and came out wrong. Each one known is now fixed or refused, and they are [listed here](docs/superpowers/specs/2026-12-19-five-genres-design.md#where-the-compiler-stops-today). There may be others.
 
@@ -42,7 +42,7 @@ A browser-based beginner editor follows once the textual compiler and examples a
 
 ## Development
 
-`npm run check` lints, typechecks and runs every test. `npm run playtest` plays the example games against an independent reading of their source. Before changing architecture or adding dependencies, review [docs/SPEC.md](docs/SPEC.md) and [AGENTS.md](AGENTS.md).
+`npm run check` lints, typechecks and runs every test. `npm run playtest` plays the example games against an independent reading of their source. `npm run look` saves pictures of a game, for an agent that tests it by looking ([guide](docs/tester-agent.md)). Before changing architecture or adding dependencies, review [docs/SPEC.md](docs/SPEC.md) and [AGENTS.md](AGENTS.md).
 
 After cloning, enable the repository's git hooks:
 
