@@ -397,6 +397,14 @@ COLU registers still have no deadline.**
 - The review skill at `.agents/skills/reviewing-player1dsl-changes/` has still never been
   baseline-tested with subagents.
 
+### Asked for by the user, not started
+
+- **A user's guide to the language** (asked for on 2027-01-02): for someone who writes games and has never read
+  `docs/SPEC.md`. It starts from a small game and builds it up, shows every form with an example, says what the
+  console can and cannot do in plain words, and lists what each refusal means and what to write instead. Every
+  example in it is compiled by a test, so the guide cannot go out of date without a red build. Start it once sound
+  is in the three games. The shooter's forms join it when they are built.
+
 ### Outstanding specification debt
 
 From `docs/spec-review-0.1.md`, to fold in as each feature forces the answer: §3.3

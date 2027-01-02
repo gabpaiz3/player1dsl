@@ -91,6 +91,21 @@ when ships run out:
   game over color red until joystick1 fires
 ```
 
+`moth`, `crab`, `beetle` and `cannon` are ordinary sprites that the author draws above the scene, as in every game
+today. The names are the author's own, and so are `space` and the colours, which come from a `palette`:
+
+```p1
+sprite moth 8x8:
+  X......X
+  XX.XX.XX
+  XXXXXXXX
+  XX.XX.XX
+  .XXXXXX.
+  ..X..X..
+  .X.XX.X.
+  X......X
+```
+
 ## What each form means
 
 **`swarm NAME:`** holds one to four `row` lines, drawn from the top down, then one `ship`, one `shot` and one
