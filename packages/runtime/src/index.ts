@@ -10,3 +10,4 @@ export * from './lanes.ts';
 export * from './lives.ts';
 export * from './registers.ts';
 export * from './select.ts';
+export * from './sound.ts';

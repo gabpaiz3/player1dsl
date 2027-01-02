@@ -54,6 +54,9 @@ import {
   posLaneRoutine,
   type RowGroupCode,
   type Store,
+  soundEquates,
+  soundPlayer,
+  soundTables,
   stores,
   type TiaObject,
   vblankFirstLine,
@@ -73,6 +76,7 @@ import {
   type GameIr,
   type LanesIr,
   type PlayfieldIr,
+  type PlayRule,
   type RuleAction,
   type SceneIr,
   type ScoreIr,
@@ -90,14 +94,25 @@ import {
   lowerAssign,
   lowerCollision,
   lowerHop,
+  lowerHops,
   lowerLoseLife,
   lowerMove,
+  lowerPlay,
   lowerReaches,
   lowerReturn,
   lowerTouches,
   lowerTraffic,
   unlowered,
 } from './rules.ts';
+import {
+  channelByte,
+  hopMoved,
+  refuseUnmatchedSounds,
+  soundBytes,
+  soundChannels,
+  soundFrames,
+  soundStarts,
+} from './sound.ts';
 
 export interface BuildResult {
   /** Exactly 4096 bytes: a 4 KiB unbanked cartridge image. */
@@ -108,8 +123,9 @@ export interface BuildResult {
   readonly budget: CycleBudget;
   /**
    * Overscan's lines, as charged: one per collision rule's fragment (Decision 8),
-   * one for a `run out` rule, and one for the picture's closing code when the first
-   * does not fit beside it. A game that can end spends the same while it is over.
+   * one for a `run out` rule, one for the picture's closing code when the first
+   * does not fit beside it, and one for each channel sounds use. A game that can end
+   * spends the same while it is over.
    */
   readonly overscanLines: number;
 }
@@ -499,6 +515,8 @@ export function allocateGameRam(game: GameIr, objects: number, scores: number): 
     ...arrivalByte(game),
     // And after it, the byte that says the game is over, if it can be.
     ...gameOverByte(game),
+    // And sound's: what each channel plays, and whether the crosser hopped.
+    ...soundBytes(game),
   ]);
 }
 
@@ -833,6 +851,8 @@ function codeFor(
 /**
  * Every rule the game declares, lowered.
  *
+ * `play` is the same in every rule: see `lowerPlay`.
+ *
  * Movement runs in VERTICAL BLANK, before positioning, because positioning
  * reads the bytes movement writes. Edge events run after the moves, in the
  * same region, so they see this frame's positions (design, "Rule order is a
@@ -852,6 +872,7 @@ function lowerRules(
   game: GameIr,
   boundsFor: (actor: string) => MovementBounds,
   bindingFor: (actor: string) => TiaObject,
+  play: (rule: PlayRule) => string[],
 ): { readonly blank: string[]; readonly overscan: string[] } {
   refuseLanesForms(game);
   const counters = (lives: boolean) =>
@@ -875,7 +896,8 @@ function lowerRules(
         return lowerTraffic(lanesOf(game), `.tf${i}`);
       case 'hop': {
         const lanes = lanesOf(game);
-        return lowerHop(action, lanes.crosser, lanes.lanes.length, hopArrived(game), `.hp${i}`);
+        const [arrived, moved] = [hopArrived(game), hopMoved(game)];
+        return lowerHop(action, lanes.crosser, lanes.lanes.length, arrived, `.hp${i}`, moved);
       }
       case 'add':
         throw unlowered(`${describe(action)} in "every frame"`, unloweredHint(action));
@@ -883,8 +905,7 @@ function lowerRules(
         // The checker refuses it here (E246), so only a hand-built IR arrives.
         throw unlowered(`${describe(action)} in "every frame"`, LIVES_HINT);
       case 'play':
-        // `refuseSounds` has refused the game, and the checker a play here for good (E261).
-        throw unlowered(`${describe(action)} in "every frame"`, SOUNDS_UNLOWERED);
+        throw new Error('internal error: a play in "every frame" got past `refuseUnmatchedSounds`');
       case 'return':
         // Refused for good (Decision 5), not waiting on a lowering.
         throw refused(
@@ -912,8 +933,7 @@ function lowerRules(
         if (livesVariables.has(action.variable)) return lowerLoseLife(action, label);
         throw unlowered(`${describe(action)} in ${rule}`, LIVES_HINT);
       case 'play':
-        // `refuseSounds` has refused the game before any rule is lowered.
-        throw unlowered(`${describe(action)} in ${rule}`, SOUNDS_UNLOWERED);
+        return play(action);
       case 'assign':
         return assign(action);
       case 'return':
@@ -962,6 +982,12 @@ function lowerRules(
       '    sta WSYNC',
     ];
   });
+  // After the moves and the edge events, and before `reaches` (SPEC 4.3).
+  const moved = hopMoved(game);
+  const hops =
+    game.hops && moved
+      ? [...lowerHops(game.hops.actor, moved, game.hops.plays.flatMap(play)), '    sta WSYNC']
+      : [];
   // `reaches` after the moves and the edge events, in vertical blank, so it
   // sees this frame's hop: "traffic, then hops, then `reaches`, then the
   // picture, then `hits`" (design, "Order in a frame").
@@ -975,7 +1001,7 @@ function lowerRules(
     const actions = rule.actions.flatMap((action, j) => conditional(action, name, `.ra${i}_${j}`));
     return [...lowerReaches(rule, arrived, `.rc${i}`, actions, laneName), '    sta WSYNC'];
   });
-  return { blank: [...moves, ...edges, ...reaches], overscan };
+  return { blank: [...moves, ...edges, ...hops, ...reaches], overscan };
 }
 
 /** The scene's lanes block, which `refuseLanesForms` has held every lanes form to. */
@@ -1019,32 +1045,6 @@ function refuseUnendingLives(game: GameIr): void {
       hint:
         'lives and their `run out` rule come together: the checker refuses one without the ' +
         'other (E247), so this game IR was not made by `check`',
-    } satisfies Diagnostic,
-  ]);
-}
-
-const SOUNDS_UNLOWERED =
-  'sounds are read and checked, and cannot be built yet: `p1 check` accepts this game. To build ' +
-  'it today, take out every `sound` and `play`, and any rule that leaves empty';
-
-/**
- * E708 for a game with sound in it, `--static` or not, until sound is lowered (sound, phase 2):
- * built without it, the game would be silent and nothing would say so. Every form is looked for,
- * since a game IR made by hand can have one without the others, and only the type of a rule's
- * actions makes the compiler ask about any of them.
- */
-function refuseSounds(game: GameIr): void {
-  const { sounds, everyFrame, collisions, touches, reaches, hops, runOut } = game;
-  const actions = [everyFrame, ...collisions, ...touches, ...reaches].flatMap((r) => r.actions);
-  const [play] = [...actions.filter((a) => a.kind === 'play'), ...(runOut?.plays ?? [])];
-  const first = sounds[0] ?? hops ?? play;
-  if (!first) return;
-  throw new P1Error([
-    {
-      code: 'E708',
-      message: 'sounds are not built yet',
-      span: first.span,
-      hint: SOUNDS_UNLOWERED,
     } satisfies Diagnostic,
   ]);
 }
@@ -1264,7 +1264,7 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
 
   checkLayout(game, ir, ledger);
   refuseUnendingLives(game);
-  refuseSounds(game);
+  refuseUnmatchedSounds(game);
   const lives = scene.scores.find((score) => score.lives);
   const icon = livesIcon(game, ir);
   // How the game ends, for a build that runs rules. A static one never ends.
@@ -1355,9 +1355,17 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
 
   const boundsFor = (actor: string) => actorBounds(game, ir, ledger, actor);
   const bindingFor = (actor: string) => objectFor(ir.bindings, actor);
+  // A static build plays nothing, so it has no player and no tables.
+  const channels = options.static ? [] : soundChannels(game);
+  const starts = soundStarts(game);
+  const play = ({ sound }: PlayRule): string[] => {
+    const start = starts.get(sound);
+    if (!start) throw new Error(`no sound "${sound}" got past \`refuseUnmatchedSounds\``);
+    return lowerPlay(sound, start.at, start.entry);
+  };
   const rules = options.static
     ? { blank: [], overscan: [] }
-    : lowerRules(game, boundsFor, bindingFor);
+    : lowerRules(game, boundsFor, bindingFor, play);
 
   // A score's x is a constant. An actor's is the RAM byte its rules move, so
   // it is loaded from there: with `#x`, a ball placed here would be drawn at
@@ -1468,6 +1476,8 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
       .filter((sprite) => ballKernelSprites.has(sprite.name))
       .flatMap((sprite) => ['', ...paddedSpriteTable(paddedLabel(sprite.name), sprite.rows)]),
     ...laneData,
+    // Last, where nothing aligned comes after them: they cost their own bytes and no more.
+    ...(channels.length > 0 ? ['', ...soundTables(game.sounds.map(soundFrames))] : []),
   ];
 
   // Rule lines are MEASURED from the emitted text, not multiplied out from a
@@ -1509,13 +1519,24 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     blank.closing,
   );
   const overscan = linedRules(
-    runOut ? [...rules.overscan, ...runOutCheck(runOut, '.out')] : rules.overscan,
+    runOut
+      ? [...rules.overscan, ...runOutCheck(runOut, '.out', runOut.plays.flatMap(play))]
+      : rules.overscan,
     runOut ? frozenOverscan() : null,
     'overscan',
     ram,
     beforeOverscanRules(kernel),
   );
-  const overscanLines = overscan.lines;
+  // After the gate and outside it, so a sound goes on when the rules have stopped, and a
+  // frame costs the same line for each channel whatever is played.
+  const player = linedRules(
+    channels.flatMap((channel) => soundPlayer(channel, channelByte(channel))),
+    null,
+    'overscan',
+    ram,
+    overscan.closing,
+  );
+  const overscanLines = overscan.lines + player.lines;
   const blankRuleLines = blank.lines + hud.lines;
 
   // With no block before them the glyph pointers share the line the VSYNC write
@@ -1555,29 +1576,32 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
       {
         code: 'E705',
         message:
-          `the frame's collision rules need ${overscanLines} scanlines and overscan ` +
+          `the frame's collision rules ${channels.length > 0 ? 'and sounds ' : ''}need ` +
+          `${overscanLines} scanlines and overscan ` +
           `is only ${NTSC_OVERSCAN_LINES}`,
         span: { file: '<budget>', offset: 0, length: 0, line: 1, column: 1 },
         hint:
           'collision rules run in overscan, because a latch read in vertical blank would ' +
           "report the PREVIOUS frame's contact. Each rule spends one line, and the first " +
           'spends one more when it does not fit beside the code that ends the picture. A ' +
-          '`run out` rule spends one as well.',
+          '`run out` rule spends one as well' +
+          (channels.length > 0 ? ', and so does each channel that a sound uses.' : '.'),
       },
     ]);
   }
   holdToOneLine(
     "the line overscan's rules end on",
-    [...overscan.closing, ...overscanEnd(NTSC_OVERSCAN_LINES - overscanLines)],
+    [...player.closing, ...overscanEnd(NTSC_OVERSCAN_LINES - overscanLines)],
     zeroPage,
   );
 
   const source = emitFrame({
+    registers: channels.length > 0 ? soundEquates() : [],
     ram: ramEquates(ram),
     init,
     setup: [...cleanup.code, ...blank.code, ...hud.code, ...glyphs.code, ...setup],
     setupLines,
-    overscan: overscan.code,
+    overscan: [...overscan.code, ...player.code],
     overscanLines,
     kernel,
     data,
@@ -1655,7 +1679,7 @@ export function tooBig(
  * is padded too.
  */
 function waysToShrink(game: GameIr, drawn: ReadonlySet<string>, still: boolean): string {
-  const { scene, everyFrame, collisions, touches, reaches, runOut } = game;
+  const { scene, everyFrame, collisions, touches, reaches, runOut, sounds } = game;
   const padded = scene.lanes !== null || scene.actors.some(({ shape }) => shape.kind === 'block');
   const tall = game.sprites.some(({ name, rows }) => drawn.has(name) && rows.length > 8);
   const rules =
@@ -1666,6 +1690,7 @@ function waysToShrink(game: GameIr, drawn: ReadonlySet<string>, still: boolean):
     ...(scene.lanes ? ['use fewer lanes'] : []),
     ...(!scene.lanes && scene.bands.length > 1 ? ['use fewer bands'] : []),
     ...(rules && !still ? ['remove rules or actions'] : []),
+    ...(sounds.length > 0 && !still ? ['shorten a sound, which takes 3 bytes a frame'] : []),
     ...(padded && !tall ? [] : ['shorten a sprite']),
   ];
   return ways.join(', or ') || 'shorten a sprite';
