@@ -100,7 +100,11 @@ describe('lexer', () => {
     expect(lex('x', 't.p1')[0]?.kind).toBe('name');
   });
 
-  it('drops a trailing comment without ending the line early', () => {
+  it('puts a comment at the end of a line on its newline, and on no other', () => {
     expect(kinds('a b # note\n')).toEqual(['name', 'name', 'newline']);
+    const newlines = lex('a b # note # two\nc\nd #\n"e # f"\n', 't.p1').filter(
+      (t) => t.kind === 'newline',
+    );
+    expect(newlines.map((t) => t.comment)).toEqual(['note # two', undefined, '', undefined]);
   });
 });

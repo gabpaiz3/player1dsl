@@ -29,6 +29,8 @@ export interface Token {
   readonly text: string;
   /** Set for `number` and `hex`. */
   readonly value?: number;
+  /** Set for a `newline` whose line ends with a comment: its text, without the `#`. */
+  readonly comment?: string;
   readonly span: Span;
 }
 
@@ -41,6 +43,19 @@ export function lex(source: string, file: string): Token[] {
   const diagnostics: Diagnostic[] = [];
   const indents: number[] = [0];
   const lines = source.split('\n');
+
+  // Past this, two numbers can read as one, so `p1 fmt` could not write back the author's.
+  const number = (kind: 'number' | 'hex', text: string, s: Span, value: number): void => {
+    if (value > Number.MAX_SAFE_INTEGER) {
+      diagnostics.push({
+        code: 'E005',
+        message: 'the number is too long to read exactly',
+        span: s,
+        hint: 'write a smaller one: a byte of the console holds no more than 255',
+      });
+    }
+    tokens.push({ kind, text, value, span: s });
+  };
 
   let offset = 0;
 
@@ -56,8 +71,8 @@ export function lex(source: string, file: string): Token[] {
       line: lineNo,
       column,
     });
-    const push = (kind: TokenKind, text: string, s: Span, value?: number) => {
-      tokens.push(value === undefined ? { kind, text, span: s } : { kind, text, value, span: s });
+    const push = (kind: TokenKind, text: string, s: Span) => {
+      tokens.push({ kind, text, span: s });
     };
 
     offset += raw.length + 1;
@@ -81,11 +96,8 @@ export function lex(source: string, file: string): Token[] {
     // Comments are EMITTED rather than dropped. A formatter that deletes them is
     // not usable, and in this project comments carry the reasoning, which is most
     // of what is worth keeping. The parser drains them into the `leading` list of
-    // whatever construct comes next.
-    //
-    // Known limit: a comment trailing a code line is still dropped. Every comment
-    // in tank-arena.p1 is on its own line, so this is a gap rather than a
-    // blocker, and the formatter round-trip test is what would catch it changing.
+    // whatever construct comes next. One at the end of a line of code rides on that
+    // line's newline instead, so that no rule of the grammar meets it in mid-line.
     if (body === '') continue;
     if (body.startsWith('#')) {
       push('comment', body.slice(1).trim(), span(indent + 1, body.length));
@@ -112,13 +124,17 @@ export function lex(source: string, file: string): Token[] {
     }
 
     let i = indent;
+    let comment: string | undefined;
     while (i < raw.length) {
       const ch = raw[i] as string;
       if (ch === ' ') {
         i += 1;
         continue;
       }
-      if (ch === '#') break;
+      if (ch === '#') {
+        comment = raw.slice(i + 1).trim();
+        break;
+      }
 
       const col = i + 1;
 
@@ -126,7 +142,7 @@ export function lex(source: string, file: string): Token[] {
         let j = i + 1;
         while (j < raw.length && /[0-9A-Fa-f]/.test(raw[j] as string)) j += 1;
         const text = raw.slice(i, j);
-        push('hex', text, span(col, text.length), Number.parseInt(text.slice(1), 16));
+        number('hex', text, span(col, text.length), Number.parseInt(text.slice(1), 16));
         i = j;
         continue;
       }
@@ -134,7 +150,7 @@ export function lex(source: string, file: string): Token[] {
         let j = i;
         while (j < raw.length && /[0-9]/.test(raw[j] as string)) j += 1;
         const text = raw.slice(i, j);
-        push('number', text, span(col, text.length), Number(text));
+        number('number', text, span(col, text.length), Number(text));
         i = j;
         // `8x8` is a sprite dimension, not a number followed by an identifier.
         // Without this the name rule below swallows "x8", so `sprite tank 8x8:`
@@ -182,7 +198,9 @@ export function lex(source: string, file: string): Token[] {
       i += 1;
     }
 
-    push('newline', '', span(raw.length + 1, 0));
+    const end = span(raw.length + 1, 0);
+    if (comment === undefined) push('newline', '', end);
+    else tokens.push({ kind: 'newline', text: '', comment, span: end });
   }
 
   const endSpan: Span = { file, offset, length: 0, line: lines.length, column: 1 };
