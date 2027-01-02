@@ -35,8 +35,9 @@ is its guide.
 
 ## What exists
 
-3159 tests across 118 files (59 of them skipped where DASM has not been run), regenerated from
-the suite's JSON report on 2027-01-01, when sound was first read and checked. It had said 2937 across 114 when an
+3308 tests across 122 files (59 of them skipped where DASM has not been run), regenerated from
+the suite's JSON report on 2027-01-02, when the playtester learned sound. It had said 3159 across 118 when
+sound was first read and checked, 2937 across 114 when an
 agent got a command to look at a game with, 2772 across 111 when a
 simulated player learned to cross a road, 2692 across 110 when
 frog-crossing got its golden, 2576 across 108 when a game too big for the
