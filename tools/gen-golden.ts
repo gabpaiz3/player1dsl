@@ -22,7 +22,8 @@
  *                                       the same, naming a review that happened
  *   npm run golden -- --record-frog-crossing
  *                                       frog-crossing's, under the same rules. One
- *                                       is recorded a run, and the other checked
+ *                                       is recorded a run, and the other checked:
+ *                                       if it differs, the run exits 1 all the same
  *
  * When recording one again is legitimate: docs/testing.md, "Goldens".
  */
