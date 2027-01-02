@@ -783,8 +783,9 @@ that was never committed.
 **Equivalence is judged on the trace, not on the bytes.** Two ROMs are equivalent when,
 driven by the same committed input script, they produce the same sequence of TIA writes, in
 the same order. `WSYNC` is not part of it: it is never recorded, because the frame's structure
-(its length and region split, which are compared) already says where every line ends. For each
-write that is recorded:
+(its length and region split, which are compared) already says where every line ends. The input is
+compared too: each frame's sticks, switches and fire buttons must be the same, because a press that
+does nothing leaves no write to show it was missing. For each write that is recorded:
 
 - **the register** must be the same;
 - **the value** must be the same where the hardware reads one. `RESP0`, `RESP1`, `RESM0`,

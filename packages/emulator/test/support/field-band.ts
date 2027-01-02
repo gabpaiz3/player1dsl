@@ -270,13 +270,14 @@ export function heldValues(frame: FrameResult, register: string): number[] {
 
 export interface FieldMismatch {
   /**
-   * `structure`, `record`, `deadline`, `clock`, `blank` -- as `compareGolden`.
+   * `input`, `structure`, `record`, `deadline`, `clock`, `blank` -- as `compareGolden`.
    * `render`   -- a drawn register holds a different value on some band line.
    * `state`    -- a register the band starts from differs.
    * `position` -- an object sits somewhere else, or something moves one in or
    *               after the band.
    */
   readonly kind:
+    | 'input'
     | 'structure'
     | 'record'
     | 'deadline'
