@@ -37,6 +37,8 @@ the name of any new test that proves one.
     shows that the game does: the playtester, the simulated players, and a look in Stella;
   - the old spelling is refused, with the new one in the hint. It never gets another meaning without a word.
 
+  `docs/language-changes.md` says which changes need this, and when the language gets versions.
+
 ## The ROM
 
 - **ROM-1** The same source and the same compiler give the same bytes. *(CI)*

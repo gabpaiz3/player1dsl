@@ -36,7 +36,7 @@ The art, name and layout are our own (ORIG-1).
 score, waves that get faster, and a game over when the lives run out or the swarm lands. **Sound** comes from
 [the sound design](2027-01-01-sound-design.md), which is built first, with a `when turret fires:` rule beside
 its `when frog hops:`. `gone` and `land` rules may hold `play` too. **Out, for now:** a bonus ship, more
-points for some rows, two players, animated raiders, an explosion, and more than one shot or bomb.
+points for some rows, two players, animated raiders, raiders that explode, and more than one shot or bomb.
 
 ## What the author writes
 
@@ -78,7 +78,7 @@ when egg hits barriers:
 
 when egg hits turret:
   lives ships -= 1
-  turret returns
+  turret returns after 45 frames as blast color orange
 
 when raiders are gone:
   raiders return faster
@@ -91,8 +91,9 @@ when ships run out:
   game over color red until joystick1 fires
 ```
 
-`moth`, `crab`, `beetle` and `cannon` are ordinary sprites that the author draws above the scene, as in every game
-today. The names are the author's own, and so are `space` and the colours, which come from a `palette`:
+`moth`, `crab`, `beetle`, `cannon` and `blast` are ordinary sprites that the author draws above the scene, as
+in every game today. The names are the author's own, and so are `space` and the colours, which come from a
+`palette`:
 
 ```p1
 sprite moth 8x8:
@@ -173,6 +174,19 @@ document then states them.
   next wave. A restart always makes them whole.
 - **The shot is drawn in the barriers' colour while it passes them.** The ball and the playfield have one colour
   register. `p1 check` says so (LANG-5).
+
+**`turret returns after N frames as ART color C`** (added 2027-01-02, approved by the user). `after` and what follows
+it are left out together, and then the ship is back at once. N is 1 to 120. ART is a sprite as the ship's is.
+
+- The shot and the bomb disappear at once. The rest of that frame's rules run as always.
+- For the next N frames nothing moves and no rule runs, as in a game that is over. The ship is drawn as ART, in C,
+  where it was hit. Sounds that are playing go on.
+- On the frame after those the ship stands at its declared x and every rule runs again. The button counts as held, so
+  a press from before or during the pause does not fire.
+- **If it was the last life**, the `run out` rule ends the game on that same frame. ART stays where the ship was, and
+  there is no pause to wait for.
+
+A raider that is hit just disappears. Six raiders share two objects, so one cannot look different from its row.
 
 **`when raiders are gone:`** and **`raiders return faster`.** On the frame after the last one is hit, a whole
 swarm stands at its starting place, and N is 4 less than before, but not below 8. Without `faster`, N stays.
@@ -302,6 +316,7 @@ them.
 - Below a swarm, anything but one score, of one or two digits, with a Y of at least 2 and an X of at most 134.
 - Anywhere, a two-digit score with an X above 134.
 - The lines of `every frame`, or the `hits` rules, in another order than the frame's.
+- `returns after` with a number of frames outside 1 to 120, or with only one of `as ART` and `color C`.
 - More than four barriers; `barriers lose one` outside a rule in which something hits them; `barriers return`
   outside a `gone` rule.
 - In a `when turret fires` rule, anything but `play`; a second such rule; one in a game where nothing fires.
@@ -347,5 +362,6 @@ lives, and waves that do not get faster.
 1. The swarm speeds up as it shrinks.
 2. Every raider is worth one point, and the score goes back to 00 after 99.
 3. Bombs fall from under the swarm, in a fixed pseudo-random order.
-4. A hit ship goes straight back to the middle. There is no explosion or pause.
+4. A hit ship explodes and the game stands still for a moment, where the author asks for it. The user asked for this
+   on 2027-01-02. The draft had neither.
 5. The swarm landing ends the game, however many lives are left.
