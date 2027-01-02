@@ -56,6 +56,8 @@ channel 0. The name may also be a sprite's or an actor's: only `play` uses it.
   P + (Q − P) × *i* / (N − 1), rounded to the nearest whole number, and halves rounded up.
 - **`V`** is 1 to 15. **`fading`** starts at V and falls evenly. Frame *i* has V × (N − *i*) / N, rounded up, so the
   last frame can still be heard.
+- Both are worked out in whole numbers, multiplying before dividing. What is rounded is the pitch itself, not the
+  change in it.
 - **`N`** is 1 to 60. There are 60 frames in a second.
 
 **`play NAME`** is an action for the rules that fire on an event: `hits`, `touches`, `reaches`, `hops` and `run out`.
@@ -63,18 +65,20 @@ channel 0. The name may also be a sprite's or an actor's: only `play` uses it.
 - The frame in which it runs is the sound's first.
 - **It cuts off whatever its channel is playing,** the same sound included, which starts again. The other channel
   plays on.
-- If two rules play on one channel in one frame, the later one is heard. So a hop into the goal plays
-  `crossed`, whichever channel each is on.
+- A rule may play one sound on each channel. Two on one channel are refused, since the first could never be heard.
+- If two *rules* play on one channel in one frame, the later one is heard. On different channels both are. So a hop
+  into the goal plays `hop` and `crossed` together above, and only `crossed` if both were on channel 0.
 
 **`when CROSSER hops:`** is a new rule for a lanes game. It runs on each frame that a hop moves the crosser. A
 press that moves it nowhere, at an edge or with the stick still held, does not count. It comes after
-`every frame` and before `touches`. For now it holds only `play`, because `returns` there would undo every hop.
+`every frame` and before `reaches`. So a hop into the goal counts, though the frog is then sent back. For now it holds only `play`, because `returns` there would undo every hop.
 
 **In a `run out` rule, `play` may stand before `game over`.** So a game can have a sound for its end.
 
 **What happens at the end of a game.** Sounds already playing finish, though everything else has stopped.
 Otherwise the last splat would drone until fire is pressed. Starting a new game silences both channels, before
-that frame's rules.
+that frame's rules. SPEC 4.3 says that nothing changes while a game is over, and lists what a restart puts back.
+Phase 1 adds sound to both.
 
 ## Approaches considered
 
@@ -107,14 +111,14 @@ that frame's rules.
 
 | | Estimate, *derived* | Limit |
 |---|---|---|
-| Each channel used | 1 line of overscan, about 40 cycles | 30 lines; the games use few |
-| `play` | 5 cycles in its rule | 76 a line |
-| `when frog hops` | 1 line of vertical blank | 37 |
-| RAM | 1 byte for each channel used, and 1 for `hops` | 93 to 106 free |
-| ROM | 3 bytes a frame of sound | 720 bytes, from the limit below |
+| Each channel used | 1 line of overscan, about 40 cycles | 29 lines; the games use 2, 2 and 1 (*measured*) |
+| `play` | 5 cycles in its rule | 76 a line. `rally`'s miss rules reach 73 (*measured*, with a 5-cycle store in its place) |
+| `when frog hops` | 1 line of vertical blank, and a flag that the hop clears and sets: about 3, 10 and 10 cycles more in its three parts | 37 lines; `frog-crossing` uses 19 (*measured*). 76 a line; the parts are at 49, 60 and 50 |
+| RAM | 1 byte for each channel used, and 1 for `hops` | 93 to 106 free (*measured*) |
+| ROM | 3 bytes a frame of sound, and the code that plays it | 720 bytes for the sounds, from the limit below. At least 2,511 are free (*measured*) |
 
-**All the sounds of a game together may last 240 frames, which is four seconds.** That is what one byte can
-count, with room to spare. The three games below use less than a third of it each.
+**All the sounds of a game together may last 240 frames, which is four seconds.** One byte
+counts them, so a sound's end is marked on its last frame and takes no entry of its own. The three games below use less than a third of it each.
 
 A game with no sounds has no code, no byte and no write from any of this, so its ROM does not change (ROM-2).
 A `--static` build runs no rules, so it is silent.
@@ -136,17 +140,27 @@ These are starting points. **Whether a sound is good is settled by the user's ea
 
 Nothing else about the games changes: not their rules, their pictures or their speed.
 
-**`tank-arena` needs care.** Its main test holds the compiled game to a hand-written ROM, every hardware write
-for ninety frames, and that ROM is silent. So the game as it is today is kept as a fixture,
-`tests/fixtures/p1/tank-arena-silent.p1`, and the comparison moves to that, whole. The other way is to leave
-sound out of the comparison, and a filter that grows is how such a test stops meaning anything. The hand-written
-ROM and its golden do not change. A test holds the fixture to the example with its sounds taken out, so the two
-cannot drift apart.
+**What the tests need.** Many of them read these three games, and some need them silent.
+
+- **`tank-arena` as it is today is kept** as `tests/fixtures/p1/tank-arena-silent.p1`. Three tests hold the compiled
+  game to a hand-written ROM, every hardware write, and that ROM is silent. The two that build the whole game,
+  `rules-behaviour` and `golden-strobes`, move to the fixture. `static-build` stays, because a static build
+  writes nothing to the sound registers. The other way is to leave sound out of the comparison, and a filter that
+  grows is how such a test stops meaning anything.
+- The fixture joins the ROM manifest and the DASM comparison, and its ROM must be today's `tank-arena` byte for
+  byte. A test holds it to the example with its sounds taken out, so the two cannot drift apart.
+- **`rally-surface.p1` and `frog-lives.p1` gain the same sounds as their games**, because tests hold each pair to the
+  same ROM.
+- Some test helpers take an example and strip its rules, which would leave sounds that nothing plays. Those get a
+  silent source.
+- **Phase 4's plan lists every test that reads an example, and what happens to each**, before any is changed. The
+  hand-written ROM and its golden do not change.
 
 ## Refused, each with a message that says what to write
 
 - A kind that is not one of the five words, or a number outside its range.
-- `to` on a line of one frame, which has nowhere to slide.
+- `to` or `fading` on a line of one frame, where neither can do anything.
+- Two sounds on one channel in one rule.
 - More than 240 frames of sound, with the count in the message.
 - `play` with a name that is no sound; a sound that nothing plays; two sounds with one name.
 - `play` in `every frame`, where it would start again on each frame and never get past its first.
@@ -155,7 +169,8 @@ cannot drift apart.
 
 ## One rule this loosens, which needs your yes
 
-**A `run out` rule may hold `play` as well as `game over`.** Today it holds exactly one action (`E249`).
+**A `run out` rule may hold `play` as well as `game over`.** Today it holds exactly one action (`E249`), and
+its messages say so.
 
 Nothing an author can write today changes its meaning. SPEC 4.5's sketch of sound was never built, and is replaced.
 
@@ -178,7 +193,7 @@ Each phase is one branch with an independent review.
 
 | # | Phase |
 |---|---|
-| 1 | Parser, `p1 fmt`, checker and game IR, with every refusal above. `p1 build` refuses sound until phase 2. SPEC 4.3 and 4.5 |
+| 1 | Parser, `p1 fmt`, checker and game IR, with every refusal above. `p1 build` refuses sound until phase 2. SPEC 4.3 and 4.5. `E249`'s wording changes, and a test with it, so this phase gets a test audit |
 | 2 | Building it: the tables, the player, `hops`, and sound through a game over and a restart. Known-positives: a sound that stops with the rules, one that lasts a frame too long, a restart that keeps a sound |
 | 3 | The playtester and the variants, from this document, by someone who has not seen phase 2. It can run beside phase 2 |
 | 4 | The three games, the silent `tank-arena` fixture, and new goldens for `rally` and `frog-crossing`, after the user has listened. Existing tests change here, so it gets a test audit |
