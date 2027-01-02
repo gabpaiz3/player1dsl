@@ -499,10 +499,8 @@ describe('hops', () => {
     const run = hops(times(30, UP), START, { settle: 0 });
     expect(run.mismatches).toEqual([]);
     expect(run.states.map((s) => s.lane)).toEqual(times(30, 9));
-    // Frames 1 and 2 are the start-up's: the first is cut short by reset, and
-    // the second runs with VBLANK never set (3/0/229/30), as
-    // frame-timing.test.ts finds. Every frame after them is 262.
-    expect(run.play.long().filter((l) => !/^frame [12]:/.test(l))).toEqual([]);
+    // Frame 1 is the reset's, cut short. Every frame after it is 262.
+    expect(run.play.long().filter((l) => !/^frame 1:/.test(l))).toEqual([]);
   });
 
   /**

@@ -33,7 +33,7 @@ function borderless(edit: (source: string) => string = (s) => s): string {
 
 function frameOf(rom: Uint8Array) {
   const machine = new Machine(rom);
-  machine.runFrame(); // reset's partial frame, which never set VBLANK
+  machine.runFrame(); // reset's partial frame
   machine.runFrame();
   return machine.runFrame({ trace: true });
 }

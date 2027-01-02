@@ -52,8 +52,8 @@ class Run {
     this.source = result.source;
     this.symbols = assembleSource(result.source, 'rally-rules.asm').symbols;
     this.machine = new Machine(result.rom);
-    // Frame 0 is cut short by reset and frame 1 starts with VBLANK never set:
-    // steady state is frame 2 on, as frame-timing.test.ts finds. Not recorded.
+    // Frame 0 is cut short by reset. Frame 1 is a whole one, and the rules run
+    // in it; neither is recorded.
     this.machine.runFrame();
     this.machine.runFrame();
   }

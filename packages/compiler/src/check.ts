@@ -163,6 +163,7 @@ class Checker {
   check(program: Program): GameIr {
     let title = '';
     let target: 'ntsc' = 'ntsc';
+    let cartridgeSpan: Span = program.span;
     const palette = new Map<string, number>();
     const sprites: SpriteIr[] = [];
     let scene: SceneDecl | null = null;
@@ -188,6 +189,7 @@ class Checker {
           } else target = 'ntsc';
           break;
         case 'cartridge':
+          cartridgeSpan = decl.span;
           if (decl.size !== '4k') {
             this.report(
               'E211',
@@ -353,6 +355,7 @@ class Checker {
       title,
       target,
       cartridge: '4k',
+      cartridgeSpan,
       sprites,
       scene: sceneIr,
       everyFrame,
@@ -655,7 +658,8 @@ class Checker {
         'a TIA player object is exactly 8 pixels wide',
       );
     }
-    return { name: decl.name, width: decl.width, height: decl.height, rows: decl.rows };
+    const { name, width, height, rows, span } = decl;
+    return { name, width, height, rows, span };
   }
 
   private colour(

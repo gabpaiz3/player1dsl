@@ -13,6 +13,7 @@ import {
   buildLedger,
   check,
   checkLayout,
+  checkRomSize,
   formatLedger,
   holderName,
   kernelObjects,
@@ -199,6 +200,7 @@ export async function run(argv: readonly string[]): Promise<number> {
     // is needed here.
     const ledger = buildLedger(ir_layout);
     checkLayout(ir, ir_layout, ledger);
+    checkRomSize(ir);
     console.log('');
     console.log(formatLedger(ledger));
 

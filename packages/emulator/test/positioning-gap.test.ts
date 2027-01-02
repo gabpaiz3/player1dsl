@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { Machine } from '../src/index.ts';
 import { registerName } from '../src/trace.ts';
 import { drawn } from './support/drawn.ts';
+import { patchOnce } from './support/lane-play.ts';
 import { fixtureSource, ROM_SOURCES, romFor } from './support/roms.ts';
 
 const HMOVE = 0x2a;
@@ -115,24 +116,66 @@ describe('positioning lands each tank where its x says, at every x', () => {
     'the hand-written reference kernel': () => romFor('tank-arena'),
   };
 
+  /** Every tank that is not at its x + 3, over every x. */
+  function misplaced(rom: Uint8Array): string[] {
+    const machine = new Machine(rom);
+    machine.runFrame();
+    machine.runFrame();
+    const wrong: string[] = [];
+    for (let x = 0; x < 160; x++) {
+      machine.riot.ram[TANK0_X] = x;
+      machine.riot.ram[TANK1_X] = (x + 77) % 160; // a different iteration count
+      machine.runFrame();
+      const p0 = machine.tia.objects.p0;
+      const p1 = machine.tia.objects.p1;
+      if (p0 !== (x + 3) % 160) wrong.push(`tank0 x=${x} at ${p0}`);
+      if (p1 !== (((x + 77) % 160) + 3) % 160) wrong.push(`tank1 x=${(x + 77) % 160} at ${p1}`);
+    }
+    return wrong;
+  }
+
   for (const [name, rom] of Object.entries(roms)) {
     it(name, () => {
-      const machine = new Machine(rom());
-      machine.runFrame();
-      machine.runFrame();
-      const wrong: string[] = [];
-      for (let x = 0; x < 160; x++) {
-        machine.riot.ram[TANK0_X] = x;
-        machine.riot.ram[TANK1_X] = (x + 77) % 160; // a different iteration count
-        machine.runFrame();
-        const p0 = machine.tia.objects.p0;
-        const p1 = machine.tia.objects.p1;
-        if (p0 !== (x + 3) % 160) wrong.push(`tank0 x=${x} at ${p0}`);
-        if (p1 !== (((x + 77) % 160) + 3) % 160) wrong.push(`tank1 x=${(x + 77) % 160} at ${p1}`);
-      }
-      expect(wrong.slice(0, 6)).toEqual([]);
+      expect(misplaced(rom()).slice(0, 6)).toEqual([]);
     });
   }
+
+  /**
+   * Whether the compiled tank-arena notices a lost `align 16` depends on where its code
+   * happens to land: six bytes more of reset moved the loop off a page boundary, and it
+   * stopped noticing. So here the alignment is taken out and the loop is put on a page
+   * boundary, wherever the code before it ends. The control is the same loop, as
+   * unaligned, four bytes short of crossing.
+   */
+  it('TRUTH-5: known positive, the compiled tank-arena with its divide loop across a page', () => {
+    const { source } = build(compiled(SOURCE));
+    const unaligned = (padding: number) => {
+      const text = patchOnce(
+        source,
+        '    align 16\nPosObjectX subroutine',
+        `${padding > 0 ? `    ds ${padding}\n` : ''}PosObjectX subroutine`,
+      );
+      const { rom, symbols } = assembleSource(text, 'unaligned.asm');
+      const divide = symbols.get('PosObjectX.divide');
+      if (divide === undefined) throw new Error('no PosObjectX.divide symbol');
+      // The branch is two bytes in, and falls through to .divide + 4.
+      return { rom, divide, crosses: divide >> 8 !== (divide + 4) >> 8 };
+    };
+    const { divide } = unaligned(0);
+    const ending = (low: number) => unaligned((low - divide) & 0xff);
+
+    const safe = ending(0xf8);
+    expect([safe.divide & 0xff, safe.crosses]).toEqual([0xf8, false]);
+    expect(misplaced(safe.rom)).toEqual([]);
+
+    const across = ending(0xfc);
+    expect([across.divide & 0xff, across.crosses]).toEqual([0xfc, true]);
+    // 3 pixels right for each time the branch is taken: none at 0, one from x = 15.
+    const wrong = misplaced(across.rom);
+    expect(wrong).not.toContainEqual(expect.stringMatching(/^tank0 x=\d at /));
+    expect(wrong).toContain('tank0 x=15 at 21');
+    expect(wrong).toContain('tank0 x=30 at 39');
+  });
 
   /**
    * Rally's three, at every x its bounds allow. Not past 149: PosObjectX spends
