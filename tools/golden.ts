@@ -171,6 +171,8 @@ export interface GoldenOptions {
   /** Rally's frames, and frog-crossing's, if the caller has them already or makes them. */
   readonly rallyFrames?: Frames;
   readonly frogFrames?: Frames;
+  /** What tank-arena's reference is played with: its committed script by default. */
+  readonly tankScript?: InputScript;
   readonly log?: (line: string) => void;
   readonly error?: (line: string) => void;
 }
@@ -228,9 +230,10 @@ function checkOrRecord(job: Job): Outcome {
     return uncheckable(`${golden.source}, played with ${golden.input}`, messageOf(cause));
   }
 
-  const self = compareGolden(frames, frames);
-  if (self.length > 0) {
-    const why = `${golden.name} fails against itself: ${self[0]?.detail}`;
+  // No frames would match an emptied trace, and call it unchanged.
+  const [late] = compareGolden(frames, frames);
+  if (late || frames.length === 0) {
+    const why = `${golden.name} ${late ? `fails against itself: ${late.detail}` : 'plays no frames'}`;
     if (record) throw new Error(why);
     return uncheckable(golden.source, why);
   }
@@ -268,7 +271,7 @@ function checkOrRecord(job: Job): Outcome {
     return refuse(
       `still differs: ${firstLine(where)}`,
       pressed
-        ? `The trace or ${golden.input} has changed, not the compiler. First of ${found.length}:`
+        ? `The trace or ${golden.input} has changed, not the compiler. First of ${found.length}; others may have another cause:`
         : `The compiler no longer does what it recorded. First of ${found.length}:`,
       `  ${where}`,
       'Find out why before anything else. If the change is intended, read docs/testing.md,',
@@ -354,9 +357,11 @@ export function runGolden(options: GoldenOptions): number {
   // short by reset code and frame 1 begins with VBLANK never having been set, so
   // its blanked lines misclassify as visible. Frame 2 on is steady state -- the
   // same reason frame-timing.test.ts discards two.
-  const tankScript = JSON.parse(readFileSync(`${root}${TANK_INPUT}`, 'utf8')) as InputScript;
+  const tankScript =
+    options.tankScript ?? (JSON.parse(readFileSync(`${root}${TANK_INPUT}`, 'utf8')) as InputScript);
   const { rom } = assemble(`${root}${TANK_SOURCE}`, { includeDirs: [`${root}kernels/include`] });
   const tankFrames = [...playScript(rom, tankScript)].map((f) => f.golden);
+  if (tankFrames.length === 0) throw new Error(`${TANK_INPUT} plays no frames`);
   const tankPath = join(dir, 'tank-arena.trace');
   const tankText = serialiseGolden(tankFrames, {
     rom: TANK_SOURCE,
