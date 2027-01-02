@@ -51,14 +51,19 @@ wants more detail than the prompt carries.
 > and was opened as #53 at the end of 2026-12-20, for review and a Stella check. C2 (no HUD) is
 > planned and must land before G. D (movement and hops), E, F (the playtester for lanes) and G
 > (SPEC) follow. `docs/session-logs/2026-12-20.md` has phase A's shared-state names.
-> *Since then:* C to F are merged, and the user played E in Stella. G waits for the lives work below.
+> *Since then:* C to G are merged, and the user played E in Stella.
 >
 > **Lives and a game over** (`docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md`, plan
 > beside the others): `examples/frog-crossing` has three lives in place of its squash counter, and a
 > red bar and a stopped picture when they are gone, until fire is pressed. The two-counter game is
 > `tests/fixtures/p1/frog-crossing-surface.p1`, which the long tests play because it never ends. The
 > playtester plays games with lives to their end and through a restart. All five phases are done, and the
-> user played the new `frog-crossing` in Stella on 2027-01-01. Lane crossing's phase G is next.
+> user played the new `frog-crossing` in Stella on 2027-01-01. Lane crossing's phase G is done too, and
+> lane crossing is the first genre to pass all five checks: the five-genres design has the table.
+>
+> **Next: the fixed shooter.** The user asked for its design on 2027-01-01. Look first at what the
+> language and the kernels can already do, take the real choices to the user, and build nothing until
+> the design is approved.
 >
 > **Open with the user:** whether to turn on CodeQL. Ask; do not change repository settings without a
 > yes. Branch protection for `main` is on: a pull request and the three CI checks.
@@ -305,7 +310,7 @@ wants more detail than the prompt carries.
 | `packages/compiler` | Checker, game IR, one RAM allocator, layout IR, line ledger and its hard gate, rule lowering, the vertical-blank cycle budget, `build(game, { static })` |
 | `packages/playtest` | Plays a compiled ROM beside an independent interpreter of its `.p1` and compares every frame. `npm run playtest` |
 | `packages/cli` | `p1 check`, `p1 fmt`, `p1 build` (with and without `--static`) |
-| `tests/goldens/` | Two TIA-write goldens and the input scripts that drive them: 90 frames of tank-arena's hand-written reference ROM, and 521 frames of rally as the compiler builds it |
+| `tests/goldens/` | Three TIA-write goldens and the input scripts that drive them: 90 frames of tank-arena's hand-written reference ROM, and 521 frames of rally and 199 of frog-crossing as the compiler builds them |
 | `tests/fixtures/timing/` | Nine diagnostic ROMs, each isolating one mechanism |
 | `tests/fixtures/kernels/` | Six kernel-shape fixtures: three measured before the catalog vocabulary was committed, and `rally`'s three from phase B (shapes (a) and (b), and the n = 3 boundary with separated calls) |
 | `tests/fixtures/tia/` | Thirteen diagnostic ROMs for the object model: double HMOVE, strobe landings, collisions, the landing-sweep instrument, the ball in vertical blank |
