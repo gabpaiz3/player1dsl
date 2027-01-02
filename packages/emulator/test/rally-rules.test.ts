@@ -3,6 +3,7 @@ import { assembleSource } from '@player1dsl/assembler';
 import { build, check } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
+import { silent } from '../../compiler/test/support/silent.ts';
 import { Machine } from '../src/index.ts';
 
 /**
@@ -27,7 +28,7 @@ const surface = () => readFileSync(SURFACE, 'utf8');
 
 /** The surface with its rules replaced, after asserting the rules are there to replace. */
 function withRules(rules: string): string {
-  const text = surface();
+  const text = silent(surface());
   expect(text).toContain('\nevery frame:\n  paddle0 moves vertically');
   return text.replace(/\nevery frame:[\s\S]*$/, `\n${rules}`);
 }

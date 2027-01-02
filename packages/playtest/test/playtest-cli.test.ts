@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { SILENT_TANK, silent } from '../../compiler/test/support/silent.ts';
 import { compile, playtest } from '../src/index.ts';
 import { edited, TANK } from './support/playtest-corpus.ts';
 import { FROG_LIVES } from './support/playtest-lives.ts';
@@ -29,7 +30,7 @@ describe('the command line', () => {
     const { code, text } = run(['--frames', '1', TANK], (source, file) => {
       const rules = source.indexOf('every frame:');
       expect(rules).toBeGreaterThan(0);
-      return compile(source.slice(0, rules), file);
+      return compile(silent(source.slice(0, rules)), file);
     });
     expect([code, text]).toEqual([0, 'Tank Arena: 1 frames agree, seeds 1 to 1']);
   });
@@ -50,7 +51,7 @@ describe('the command line', () => {
   it('plays the whole corpus when no file is named', () => {
     // One frame of a still tank for each: the soaks play the games themselves.
     const named: string[] = [];
-    const tank = readFileSync(TANK, 'utf8');
+    const tank = readFileSync(SILENT_TANK, 'utf8');
     const still = compile(tank.slice(0, tank.indexOf('every frame:')), TANK);
     const { code, text } = run(['--frames', '1'], (source, file) => {
       expect(source).toBe(readFileSync(file, 'utf8'));

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { SILENT_TANK, silent } from '../../compiler/test/support/silent.ts';
 import {
   compile,
   flatten,
@@ -25,7 +26,6 @@ import {
   SOAK_FRAMES,
   SOAK_SEED,
   SOAK_TIMEOUT,
-  TANK,
 } from './support/playtest-corpus.ts';
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -51,12 +51,13 @@ const planned = (subject: Subject) =>
  * do their playtest plans). These digests were printed by running this file on the
  * unmodified playtester, at `d962eb7` (whose `packages/` are `20e68ae`'s), before lane crossing phase F changed any of
  * `packages/playtest/src`: the same runs from the same seed, and the same events.
+ * Both games were silent then, and are read so here.
  */
 describe('tank-arena and rally play as they did before lanes', () => {
   it.each([
     [
       'tank-arena',
-      TANK,
+      SILENT_TANK,
       '3fdf7988377d4a14621d5592258593eb873c93d441a6fd746c09fc3b7cb94525',
       'a068033e9df8c418e14111eba9611df25427ecfca48b7abeca8928ef200e221e',
     ],
@@ -69,7 +70,7 @@ describe('tank-arena and rally play as they did before lanes', () => {
   ])(
     '%s: the same plan and the same events from seed 1',
     (_, file, plannedDigest, eventsDigest) => {
-      const subject = compileFile(file);
+      const subject = compile(silent(readFileSync(file, 'utf8')), file);
       const result = soak(subject, SOAK_SEED, SOAK_FRAMES);
       expect(result.failure).toBeNull();
       const events = JSON.stringify([...result.events].sort());

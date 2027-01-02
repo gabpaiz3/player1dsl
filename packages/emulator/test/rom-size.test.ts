@@ -3,6 +3,7 @@ import { assembleSource, OverrunError } from '@player1dsl/assembler';
 import { build, check, checkRomSize, tooBig } from '@player1dsl/compiler';
 import { type Diagnostic, P1Error, parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
+import { SILENT_TANK, silent } from '../../compiler/test/support/silent.ts';
 import { Machine, TIA_WRITE_NAMES } from '../src/index.ts';
 import { patchOnce } from './support/lane-play.ts';
 
@@ -17,11 +18,13 @@ import { patchOnce } from './support/lane-play.ts';
  *
  * The sizes are made with sprites nothing draws, a byte for each row: every sprite an
  * author declares is put in the ROM. How much room there is comes from the assembled
- * program's own symbols, so these tests do not move with the compiler's output.
+ * program's own symbols, so these tests do not move with the compiler's output. Nothing
+ * may come after the art, so the games it is added to are silent: sound's tables would.
  */
-const TANKS = readFileSync('examples/tank-arena/tank-arena.p1', 'utf8');
+const TANKS = readFileSync(SILENT_TANK, 'utf8');
 const RALLY = readFileSync('examples/rally/rally.p1', 'utf8');
 const FROGS = readFileSync('examples/frog-crossing/frog-crossing.p1', 'utf8');
+const QUIET_RALLY = silent(RALLY);
 const VECTORS = 0xfffc;
 
 const sprite = (name: string, rows: number) =>
@@ -142,8 +145,13 @@ describe('LANG-2: a game too big for the cartridge is E519', () => {
     // `--static` puts no rule in the ROM, so removing one would not help.
     ['tank-arena', TANKS, true, 'use fewer bands, or shorten a sprite'],
     // Its puck is the ball. The paddle is 16 rows, which give a byte each.
-    ['rally', RALLY, false, 'use fewer bands, or remove rules or actions, or shorten a sprite'],
-    ['rally', RALLY, true, 'use fewer bands, or shorten a sprite'],
+    [
+      'rally',
+      QUIET_RALLY,
+      false,
+      'use fewer bands, or remove rules or actions, or shorten a sprite',
+    ],
+    ['rally', QUIET_RALLY, true, 'use fewer bands, or shorten a sprite'],
   ])('points at the cartridge when every sprite is drawn (%s, case %#)', (_, text, still, ways) => {
     const overrun = new OverrunError(0xf000, 0x10010, VECTORS, 'big.asm', 1);
     const found = tooBig(check(parse(text, 'big.p1')), overrun, still);
@@ -275,7 +283,7 @@ describe('a game whose last table is on a page of its own', () => {
     ['when puck hits paddle0:\n', '  score p0 += 1\n'],
     ['when puck hits paddle1:\n', '  score p1 += 1\n'],
     ['when puck touches field top or bottom:\n', '  score p0 += 1\n'],
-  ].reduce((text, [rule = '', line = '']) => patchOnce(text, rule, rule + line), RALLY);
+  ].reduce((text, [rule = '', line = '']) => patchOnce(text, rule, rule + line), QUIET_RALLY);
   /** The review's art: 23 sprites of 100 rows, and one of 80, or of `last`. */
   const big = (last: number) => {
     const rows = [...Array<number>(23).fill(100), last];

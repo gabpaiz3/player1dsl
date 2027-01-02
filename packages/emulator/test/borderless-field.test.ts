@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { build, buildStatic, check } from '@player1dsl/compiler';
 import { P1Error, parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
+import { SILENT_TANK } from '../../compiler/test/support/silent.ts';
 import { Machine } from '../src/index.ts';
 import { registerName } from '../src/trace.ts';
 
@@ -21,7 +22,8 @@ import { registerName } from '../src/trace.ts';
  * Each case here was watched fail that way before the decomposition was fixed.
  */
 
-const SOURCE = 'examples/tank-arena/tank-arena.p1';
+/** Silent, for the scenes here that take its rules out. */
+const SOURCE = SILENT_TANK;
 const PLAYFIELD = '    playfield border thickness 8, mode reflect, color walls\n';
 
 /** tank-arena with its playfield removed, after asserting the text is there. */

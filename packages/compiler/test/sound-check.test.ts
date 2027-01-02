@@ -12,6 +12,7 @@ import {
   type PlayRule,
 } from '../src/index.ts';
 import { edit, read } from './support/lane-scenes.ts';
+import { silent } from './support/silent.ts';
 
 /**
  * Sound in the game IR, and every refusal (docs/superpowers/specs/2027-01-01-sound-design.md).
@@ -24,11 +25,6 @@ const LANES = read('tests/fixtures/p1/sounds.p1');
 const FIELD = read('tests/fixtures/p1/sounds-field.p1');
 
 /** The same game without a sound in it. */
-const silent = (text: string) =>
-  text
-    .replace(/\nsound \w+[^\n]*:\n(?: {2}[^\n]*\n)+/g, '')
-    .replace(/ {2}play \w+\n/g, '')
-    .replace(/\nwhen \w+ hops:\n/g, '');
 const QUIET = silent(LANES);
 
 /** What `p1 check` runs, the size of the ROM included. */

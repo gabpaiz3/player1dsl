@@ -3,6 +3,7 @@ import { assembleSource } from '@player1dsl/assembler';
 import { build, check, DEFAULT_STACK_RESERVED } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
+import { SILENT_TANK } from '../../compiler/test/support/silent.ts';
 import {
   compareGolden,
   expandScript,
@@ -21,8 +22,8 @@ const J0_UP = 0x10;
 const J0_DOWN = 0x20;
 
 /** The COMPILED ROM, which is the thing under test here. */
-function compiled(): Uint8Array {
-  return build(check(parse(readFileSync(SOURCE, 'utf8'), SOURCE))).rom;
+function compiled(path = SOURCE): Uint8Array {
+  return build(check(parse(readFileSync(path, 'utf8'), path))).rom;
 }
 
 /**
@@ -156,6 +157,9 @@ describe('the compiled ROM scores the way the language promises', () => {
  * every TIA write, in order, for ninety frames, including the score changing
  * on contact. Not a static scene -- a game that reads two joysticks, clamps
  * four bounds, latches a collision and debounces it.
+ *
+ * The game without its sounds, because the hand-written ROM has none. silent.test.ts
+ * holds it to the example.
  */
 describe('the compiled ROM against the reference kernel', () => {
   it('reproduces all ninety golden frames', () => {
@@ -164,7 +168,7 @@ describe('the compiled ROM against the reference kernel', () => {
     ) as InputScript;
     const golden = parseGolden(readFileSync('tests/goldens/tank-arena.trace', 'utf8'));
 
-    const machine = new Machine(compiled());
+    const machine = new Machine(compiled(SILENT_TANK));
     for (let i = 0; i < script.settleFrames; i += 1) machine.runFrame();
     const ours = expandScript(script).map((swcha, index) =>
       toGoldenFrame(index, swcha, SWCHB_IDLE, machine.runFrame({ swcha, trace: true })),

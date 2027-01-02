@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { GameIr } from '@player1dsl/compiler';
 import { expect } from 'vitest';
+import { readSilent, SILENT_TANK } from '../../../compiler/test/support/silent.ts';
 import { compile, type Subject } from '../../src/index.ts';
 
 /**
@@ -51,7 +52,7 @@ export function compileRallyScoringThree(mutate?: Mutate): Subject {
  */
 export function compileRallyHeldLeft(mutate?: Mutate): Subject {
   const point = /(field left:\n {2}score p1 \+= 1\n) {2}puck\.x = \d+\n/;
-  const text = readFileSync(RALLY, 'utf8');
+  const text = readSilent(RALLY);
   expect(text).toMatch(point);
   return compile(text.replace(point, '$1'), RALLY, mutate);
 }
@@ -73,7 +74,7 @@ export function compileTankOneTread(mutate?: Mutate): Subject {
  * clears the latches between the bands, which is what makes it right.
  */
 export function compileTwoBands(mutate: Mutate = (source) => source): Subject {
-  const tank = readFileSync(TANK, 'utf8');
+  const tank = readFileSync(SILENT_TANK, 'utf8');
   const field = tank.indexOf('  # No height');
   expect(field).toBeGreaterThan(0);
   const text = `${tank.slice(0, field)}

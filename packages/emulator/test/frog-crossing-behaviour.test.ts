@@ -3,6 +3,7 @@ import { assembleSource } from '@player1dsl/assembler';
 import { type BuildResult, build, check } from '@player1dsl/compiler';
 import { parse } from '@player1dsl/parser';
 import { describe, expect, it } from 'vitest';
+import { silent } from '../../compiler/test/support/silent.ts';
 import {
   expandInputs,
   type FrameResult,
@@ -189,13 +190,14 @@ describe('the example and its fixtures', () => {
     ] as const;
     const edited = edits.reduce((text, [from, to]) => patchOnce(text, from, to), body(TEXT));
     expect(edited).toContain('lanes road:');
-    expect(body(EXAMPLE_TEXT)).toBe(edited);
+    expect(body(silent(EXAMPLE_TEXT))).toBe(edited);
   });
 
   it('known-positive: lane 5 at speed 2 compiles to assembly that differs, at its traffic comment', () => {
-    expect(EXAMPLE_TEXT.split('speed 3')).toHaveLength(2);
-    const lines = compile(EXAMPLE_TEXT.replace('speed 3', 'speed 2')).source.split('\n');
-    const ours = compile(EXAMPLE_TEXT).source.split('\n');
+    const text = silent(EXAMPLE_TEXT);
+    expect(text.split('speed 3')).toHaveLength(2);
+    const lines = compile(text.replace('speed 3', 'speed 2')).source.split('\n');
+    const ours = compile(text).source.split('\n');
     const at = lines.findIndex((line, i) => line !== ours[i]);
     expect(at).toBe(187);
     expect([ours[at], lines[at]]).toEqual([

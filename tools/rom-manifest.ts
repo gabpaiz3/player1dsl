@@ -95,6 +95,11 @@ export const CASES: readonly RomCase[] = [
     example: 'tests/fixtures/p1/lives/frog-lives-digit.p1',
     static: true,
   },
+  {
+    name: 'tank-arena-silent.bin',
+    example: 'tests/fixtures/p1/tank-arena-silent.p1',
+    static: false,
+  },
   { name: 'rally-lives.bin', example: 'tests/fixtures/p1/lives/rally-lives.p1', static: false },
   {
     name: 'rally-lives.static.bin',
