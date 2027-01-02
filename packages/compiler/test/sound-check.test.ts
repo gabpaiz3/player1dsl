@@ -782,6 +782,19 @@ function soundWrites(rom: Uint8Array): number {
     .filter(({ register }) => registerName(register).startsWith('AUD')).length;
 }
 
+/**
+ * Whether a channel is ever louder than 0 in 300 frames, with both sticks up for every other ten:
+ * the frog hops, and the puck is missed. The writes alone do not say, as a silent channel makes them too.
+ */
+function isHeard(rom: Uint8Array): boolean {
+  const machine = new Machine(rom);
+  machine.runFrame();
+  const sticks = (i: number) => (i % 20 < 10 ? 0xff : 0xee);
+  return Array.from({ length: 300 }, (_, i) => machine.runFrame({ trace: true, swcha: sticks(i) }))
+    .flatMap((frame) => frame.writes ?? [])
+    .some(({ register, value }) => /^AUDV/.test(registerName(register)) && (value & 0x0f) > 0);
+}
+
 describe('sound is built, and E708 if its forms do not match', () => {
   const builds = (text: string, still: boolean) =>
     refusals(() => build(checked(text), { static: still }));
@@ -796,6 +809,7 @@ describe('sound is built, and E708 if its forms do not match', () => {
       const { rom } = build(checked(text), { static: still });
       expect(rom).toHaveLength(4096);
       expect(soundWrites(rom)).toBe(still ? 0 : 20 * each);
+      expect(isHeard(rom)).toBe(!still);
     }
   });
 
