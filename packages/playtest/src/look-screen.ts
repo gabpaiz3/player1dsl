@@ -89,8 +89,10 @@ const COMB = 8;
 /**
  * A copy that starts on one of this many pixels at the left began on the line before. MEASURED
  * against Stella 7.0c, for both players and not for the missiles or the ball: one that starts on
- * pixel 4 had begun, and one on 5 had not. docs/kernel-measurements.md, "A size changed as a copy
- * begins".
+ * pixel 4 had begun, and one on 5 had not. That is ONLY for a line with no HMOVE. An HMOVE moves
+ * the copies on in horizontal blank, so that ones further along have begun too, and how far along
+ * depends on the motion and on when the size is stored. So no number is used there, and every
+ * change is refused: `judgeCombs`. docs/kernel-measurements.md, "A size changed as a copy begins".
  */
 const BEGUN_BEFORE = 5;
 
@@ -143,6 +145,8 @@ export class Screen {
   private strobed = { line: -1, objects: 0 };
   /** What a size register held before it was changed, until the next line is drawn. */
   private readonly resized = new Map<number, number>();
+  /** The size registers changed for the line being drawn: in its blank, on it, or late on the last. */
+  private changed = new Set<number>();
 
   constructor(rom: Uint8Array) {
     this.machine = new Machine(rom);
@@ -220,6 +224,7 @@ export class Screen {
     if (SHAPES.includes(register) && value !== was) {
       if (!inBlank && !tia.vblank) throw this.not(`changes ${name} outside horizontal blank`);
       if (!this.resized.has(register)) this.resized.set(register, was);
+      this.changed.add(register);
     }
 
     const now = tia.scanline * CLOCKS_A_LINE + tia.colorClock;
@@ -271,6 +276,7 @@ export class Screen {
       throw this.not('places an object and draws it further along');
     }
     if (pixel === 0) this.judgeWraps();
+    this.judgeCombs();
 
     const { line } = this;
     const at = line * SCREEN_WIDTH + pixel;
@@ -320,7 +326,21 @@ export class Screen {
         );
       }
     }
+    this.changed = new Set(this.resized.keys());
     this.resized.clear();
+  }
+
+  /**
+   * A size changed on a line that an HMOVE is on too. Asked on every pixel, because the change, or
+   * what turns the object on, can come after the first.
+   */
+  private judgeCombs(): void {
+    if (this.changed.size === 0 || this.combLine !== this.machine.tia.scanline) return;
+    for (const { object, register } of SIZES) {
+      if (this.changed.has(register) && this.isOn(object)) {
+        throw this.not(`changes ${registerName(register)} on a line with an HMOVE`);
+      }
+    }
   }
 
   /** The colour register's value for a pixel now, from what covers it. 0 where blanked. */

@@ -125,7 +125,8 @@ looks on every frame it plays, pictured or not, and stops more than it must:
 
 - a missile locked to its player, vertical delay, a paddle, the button latch, `RSYNC`;
 - a size, a number of copies or a direction changed outside horizontal blank, or a size changed while a copy
-  of the thing goes round the right edge or is on the first five pixels at the left;
+  of the thing goes round the right edge or is on the first five pixels at the left, or changed at all on a line
+  that an `HMOVE` is on too, or late on the line before, if the thing is on;
 - a change to what the beam draws in the next four pixels;
 - a collision read, or the collisions cleared, on a line being drawn;
 - an `HMOVE` that is not at the start of a line, or whose comb would show, and motion changed within 24 cycles of one;

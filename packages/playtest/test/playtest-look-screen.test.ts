@@ -484,6 +484,10 @@ describe('what the emulator does not model is refused, on whatever frame it happ
       ['P1', 'NUSIZ1', 1, 0, [144, 148], 149],
       // Not measured, and refused alike.
       ['M0', 'NUSIZ0', 0x10, 0, [4], 5],
+      // One pixel wide, so that it is on pixel 0 and on no other of the five.
+      ['M0', 'NUSIZ0', 1, 0, [144, 148], 149],
+      ['M1', 'NUSIZ1', 1, 0, [144, 148], 149],
+      ['BL', 'CTRLPF', 0x10, 0, [159], 5],
       ['M1', 'NUSIZ1', 0x10, 0, [4], 5],
       ['BL', 'CTRLPF', 0x10, 0, [4], 5],
     ] as const)('%s with %s, %i and %i', (object, register, one, other, begun, clear) => {
@@ -494,6 +498,89 @@ describe('what the emulator does not model is refused, on whatever frame it happ
       }
       expect(change(object, register, one, other, clear)).toBe('drawn');
       expect(change(object, register, other, one, clear)).toBe('drawn');
+    });
+  });
+
+  /*
+   * An HMOVE moves the copies on in the blank, so that one well past the fifth pixel has begun. Player
+   * 0 at 8, from 0 to 5, is a review's case. At 80 nothing is wrong, and it is refused all the same.
+   */
+  describe('a size changed on a line with an HMOVE, wherever the thing is', () => {
+    const hmove = '    sta HMOVE\n';
+    const why = (register: string) => `changes ${register} on a line with an HMOVE`;
+
+    describe.each([
+      ['P0', 'NUSIZ0', 5],
+      ['P0', 'NUSIZ0', 7],
+      ['P0', 'NUSIZ0', 1],
+      ['P1', 'NUSIZ1', 5],
+      ['M0', 'NUSIZ0', 0x10],
+      ['M1', 'NUSIZ1', 0x10],
+      ['BL', 'CTRLPF', 0x10],
+    ] as const)('%s with %s, 0 and %i', (object, register, size) => {
+      const at = (pixel: number) => ({ ...ALL, [object]: pixel });
+      const off = object.startsWith('P')
+        ? `GRP${object[1]}`
+        : object === 'BL'
+          ? 'ENABL'
+          : `ENA${object}`;
+
+      it.each([8, 13, 80])('at %i', (pixel) => {
+        for (const [from, to] of [
+          [0, size],
+          [size, 0],
+        ] as const) {
+          const change = (before: string, cycles: number) =>
+            verdict({
+              at: at(pixel),
+              start: set(register, from),
+              blank: ON[object],
+              line: before + store(cycles, register, to),
+            });
+          // On cycle 14 of the line, both times.
+          expect(change(hmove, 11)).toMatch(new RegExp(`^frame 1: line 91 ${why(register)}`));
+          expect(change('', 14)).toBe('drawn');
+        }
+      });
+
+      it('with the size first, late on the blanked line before', () => {
+        const late = (then: string) =>
+          verdict({
+            at: at(80),
+            blank: `${ON[object]}    sta WSYNC\n${store(60, register, size)}    sta WSYNC\n${then}`,
+          });
+        expect(late(hmove)).toContain(why(register));
+        expect(late('')).toBe('drawn');
+        // A whole line between them.
+        expect(late(`    sta WSYNC\n${hmove}`)).toBe('drawn');
+      });
+
+      it('with the object turned on, or the size changed, further along', () => {
+        const nothing = set(off, 0);
+        const blanked = (code: string) => verdict({ at: at(140), blank: `    sta WSYNC\n${code}` });
+        const on = `${wait(30)}${ON[object]}`;
+        expect(blanked(hmove + set(register, size) + on)).toContain(why(register));
+        expect(blanked(hmove + on + store(10, register, size))).toContain(why(register));
+        // Not on at all on that line, and only on the next.
+        const next = `    sta WSYNC\n${ON[object]}`;
+        expect(blanked(hmove + nothing + set(register, size) + next)).toBe('drawn');
+      });
+    });
+
+    it('and not one that holds the same size already, or another object`s', () => {
+      const line = (register: string, size: number) => `${hmove}${store(11, register, size)}`;
+      const start = set('NUSIZ0', 5);
+      const blank = ON.P0;
+      expect(verdict({ start, blank, line: line('NUSIZ0', 5) })).toBe('drawn');
+      expect(verdict({ start, blank, line: line('NUSIZ1', 5) })).toBe('drawn');
+      expect(verdict({ start, blank, line: line('NUSIZ0', 0) })).toContain(why('NUSIZ0'));
+    });
+
+    it('the size first on the same line, which an HMOVE may not follow at all', () => {
+      const line = `${set('NUSIZ0', 5)}${hmove}`;
+      expect(verdict({ blank: ON.P0, line })).toMatch(
+        /^frame 1: line 91 strobes HMOVE, and not straight after a WSYNC/,
+      );
     });
   });
 

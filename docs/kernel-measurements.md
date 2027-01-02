@@ -1996,12 +1996,31 @@ every line of every card:
 | 5 and 7 | 0 to 7 | nowhere |
 | 0 and 5, 0 and 7 | 152 to 159 | at all of them |
 | 5 and 7 | 152 to 159 | at 152 to 158 |
-| 0 and 1 | 141 to 155 | at 141 to 148, whose second copy starts on 157 to 159 and 0 to 4 |
-| 0 and 3 | 125 to 132 | at all of them: the third copy starts on the same pixels |
+| 0 and 1 | 141 to 155 | at 141 to 147, whose second copy starts on 157 to 159 and 0 to 3. At 148, where it starts on 4, from 0 to 1 and not back |
+| 0 and 3 | 125 to 132 | at 125 to 131, whose third copy starts on the same pixels. At 132, from 0 to 3 and not back |
 | 2 and 5, 6 and 7 | 2 to 5 | nowhere |
 
-So `npm run look` refuses a size changed in the blank before a line with a copy on any of its first five pixels, which is
-more than these. It had refused only a copy on both edges, and so it drew the last of 0 and 1 wrongly and said nothing.
+**All of that is for a line with no `HMOVE`.** An `HMOVE` clocks the copies on in horizontal blank, so ones well past pixel 4
+have begun when the size is stored. A review found it, and it was missing from this table. Player 0, `HMOVE` at the start
+of both lines on which the size changes, and the picture compared from pixel 8 on, because the comb hides the rest:
+
+| Sizes, both ways | `HMP0` | `NUSIZ0` stored on cycle | Stella differs from us for a player, or a later copy, that the `HMOVE` leaves at |
+|---|---|---|---|
+| 0 and 5 | 0 | 14 | up to 8. At 8, from 0 to 5: 8-10, 13-14 and 19-22 where we draw 9-12, 15-16 and 21-24, as the review had it |
+| 0 and 7 | 0 | 14 | up to 8 |
+| 5 and 7 | 0 | 14 | up to 5 |
+| 0 and 5 | 0 | 20 | up to 9 |
+| 0 and 2, the second copy | 0 | 20 | up to 12, and at 12 from 0 to 2 only |
+| 0 and 5 | `$70` | 14 | up to 1 |
+| 0 and 5 | `$70` | 20 | up to 5. From 5 to 0, no further was tried |
+| 0 and 2, the second copy | `$70` | 20 | up to 8 |
+
+Predicted before these: the review's case, about 9 with no motion, and past 13 with `$70`. The last was wrong, when counted
+from where the `HMOVE` leaves the player. Counted from where it stood before, 7 pixels right, it is 15. How far along the
+fault reaches depends on the motion and on the cycle, so no number of pixels is safe.
+
+So `npm run look` refuses any change of size on a line with an `HMOVE` if the thing is on, wherever it is. On other lines it
+refuses a size changed in the blank before a line with a copy on any of its first five pixels, which is more than the first table. It had refused only a copy on both edges, and so it drew the last of 0 and 1 wrongly and said nothing.
 The missiles and the ball are refused alike, and were not measured. Nor was a size changed in the middle of a line.
 
 ### Found beside it: a collision in vertical blank
