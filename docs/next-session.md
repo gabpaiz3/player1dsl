@@ -392,8 +392,11 @@ COLU registers still have no deadline.**
 - No template declares a beam-sensitive write yet, so the timing-agreement test compares
   `deadline` with `deadline` seventeen times. It carries an assertion saying so, which turns
   red the day that stops being true.
-- Trailing same-line comments are dropped by the parser; blank lines are not preserved by the
-  formatter. Both are gaps rather than blockers — `tank-arena.p1` is canonical.
+- Blank lines are not preserved by the formatter. That is a gap rather than a blocker —
+  `tank-arena.p1` is canonical. Comments at the end of a line were dropped as well, until 2027-01-02.
+- A second `background` line in a scene replaces the first without a word, and so does a second
+  `digits`, `start` or `color` of one score (LANG-1). `p1 fmt` then writes only the last. An actor's
+  are refused (`E110`). Refusing these is a change of its own.
 - The review skill at `.agents/skills/reviewing-player1dsl-changes/` has still never been
   baseline-tested with subagents.
 

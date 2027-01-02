@@ -22,7 +22,15 @@ import {
   layout,
   SOUND_FRAMES,
 } from '@player1dsl/compiler';
-import { type Diagnostic, format, formatDiagnostic, P1Error, parse } from '@player1dsl/parser';
+import {
+  type Diagnostic,
+  format,
+  formatDiagnostic,
+  P1Error,
+  type Program,
+  parse,
+  sameProgram,
+} from '@player1dsl/parser';
 
 const USAGE = [
   'usage: p1 <command> [path]',
@@ -79,6 +87,16 @@ const TAKES: Readonly<Record<'check' | 'fmt' | 'build', readonly string[]>> = {
   build: ['--static', '-o', '--output'],
 };
 const FLAGS: readonly string[] = ['--check', '--static', '-o', '--output'];
+
+/** LANG-3: whether what `p1 fmt` is about to write over the author's file says what the file did. */
+function readsBackAs(program: Program, text: string, path: string): boolean {
+  try {
+    return sameProgram(parse(text, path), program);
+  } catch (error) {
+    if (isP1Error(error)) return false;
+    throw error;
+  }
+}
 
 export async function run(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
@@ -140,6 +158,13 @@ export async function run(argv: readonly string[]): Promise<number> {
 
     if (command === 'fmt') {
       const formatted = format(program);
+      if (!readsBackAs(program, formatted, path)) {
+        console.error(
+          `${path} was left as it is: formatted, it would not be the same game. ` +
+            'That is a fault in `p1 fmt`, and not in your file',
+        );
+        return 1;
+      }
       if (checkOnly) {
         if (formatted === source) {
           console.log(`${path} is already formatted`);

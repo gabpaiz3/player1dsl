@@ -215,6 +215,9 @@ describe('parsing a play', () => {
   it.each([
     ['play moves with joystick1 speed 1 within field', 'move'],
     ['play moves by velocity within field', 'move'],
+    ['play moves within field', 'move'],
+    ['play moves vertically with joystick1 speed 1 within field', 'move'],
+    ['play moves horizontally by velocity within field', 'move'],
     ['play hops with joystick1 within road', 'hop'],
     ['play returns to start', 'return'],
     ['play.vx = -play.vx', 'assign'],
@@ -258,6 +261,14 @@ describe('parsing a play', () => {
     refused(src, 'E140', 'sound hop:', 'beside the sprites');
     refused(rule('sound hop channel 1:', `  ${HOP}`), 'E140', 'sound hop channel 1:', '`play hop`');
     refused(rule('sound:'), 'E140', 'sound:', 'beside the sprites');
+    // A block in its block ends before the sound's does, and the rule goes on after both.
+    const deep = rule('sound hop:', `  ${HOP}`, `    ${HOP}`, `  ${HOP}`, 'score p0 += 1');
+    refused(
+      `${deep}\nevery frame:\n  a moves by velocity within f\n`,
+      'E140',
+      'sound hop:',
+      'rule',
+    );
   });
 });
 

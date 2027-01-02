@@ -161,6 +161,50 @@ describe('p1 fmt', () => {
   });
 });
 
+/** Each was overwritten with a file that no longer parsed, or that had lost half its art. */
+describe('p1 fmt: LANG-3, a file it cannot write back', () => {
+  async function fmt(had: string, edit: string) {
+    const original = readFileSync(example, 'utf8');
+    expect(original, 'the substitution found nothing').toContain(had);
+    const source = original.replace(had, edit);
+    const path = join(mkdtempSync(join(tmpdir(), 'p1-')), 'game.p1');
+    writeFileSync(path, source, 'utf8');
+    const io = capture();
+    const code = await run(['fmt', path]);
+    const errors = io.errors();
+    io.restore();
+    return { code, errors, path, source, text: readFileSync(path, 'utf8') };
+  }
+
+  it.each([
+    ['a colour of `$`', /= \$\w+/, '= $', 'E102'],
+    ['a number too long to keep', /= \$\w+/, '= 999999999999999999999999', 'E005'],
+    [
+      'a sprite 16 pixels wide',
+      /sprite \w+ 8x8:\n(?: {2}.*\n)+/,
+      'sprite s 16x1:\n  X.X.X.X.X.X.X.X.\n',
+      'E215',
+    ],
+  ])('refuses %s, and leaves the file as it was', async (_, pattern, edit, says) => {
+    const had = pattern.exec(readFileSync(example, 'utf8'))?.[0] ?? 'nothing like it';
+    const { code, errors, source, text } = await fmt(had, edit);
+    expect(code).toBe(1);
+    expect(errors).toContain(says);
+    expect(text).toBe(source);
+  });
+
+  it('leaves a scene with no background without one', async () => {
+    const had = /^ {2}background \w+\n/m.exec(readFileSync(example, 'utf8'))?.[0] ?? 'none';
+    const { code, path, text } = await fmt(had, '');
+    expect(code).toBe(0);
+    expect(text).not.toMatch(/^ *background \w/m);
+    const io = capture();
+    const again = await run(['fmt', '--check', path]);
+    io.restore();
+    expect(again).toBe(0);
+  });
+});
+
 describe('p1 check: the line ledger', () => {
   it('prints a balanced ledger for the example', async () => {
     const io = capture();
