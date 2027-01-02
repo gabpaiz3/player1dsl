@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AssemblyError, assembleSource } from '../src/index.ts';
+import { AssemblyError, assembleSource, OverrunError } from '../src/index.ts';
 
 /**
  * Checks that depend on an address must wait until addresses settle.
@@ -377,5 +377,67 @@ describe('a source whose addresses never settle', () => {
   it('is refused at the first line still moving, rather than returned', () => {
     const source = '    org $FE\n    lda foo\ntarget\n    nop\nfoo = ((target+1)&1)*$100\n';
     expect(failure(source)).toBe('x.asm:2: addresses did not settle in 10 passes');
+  });
+});
+
+/**
+ * Code and data that run into the next `org`, or off the end of memory. The bytes
+ * used to be overwritten without a word, or the addresses to start again from 0, so
+ * a program too big for its cartridge assembled to one that looked right: the image
+ * was still 4096 bytes.
+ */
+describe('a program that runs into its next org', () => {
+  const sized = (bytes: number) =>
+    [
+      '    processor 6502',
+      '    org $F000',
+      'Start',
+      `    ds ${bytes}`,
+      'End',
+      '    jmp End',
+      '    org $FFFC',
+      '    .word Start',
+      '    .word Start',
+    ].join('\n');
+  const overrun = (source: string) => {
+    try {
+      assembleSource(source, 'big.asm');
+    } catch (error) {
+      if (error instanceof OverrunError) return error;
+      throw error;
+    }
+    return null;
+  };
+  // `jmp End` is the last three bytes before the vectors.
+  const FITS = 0xffc - 3;
+
+  it('assembles one that ends where the vectors begin', () => {
+    const { rom, symbols } = assembleSource(sized(FITS), 'big.asm');
+    expect(symbols.get('End')).toBe(0xfff9);
+    expect(rom).toHaveLength(4096);
+    expect([...rom.slice(-7)]).toEqual([0x4c, 0xf9, 0xff, 0x00, 0xf0, 0x00, 0xf0]);
+  });
+
+  // 1 to 4 over is inside the vectors; 5 is past $FFFF, where addresses began again
+  // from 0; the last is more than a whole 64 KiB.
+  it.each([1, 2, 3, 4, 5, 6, 300, 5000, 70000])(
+    'refuses one %i bytes too long, and says so',
+    (over) => {
+      const error = overrun(sized(FITS + over));
+      expect([error?.origin, error?.end, error?.limit]).toEqual([0xf000, 0xfffc + over, 0xfffc]);
+      expect(error?.line).toBe(2); // the org of what is too long
+      expect(error?.message).toContain(`${over} byte${over === 1 ? '' : 's'} past`);
+    },
+  );
+
+  it('refuses a last section that runs off the end of memory', () => {
+    const error = overrun('    processor 6502\n    org $FFFE\n    .word 1\n    .word 2\n');
+    expect([error?.end, error?.limit, error?.line]).toEqual([0x10002, 0x10000, 2]);
+  });
+
+  it('lets RAM labels in a seg.u share addresses, because nothing is emitted there', () => {
+    const source =
+      '    processor 6502\n    seg.u vars\n    org $F000\nx   ds 8\n    seg code\n    org $F000\n    nop\n';
+    expect([...assembleSource(source, 'ram.asm').rom]).toEqual([0xea]);
   });
 });

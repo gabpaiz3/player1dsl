@@ -100,7 +100,8 @@ describe('emitFrame', () => {
   // colour clock 66 of 68.
   it('leaves nothing between the last vertical blank WSYNC and the VBLANK write', () => {
     const lines = frame().map((l) => l.split(';')[0]?.trim() ?? '');
-    const write = lines.indexOf('sta VBLANK');
+    // After MainLoop: the reset has a VBLANK write of its own, which turns it on.
+    const write = lines.indexOf('sta VBLANK', lines.indexOf('MainLoop'));
     expect(lines[write - 1]).toBe('sta WSYNC');
   });
 });

@@ -26,9 +26,9 @@ function compiled(): Uint8Array {
 }
 
 /**
- * Frame 0 is cut short by reset code and frame 1 begins with VBLANK never
- * having been set, so its blanked lines misclassify. Frame 2 on is steady
- * state -- the same reason frame-timing.test.ts discards two.
+ * Frame 0 is cut short by reset code. Frame 1 is discarded too, as
+ * frame-timing.test.ts does for the reference, whose reset leaves VBLANK off;
+ * the compiled ROM's has turned it on since 2027-01-01.
  */
 function settled(): Machine {
   const machine = new Machine(compiled());

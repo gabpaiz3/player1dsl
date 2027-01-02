@@ -30,6 +30,8 @@ export interface SpriteIr {
   readonly width: number;
   readonly height: number;
   readonly rows: readonly number[];
+  /** Where this was written. See the note on ActorIr.span. */
+  readonly span: Span;
 }
 
 /**
@@ -352,6 +354,8 @@ export interface GameIr {
   readonly title: string;
   readonly target: 'ntsc';
   readonly cartridge: '4k';
+  /** The `cartridge` line, or the start of the file when there is none. */
+  readonly cartridgeSpan: Span;
   readonly sprites: readonly SpriteIr[];
   readonly scene: SceneIr;
   readonly everyFrame: EveryFrameIr;

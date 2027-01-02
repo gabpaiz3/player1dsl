@@ -14,13 +14,12 @@ import type { Stick } from './lane-model.ts';
  * and its length recorded, so a test can hold every frame it ran to 262 lines.
  *
  * FRAME NUMBERING. The constructor runs `settle` idle frames (default 2: frame
- * 0 is cut short by reset, frame 1 starts with VBLANK never set). The rules RUN
- * during those frames, so a test stages the RAM it counts from after
+ * 0 is cut short by reset, frame 1 is the first whole one). The rules RUN in
+ * the second of them, so a test stages the RAM it counts from after
  * settling. Frame 1 is the first `frame()` after that. With `settle: 0` it is
  * the first `runFrame` after power-on, which ends at the first VSYNC having run
- * the reset and no rule: MEASURED, frame 2 is the first the rules run in, and
- * it runs with VBLANK never set (3/0/229/30). RAM read "after frame n" is read once
- * `runFrame` returns, so it includes that frame's overscan.
+ * the reset and no rule: MEASURED, frame 2 is the first the rules run in. RAM
+ * read "after frame n" is read once `runFrame` returns, so it includes that frame's overscan.
  */
 
 const SOURCE = 'lane-play.p1';
