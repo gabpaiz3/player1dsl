@@ -50,9 +50,11 @@ export function readMoves(text: string, file: string): Moves {
     const line = whole.replace(/#.*/, '').trim();
     if (line === '') continue;
     const wrong = (why: string) => new Error(`${file} line ${i + 1}: "${line}": ${why}`);
-    const [, what = '', count = ''] = /^(\S+)\s+([1-9]\d*)$/.exec(line) ?? [];
-    if (what === '') {
-      throw wrong('no number of frames. Write what is held and for how many, such as "up 3"');
+    const [, what = '', count = ''] = /^(\S+)\s+(\S+)$/.exec(line) ?? [];
+    if (what === '') throw wrong('write what is held and for how many frames, such as "up 3"');
+    if (/^0+[1-9]\d*$/.test(count)) throw wrong(`write ${Number(count)}, and not ${count}`);
+    if (!/^[1-9]\d*$/.test(count)) {
+      throw wrong(`"${count}" is not a number of frames: write a whole number, 1 or more`);
     }
     const words = what === 'idle' ? [] : what.split('+');
     for (const word of words) {

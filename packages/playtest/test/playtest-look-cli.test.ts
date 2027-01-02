@@ -1,9 +1,18 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { assembleSource } from '@player1dsl/assembler';
 import { afterAll, describe, expect, it } from 'vitest';
-import { compile, look } from '../src/index.ts';
-import { RALLY, TANK } from './support/playtest-corpus.ts';
+import { compile, look, pictureOf, readMoves } from '../src/index.ts';
+import { edited, RALLY, TANK } from './support/playtest-corpus.ts';
 import { decodePng } from './support/png.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'look-'));
@@ -17,12 +26,15 @@ const BLUE = '373dc1';
 const BLACK = '000000';
 const GREY = '505050';
 
-/** Run the command on moves, and read its picture back. */
+/** A picture from some other call: all that says so is how every PNG begins. */
+const OLD = Buffer.from('\x89PNG\r\n\x1a\nan older one', 'latin1');
+
+/** Run the command on moves, and read its picture back. An older one is there to begin with. */
 function run(file: string, moves: string, ...options: readonly string[]) {
   const movesFile = at('moves.txt');
   const out = at('picture.png');
   writeFileSync(movesFile, moves);
-  rmSync(out, { force: true });
+  writeFileSync(out, OLD);
   const lines: string[] = [];
   const args = [file, '--moves', movesFile, '--out', out, ...options];
   const code = look(args, (line) => lines.push(line));
@@ -92,11 +104,52 @@ describe('one picture', () => {
     expect(where(moved, 165, BLUE)).toEqual([114, 115]);
   });
 
-  it('is the same for a .p1 and for its ROM, every time', () => {
-    const rom = at('tank.bin');
-    writeFileSync(rom, compile(readFileSync(TANK, 'utf8'), TANK).rom);
-    const again = run(rom, 'idle 3');
-    expect(again.image?.rgb).toEqual(still.image?.rgb);
+  it('is the same every time', () => {
+    expect(run(TANK, 'idle 3').image?.rgb).toEqual(still.image?.rgb);
+  });
+});
+
+/** The colour card, which colours line 40 $00 and each line after it 2 more, and then is black. */
+function card(...edits: readonly (readonly [string, string])[]): Uint8Array {
+  const text = readFileSync('tests/fixtures/tia/colour-card.asm', 'utf8');
+  const vcs = readFileSync('kernels/include/vcs.h', 'utf8');
+  const all = [...edits, ['    include "vcs.h"\n', vcs] as const];
+  return assembleSource(
+    all.reduce((so, [from, to]) => edited(so, from, to), text),
+    'card',
+  ).rom;
+}
+
+describe('a frame that is not as it should be', () => {
+  const moves = readMoves('idle 2', 'moves');
+  const pictured = (rom: Uint8Array) => {
+    const { image, said } = pictureOf(rom, moves, [2]);
+    return { lines: image.height / HIGH, text: said.join('\n') };
+  };
+
+  it('is said to roll if it is not 262 lines, and only then', () => {
+    expect(pictured(card()).text).not.toContain('rolls');
+    const long = pictured(card(['    ldx #30\n', '    ldx #31\n']));
+    expect(long.text).toContain('it is 263 lines and not 262');
+    const short = pictured(card(['    ldx #30\n', '    ldx #29\n']));
+    expect(short.text).toContain('it is 261 lines and not 262');
+  });
+
+  it('is shown from its first line to its last, if it draws outside the usual 192', () => {
+    expect(pictured(card())).toMatchObject({ lines: 192 });
+    expect(pictured(card()).text).toContain('lines 40 to 231');
+    // 5 lines less of vertical blank, and as many more of picture.
+    const early = pictured(
+      card(['    ldx #36 ', '    ldx #31 '], ['    ldx #64\n', '    ldx #69\n']),
+    );
+    expect(early.lines).toBe(197);
+    expect(early.text).toContain('lines 35 to 231');
+    // 7 lines more of picture, and as many less of overscan.
+    const late = pictured(
+      card(['    ldx #64\n', '    ldx #71\n'], ['    ldx #30\n', '    ldx #23\n']),
+    );
+    expect(late.lines).toBe(199);
+    expect(late.text).toContain('lines 40 to 238');
   });
 });
 
@@ -153,7 +206,7 @@ describe('what it prints', () => {
   });
 });
 
-describe('a picture that cannot be made exits 2, says why, and writes nothing', () => {
+describe('a picture that cannot be made exits 2, says why, and leaves no older one', () => {
   const refused = (...args: Parameters<typeof run>) => {
     const { code, text, image } = run(...args);
     expect([code, image]).toEqual([2, null]);
@@ -187,22 +240,90 @@ describe('a picture that cannot be made exits 2, says why, and writes nothing', 
     expect(run(TANK, 'idle 100', '--frames', '1-100', '--step', '5').code).toBe(0);
   });
 
-  it('a game that is not there, is not a game, or does not compile', () => {
+  it('a game that is not there, or does not compile', () => {
     expect(refused(at('none.p1'), 'idle 1')).toContain('cannot read');
-    expect(refused(at('moves.txt'), 'idle 1')).toContain('a .p1 or a .bin');
-    writeFileSync(at('short.bin'), new Uint8Array(3));
-    expect(refused(at('short.bin'), 'idle 1')).toContain('4096');
     writeFileSync(at('bad.p1'), 'game');
     expect(refused(at('bad.p1'), 'idle 1')).toMatch(/E\d+/);
   });
 
-  it('no moves, or an --out that is no picture', () => {
+  it.each(['tank.bin', 'tank.asm', 'tank'])('%s, though it holds a game', (name) => {
+    writeFileSync(at(name), compile(readFileSync(TANK, 'utf8'), TANK).rom);
+    const why = refused(at(name), 'idle 1');
+    expect(why).toContain('only a .p1 game can be looked at, and not a .bin or a .asm');
+    expect(why).toContain('does not model everything that a hand-written ROM can do');
+  });
+
+  it('a file in UTF-16, which Windows PowerShell writes, and says that it is', () => {
+    for (const order of ['utf16le', 'big-endian']) {
+      const utf16 = (text: string) => {
+        const bytes = Buffer.from(`\uFEFF${text}`, 'utf16le');
+        return order === 'utf16le' ? bytes : bytes.swap16();
+      };
+      writeFileSync(at('wide.txt'), utf16('idle 1\r\n'));
+      writeFileSync(at('wide.p1'), utf16(readFileSync(TANK, 'utf8')));
+      const lines: string[] = [];
+      const args = [TANK, '--moves', at('wide.txt'), '--out', at('wide.png')];
+      expect(look(args, (line) => lines.push(line))).toBe(2);
+      expect(lines.join()).toContain('wide.txt has UTF-16 text in it, and must be UTF-8');
+      expect(refused(at('wide.p1'), 'idle 1')).toContain('wide.p1 has UTF-16 text in it');
+    }
+  });
+
+  it('no moves', () => {
     const lines: string[] = [];
     expect(look([TANK], (line) => lines.push(line))).toBe(2);
     expect(lines.join('\n')).toContain('usage');
+  });
+});
+
+describe('the file it writes', () => {
+  const quiet = () => undefined;
+
+  it('never takes the place of one that is not a picture', () => {
     const moves = at('kept.txt');
     writeFileSync(moves, 'idle 1');
-    expect(look([TANK, '--moves', moves, '--out', moves], (line) => lines.push(line))).toBe(2);
-    expect(readFileSync(moves, 'utf8')).toBe('idle 1');
+    for (const [name, why] of [
+      ['kept.txt', 'the picture is a .png'],
+      ['notes.png', 'is not a picture, and is kept'],
+    ] as const) {
+      writeFileSync(at(name), 'idle 1');
+      const lines: string[] = [];
+      const args = [TANK, '--moves', moves, '--out', at(name)];
+      expect(look(args, (line) => lines.push(line))).toBe(2);
+      expect(lines.join()).toContain(why);
+      expect(readFileSync(at(name), 'utf8')).toBe('idle 1');
+    }
+  });
+
+  it('is named for the game, the moves and the frames, and is gone after a refusal', () => {
+    // The default is in build/look below wherever the command is run: here, a folder of its own.
+    const game = join(process.cwd(), TANK);
+    const before = process.cwd();
+    const home = at('home');
+    mkdirSync(home);
+    process.chdir(home);
+    try {
+      writeFileSync('a.txt', 'idle 30');
+      writeFileSync('b.txt', 'up 30');
+      const ranges = [[], ['--frames', '9'], ['--frames', '1-9', '--step', '4']];
+      for (const moves of ['a.txt', 'b.txt']) {
+        for (const frames of ranges) {
+          expect(look([game, '--moves', moves, ...frames], quiet)).toBe(0);
+        }
+      }
+      const names = ['1-9-by-4', '9', 'last'];
+      const all = ['a', 'b'].flatMap((moves) => names.map((n) => `tank-arena-${moves}-${n}.png`));
+      expect(readdirSync('build/look')).toEqual(all);
+
+      // Refused for its moves, and then for its frames.
+      writeFileSync('a.txt', 'upp 30');
+      expect(look([game, '--moves', 'a.txt'], quiet)).toBe(2);
+      writeFileSync('b.txt', 'up 3');
+      expect(look([game, '--moves', 'b.txt', '--frames', '9'], quiet)).toBe(2);
+      const gone = ['tank-arena-a-last.png', 'tank-arena-b-9.png'];
+      expect(readdirSync('build/look')).toEqual(all.filter((name) => !gone.includes(name)));
+    } finally {
+      process.chdir(before);
+    }
   });
 });

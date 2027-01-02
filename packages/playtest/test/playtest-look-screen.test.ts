@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { assembleSource } from '@player1dsl/assembler';
 import { describe, expect, it } from 'vitest';
-import { heldOn, readMoves, Screen } from '../src/index.ts';
+import { heldOn, readMoves, Screen, STELLA_NTSC } from '../src/index.ts';
 import { edited } from './support/playtest-corpus.ts';
 
 const IDLE = heldOn(readMoves('idle 1', 'moves'), 1);
@@ -9,19 +10,23 @@ const WIDTH = 160;
 
 function fixture(name: string, ...edits: readonly (readonly [string, string])[]): Uint8Array {
   const text = readFileSync(`tests/fixtures/tia/${name}.asm`, 'utf8');
-  const patched = edits.reduce((so, [from, to]) => edited(so, from, to), text);
+  return built(
+    edits.reduce((so, [from, to]) => edited(so, from, to), text),
+    name,
+  );
+}
+
+function built(source: string, name: string): Uint8Array {
   const include = readFileSync('kernels/include/vcs.h', 'utf8');
-  return assembleSource(edited(patched, '    include "vcs.h"\n', include), name).rom;
+  return assembleSource(edited(source, '    include "vcs.h"\n', include), name).rom;
 }
 
 /** Frame 2 of a fixture, whose picture is the same in every frame. */
 function drawn(rom: Uint8Array) {
   const screen = new Screen(rom);
-  screen.frame(IDLE, false);
-  screen.frame(IDLE, false);
-  const picture = screen.frame(IDLE, true);
-  if (!picture) throw new Error('no picture');
-  return picture;
+  screen.frame(IDLE);
+  screen.frame(IDLE);
+  return screen.frame(IDLE);
 }
 
 const COLOURS: Readonly<Record<number, string>> = { 0x46: 'R', 0x86: 'B', 0x1e: 'Y' };
@@ -130,6 +135,15 @@ describe('the picture of the test card', () => {
 });
 
 describe('colours', () => {
+  it('are the 128 that Stella showed for the colour card', () => {
+    // Made from the still, and not from our table: `tools/look-stella.ts still.png` prints it, and
+    // this is the sha256 of the colours of lines 40 to 167 with a space between them.
+    const ours = STELLA_NTSC.map((rgb) => Buffer.from(rgb).toString('hex')).join(' ');
+    expect(createHash('sha256').update(ours).digest('hex')).toBe(
+      '4643153ff2dd559c69969ba13cc3716d51328b1abba7687f20c8143aa2f73e8b',
+    );
+  });
+
   it('are the register`s, without the bit that is not connected', () => {
     const odd = ['    sty COLUBK\n    jmp', '    iny\n    sty COLUBK\n    dey\n    jmp'] as const;
     const { pixels } = drawn(fixture('colour-card', odd));
@@ -139,11 +153,6 @@ describe('colours', () => {
 
 /** Run on the last blanked line of each band. */
 const SHOW = '    ldx #$D0                ; green\n';
-const added = (code: string) => fixture('test-card', [SHOW, `${code}${SHOW}`]);
-/** Run on each line that is shown, `cycles` after its start. 15 of them are the card's own. */
-const shownAt = (code: string) =>
-  fixture('test-card', ['    dec Left\n', `    dec Left\n${code}    lda Left\n`]);
-const TEN_CYCLES = '    inc Left\n    dec Left\n';
 
 describe('what is held', () => {
   it.each([
@@ -160,100 +169,358 @@ describe('what is held', () => {
   ])('a ROM that does "%s" reads %s', (code, what, background) => {
     const screen = new Screen(fixture('test-card', [SHOW, `    ${code}\n`]));
     const held = heldOn(readMoves(`${what} 1`, 'moves'), 1);
-    screen.frame(IDLE, false);
-    const picture = screen.frame(held, true);
-    expect(picture?.pixels[45 * WIDTH + WIDTH - 1]).toBe(background);
+    screen.frame(IDLE);
+    expect(screen.frame(held).pixels[45 * WIDTH + WIDTH - 1]).toBe(background);
   });
 });
 
-describe('what the emulator does not model is refused, with the frame', () => {
-  const wide = (size: string) => ['BAND_0_P0   = $01', `BAND_0_P0   = $${size}`] as const;
+/** Cycles that do nothing else. */
+const wait = (cycles: number) =>
+  `${cycles % 2 === 1 ? '    bit $80\n' : ''}${'    nop\n'.repeat((cycles - (cycles % 2 === 1 ? 3 : 0)) / 2)}`;
+const set = (register: string, value: number) => `    lda #${value}\n    sta ${register}\n`;
+/** A store so long after a line begins: pixel 3 x cycles - 62, and horizontal blank to 20. */
+const store = (cycles: number, register: string, value = 0) =>
+  `    lda #${value}\n${wait(cycles - 2)}    sta ${register}\n`;
+/** Another way to say which cycle that is. */
+const pixelAt = (cycles: number) => 3 * cycles - 62;
 
-  it.each([
-    ['twice', '05'],
-    ['four times', '07'],
-  ])('a player drawn %s as wide, which Stella starts a pixel further right', (_, size) => {
-    expect(() => drawn(fixture('test-card', wide(size)))).toThrow(/^frame 2: line 45 .*wide/);
-    // One that is not drawn is no reason to stop.
-    const blank = ['Art0    .byte $D3,', 'Art0    .byte $00,'] as const;
-    expect(() => drawn(fixture('test-card', wide(size), blank))).not.toThrow();
+const OBJECTS = ['P0', 'P1', 'M0', 'M1', 'BL'] as const;
+type Name = (typeof OBJECTS)[number];
+/** What turns each on, a player with its leftmost pixel alone. */
+const ON: Readonly<Record<Name, string>> = {
+  P0: set('GRP0', 0x80),
+  P1: set('GRP1', 0x80),
+  M0: set('ENAM0', 2),
+  M1: set('ENAM1', 2),
+  BL: set('ENABL', 2),
+};
+const ALL: Readonly<Record<Name, number>> = { P0: 60, P1: 60, M0: 60, M1: 60, BL: 60 };
+
+interface Bench {
+  /** The pixel each object is placed on, once a frame. One left out is never placed. */
+  readonly at?: Partial<Readonly<Record<Name, number>>>;
+  /** Run once at power-on, in frame 0. */
+  readonly start?: string;
+  /** Run from a line's start, in vertical blank, with every object placed. */
+  readonly blank?: string;
+  /** Run from the start of line 91: 3, 3 for each object, 3, then 20 and 50 below. */
+  readonly line?: string;
+}
+
+/** A ROM with a black picture and nothing on it, and one fault put in. */
+function bench({ at = ALL, start = '', blank = '', line = '' }: Bench): Uint8Array {
+  const placed = OBJECTS.flatMap((name, i) => {
+    const pixel = at[name];
+    // Where the emulator's own measurements have PosObjectX land a player, and the others.
+    const x = (pixel ?? 0) - (i < 2 ? 3 : 2);
+    return pixel === undefined
+      ? []
+      : [`    sta WSYNC\n    lda #${x}\n    ldx #${i}\n    jsr PosObjectX\n`];
+  });
+  return built(
+    `    processor 6502
+    include "vcs.h"
+    seg code
+    org $F000
+PosObjectX
+    sta HMCLR
+    sta WSYNC
+    sec
+Divide
+    sbc #15
+    bcs Divide
+    eor #7
+    asl
+    asl
+    asl
+    asl
+    sta HMP0,x
+    sta RESP0,x
+    sta WSYNC
+    sta HMOVE
+    rts
+Reset
+    sei
+    cld
+    ldx #$FF
+    txs
+    lda #0
+Clear
+    sta $00,x
+    dex
+    bne Clear
+    sta $00
+${set('COLUP0', 0x46)}${set('COLUP1', 0x86)}${set('COLUPF', 0x1e)}${start}
+MainLoop
+    lda #2
+    sta VSYNC
+    sta VBLANK
+    sta WSYNC
+    sta WSYNC
+    sta WSYNC
+    lda #0
+    sta VSYNC
+    sta GRP0
+    sta GRP1
+    sta ENAM0
+    sta ENAM1
+    sta ENABL
+${placed.join('')}
+    sta WSYNC
+    sta WSYNC
+    sta HMCLR
+    sta WSYNC
+${blank}
+    ldx #20
+Blank
+    sta WSYNC
+    dex
+    bne Blank
+    lda #0
+    sta VBLANK
+    ldx #49
+Above
+    sta WSYNC
+    dex
+    bne Above
+    sta WSYNC
+${line}
+    ldx #100
+Below
+    sta WSYNC
+    dex
+    bne Below
+    lda #2
+    sta VBLANK
+    ldx #30
+Overscan
+    sta WSYNC
+    dex
+    bne Overscan
+    jmp MainLoop
+    org $FFFC
+    .word Reset
+    .word Reset
+`,
+    'bench',
+  );
+}
+
+/** Why a bench is refused, or "drawn" if three frames of it are. */
+function verdict(parts: Bench): string {
+  const screen = new Screen(bench(parts));
+  try {
+    for (let frame = 0; frame < 3; frame += 1) screen.frame(IDLE);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return 'drawn';
+}
+
+/*
+ * Each of these has beside it the nearest thing that is NOT refused, so that it shows where the
+ * refusal begins, and that the rest of the bench is not what was refused.
+ */
+describe('what the emulator does not model is refused, on whatever frame it happens', () => {
+  it('and a bench with every object on it is drawn', () => {
+    const at = { P0: 20, P1: 40, M0: 60, M1: 80, BL: 100 };
+    const rom = bench({ at, blank: Object.values(ON).join('') });
+    const screen = new Screen(rom);
+    screen.frame(IDLE);
+    const { pixels, first } = screen.frame(IDLE);
+    expect(runs(pixels, first + 10, 0)).toBe('R20 B40 R60 B80 Y100');
+  });
+
+  describe('a player two or four times as wide, in the picture or in vertical blank', () => {
+    it.each([
+      ['P0', 'NUSIZ0', 5],
+      ['P0', 'NUSIZ0', 7],
+      ['P1', 'NUSIZ1', 5],
+      ['P1', 'NUSIZ1', 7],
+    ] as const)('%s with %s at %i', (player, register, size) => {
+      const wide = set(register, size);
+      // Only on blanked lines, and nothing of it is ever seen.
+      const unseen = `${wide}${ON[player]}    sta WSYNC\n    sta WSYNC\n${set(`GRP${player[1]}`, 0)}`;
+      expect(verdict({ blank: unseen })).toMatch(/^frame 1: line \d+ draws a player .*as wide/);
+      expect(verdict({ blank: wide + ON[player] })).toMatch(/as wide/);
+      // Not the missile that shares the register, nor the player that is not on.
+      expect(verdict({ blank: wide + ON[player === 'P0' ? 'M0' : 'M1'] })).toBe('drawn');
+    });
+  });
+
+  it.each(['RESMP0', 'RESMP1'])('a missile locked to its player with %s, in any frame', (lock) => {
+    expect(verdict({ start: set(lock, 2) })).toMatch(`frame 0: line `);
+    expect(verdict({ start: set(lock, 2) })).toContain(lock);
+    expect(verdict({ blank: set(lock, 2) })).toMatch(new RegExp(`^frame 1: .*${lock}`));
+    expect(verdict({ start: set(lock, 0), blank: set(lock, 0) })).toBe('drawn');
   });
 
   it.each([
-    ['a missile locked to its player', '    lda #2\n    sta RESMP1\n', 'RESMP1'],
-    ['the beam reset', '    sta RSYNC\n', 'RSYNC'],
-    ['an HMOVE in the middle of a line', '    sta HMOVE\n', 'HMOVE'],
-    ['vertical delay', '    lda #1\n    sta VDELP0\n', 'VDEL'],
-    ['a paddle read', '    bit $08\n', 'paddle'],
-  ])('%s, even in a frame nobody asked to see', (_, code, named) => {
-    const screen = new Screen(added(code));
-    screen.frame(IDLE, false);
-    expect(() => screen.frame(IDLE, false)).toThrow(/^frame 1: /);
-    const again = new Screen(added(code));
-    again.frame(IDLE, false);
-    expect(() => again.frame(IDLE, false)).toThrow(named);
+    ['INPT0', 0x08],
+    ['INPT1', 0x09],
+    ['INPT2', 0x0a],
+    ['INPT3', 0x0b],
+  ])('a paddle read from %s, in any frame', (_, address) => {
+    const read = `    lda $${address.toString(16).padStart(2, '0')}\n`;
+    expect(verdict({ start: read })).toMatch(/^frame 0: .*reads a paddle/);
+    expect(verdict({ blank: read })).toMatch(/^frame 1: .*reads a paddle/);
   });
 
-  it('a missile locked before the first frame, and never again', () => {
-    const start = '    lda #$46                ; red\n';
-    const locks = (value: string) =>
-      fixture('test-card', [start, `    lda #${value}\n    sta RESMP0\n${start}`]);
-    expect(() => new Screen(locks('2')).frame(IDLE, false)).toThrow(/^frame 0: .*RESMP0/);
-    expect(() => new Screen(locks('0')).frame(IDLE, false)).not.toThrow();
+  it('RSYNC, and vertical delay', () => {
+    expect(verdict({ line: '    sta RSYNC\n' })).toMatch(/^frame 1: .*RSYNC/);
+    expect(verdict({ blank: set('VDELP0', 1) })).toMatch(/^frame 1: .*VDEL/);
   });
 
-  it('an object placed while the beam is blanked at the left, drawn or not', () => {
-    const fifth = '    sta WSYNC               ; fifth\n';
-    const screen = new Screen(fixture('test-card', [fifth, `${fifth}    sta RESBL\n`]));
-    screen.frame(IDLE, false);
-    expect(() => screen.frame(IDLE, false)).toThrow(/^frame 1: .*RESBL in horizontal blank/);
+  describe('a size, a copy or a direction changed outside horizontal blank, far from anything', () => {
+    it.each([
+      ['NUSIZ0', 1],
+      ['NUSIZ1', 1],
+      ['CTRLPF', 1],
+      ['REFP0', 8],
+      ['REFP1', 8],
+    ])('%s', (register, value) => {
+      const why = `line 91 changes ${register} outside horizontal blank`;
+      // Pixel 76 is the middle of the line, 1 the first a store can reach, and 20 cycles is blank.
+      expect(verdict({ line: store(46, register, value) })).toContain(why);
+      expect(verdict({ line: store(21, register, value) })).toContain(why);
+      expect(verdict({ line: store(20, register, value) })).toBe('drawn');
+      expect(verdict({ blank: store(46, register, value) })).toBe('drawn');
+      // What it holds already is no change.
+      expect(verdict({ line: store(46, register, 0) })).toBe('drawn');
+    });
   });
 
-  it('but not a missile told that it is not locked', () => {
-    expect(() => drawn(added('    lda #0\n    sta RESMP1\n'))).not.toThrow();
+  describe('a size changed in horizontal blank while a copy goes round the right edge', () => {
+    // The object, its register, two sizes, and where a copy of the first goes round and not the second.
+    it.each([
+      ['P0', 'NUSIZ0', 1, 0, 140],
+      ['P1', 'NUSIZ1', 1, 0, 140],
+      ['M0', 'NUSIZ0', 0x30, 0, 155],
+      ['M1', 'NUSIZ1', 0x30, 0, 155],
+      ['BL', 'CTRLPF', 0x30, 0, 155],
+    ] as const)('%s with %s', (object, register, round, other, pixel) => {
+      const change = (from: number, to: number, at: number) =>
+        verdict({
+          at: { ...ALL, [object]: at },
+          start: set(register, from),
+          blank: ON[object],
+          line: store(8, register, to),
+        });
+      const why = `changes ${register} while a copy goes round the right edge`;
+      expect(change(round, other, pixel)).toContain(why);
+      expect(change(other, round, pixel)).toContain(why);
+      expect(change(round, other, 20)).toBe('drawn');
+      expect(change(other, round, 20)).toBe('drawn');
+      expect(change(round, round, pixel)).toBe('drawn');
+    });
   });
 
-  it('motion changed within 24 cycles of an HMOVE', () => {
-    // The card's own HMCLR comes exactly 24 after, and is drawn.
-    const soon = (code: string) =>
-      fixture('test-card', ['    sta HMOVE\n    rts', `    sta HMOVE\n${code}    rts`]);
-    expect(() => drawn(soon('    sta HMCLR\n'))).toThrow('HMCLR');
-    expect(() => drawn(soon('    sta HMP1\n'))).toThrow('HMP1');
+  describe('a collision latch read, or the latches cleared, on a line being drawn', () => {
+    it.each([
+      ...Array.from({ length: 8 }, (_, i) => [`    lda $0${i}\n`, 'reads a collision latch']),
+      ['    sta CXCLR\n', 'clears the collision latches'],
+    ])('%j', (code, why) => {
+      expect(verdict({ line: code })).toMatch(new RegExp(`^frame 1: line 91 ${why}`));
+      expect(verdict({ line: wait(46) + code })).toContain(why);
+      expect(verdict({ blank: code })).toBe('drawn');
+      // Blanked now, and not when the line began.
+      const late = `${set('VBLANK', 2)}${wait(40)}`;
+      const back = `    sta WSYNC\n${set('VBLANK', 0)}`;
+      expect(verdict({ line: wait(25) + late + code + back })).toContain(why);
+      // All blanked, with an object that the beam has passed on it. Without one, nothing collides.
+      const passed = `${ON.BL}    sta WSYNC\n${wait(60)}${code}`;
+      expect(verdict({ blank: passed })).toContain(why);
+      expect(verdict({ blank: passed.replace(ON.BL, '') })).toBe('drawn');
+    });
   });
 
-  it('the comb an HMOVE leaves at the left of a line that is not black there', () => {
-    const comb = [
-      '    sta WSYNC\n    stx COLUBK\n',
-      '    sta WSYNC\n    sta HMOVE\n    stx COLUBK\n',
-    ];
-    expect(() => drawn(fixture('test-card', [comb[0] ?? '', comb[1] ?? '']))).toThrow('comb');
+  describe('an object placed', () => {
+    const others = (name: Name) =>
+      OBJECTS.filter((other) => other !== name)
+        .map((other) => ON[other])
+        .join('');
+
+    it.each(OBJECTS)('%s: while it is on, wherever it is', (name) => {
+      const line = store(46, `RES${name}`);
+      expect(verdict({ blank: ON[name], line })).toMatch(
+        new RegExp(`^frame 1: line 91 strobes RES${name} while what it places is on`),
+      );
+      expect(verdict({ blank: others(name), line })).toBe('drawn');
+    });
+
+    it.each(OBJECTS)('%s: in horizontal blank', (name) => {
+      const why = `strobes RES${name} in horizontal blank`;
+      expect(verdict({ line: store(20, `RES${name}`) })).toContain(why);
+      expect(verdict({ blank: store(20, `RES${name}`) })).toContain(why);
+      expect(verdict({ line: store(21, `RES${name}`) })).toBe('drawn');
+    });
+
+    it.each(OBJECTS)('%s: in the eight pixels that an HMOVE blanks', (name) => {
+      const line = (cycles: number) => `    sta HMOVE\n${store(cycles - 3, `RES${name}`)}`;
+      const why = `strobes RES${name} where an HMOVE has blanked the line`;
+      expect([21, 22, 23, 24].map(pixelAt)).toEqual([1, 4, 7, 10]);
+      for (const cycles of [21, 22, 23]) expect(verdict({ line: line(cycles) })).toContain(why);
+      expect(verdict({ line: line(24) })).toBe('drawn');
+    });
+
+    it.each(OBJECTS)('%s: only by the clear at power-on, which puts it anywhere', (name) => {
+      const at = { ...ALL, [name]: undefined };
+      expect(verdict({ at, blank: ON[name] })).toMatch(/^frame 1: .*not placed since the ROM/);
+      expect(verdict({ at, blank: others(name) })).toBe('drawn');
+    });
+
+    it('and turned on further along the same line', () => {
+      // P0 is strobed on pixel 76, so its rightmost pixel is 91, and it is turned on at 85.
+      const on = (gap: string) => `${store(46, 'RESP0', 1)}${gap}    sta GRP0\n    sta WSYNC\n`;
+      const off = set('GRP0', 0);
+      expect(verdict({ line: on('') + off })).toMatch(/line 91 places an object and draws it/);
+      expect(verdict({ line: on('    sta WSYNC\n') + off })).toBe('drawn');
+    });
   });
 
-  it('an object placed on a line it is then drawn on', () => {
-    expect(() => drawn(shownAt(`${TEN_CYCLES}${TEN_CYCLES}    sta RESBL\n`))).toThrow('RESBL');
+  it.each(['HMP0', 'HMP1', 'HMM0', 'HMM1', 'HMBL', 'HMCLR'])(
+    '%s changed within 24 cycles of an HMOVE',
+    (register) => {
+      const after = (cycles: number) => `    sta HMOVE\n${store(cycles - 3, register)}`;
+      const why = `changes ${register} within 24 cycles of an HMOVE`;
+      expect(verdict({ blank: after(4 + 3) })).toContain(why);
+      expect(verdict({ blank: after(23) })).toContain(why);
+      expect(verdict({ blank: after(24) })).toBe('drawn');
+    },
+  );
+
+  it('an HMOVE that is not straight after a WSYNC', () => {
+    expect(verdict({ line: '    nop\n    sta HMOVE\n' })).toMatch(
+      /strobes HMOVE, and not straight/,
+    );
+    expect(verdict({ line: '    sta HMOVE\n' })).toBe('drawn');
   });
 
-  it('a change where the beam is drawing, and not one further along', () => {
-    const change = (register: string) =>
-      shownAt(`${TEN_CYCLES}    lda #$F0\n    sta ${register}\n`);
-    expect(() => drawn(change('COLUBK'))).toThrow('changes COLUBK');
-    // The beam reads PF0 on pixels 0 to 15 and 80 to 95. This lands between the two.
-    const { pixels } = drawn(change('PF0'));
-    expect(runs(pixels, 45, 0xd0)).toContain('Y80-95');
-    expect(runs(pixels, 45, 0xd0)).not.toContain('Y0');
+  it('the comb an HMOVE leaves, if any of its eight pixels is not black', () => {
+    const comb = (pixel: number) =>
+      verdict({ at: { ...ALL, BL: pixel }, blank: ON.BL, line: '    sta HMOVE\n' });
+    expect(comb(7)).toMatch(/^frame 1: line 91 .*a comb shows/);
+    expect(comb(8)).toBe('drawn');
+    const field = (bits: number) => verdict({ blank: set('PF0', bits), line: '    sta HMOVE\n' });
+    expect(field(0x10)).toContain('comb');
+    expect(field(0x20)).toContain('comb');
+    expect(field(0x40)).toBe('drawn');
+  });
+
+  it('a change to what the beam draws in the next four pixels', () => {
+    const colour = (pixel: number) =>
+      verdict({ at: { ...ALL, BL: pixel }, blank: ON.BL, line: store(46, 'COLUPF', 0x2e) });
+    const here = pixelAt(46);
+    expect(here).toBe(76);
+    for (const on of [0, 1, 2, 3])
+      expect(colour(here + on)).toMatch(/line 91 changes COLUPF where/);
+    expect(colour(here + 4)).toBe('drawn');
+    expect(colour(here - 1)).toBe('drawn');
   });
 
   it('a ROM that stops making frames', () => {
     const stuck = new Screen(fixture('colour-card', ['    jmp MainLoop\n', 'Stuck jmp Stuck\n']));
-    stuck.frame(IDLE, false);
-    expect(() => stuck.frame(IDLE, false)).toThrow('not producing frames');
-  });
-});
-
-describe('frames', () => {
-  it('are drawn only when asked for', () => {
-    const screen = new Screen(fixture('test-card'));
-    expect(screen.frame(IDLE, false)).toBeNull();
-    expect(screen.frame(IDLE, true)).not.toBeNull();
+    stuck.frame(IDLE);
+    expect(() => stuck.frame(IDLE)).toThrow('not producing frames');
   });
 });

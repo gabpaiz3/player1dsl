@@ -27,15 +27,17 @@ npm run look -- examples/rally/rally.p1 --moves moves.txt --frames 60           
 npm run look -- examples/rally/rally.p1 --moves moves.txt --frames 60-120 --step 5 # a sheet
 ```
 
-It takes a `.p1` or a 4 KiB `.bin`. The picture goes to `build/look/`, which git ignores, or to the
-`.png` named by `--out`. A sheet holds up to 24 pictures, left to right and then down, each under
+It takes a `.p1` game and nothing else: [why](#what-a-picture-is-worth). The picture goes to
+`build/look/`, which git ignores, under the names of the game, the moves file and the frames, or to the
+`.png` named by `--out`. Its first line of text says where. A sheet holds up to 24 pictures, left to right and then down, each under
 its frame's number. Up to four are drawn larger. To see a detail, ask for that frame alone.
 
 Every call plays from power-on, and the same moves always give the same pictures. So nothing is
 lost between calls, and to try something else from the same point you copy the file and change its end.
-A call takes about 5 seconds for each 1,000 frames, and a file may hold 36,000, which is ten minutes of play.
+A call takes about 8 seconds for each 1,000 frames, and a file may hold 36,000, which is ten minutes of play.
 Give a long one more time than your shell's usual limit.
-It exits 0 with a picture and 2 without one.
+It exits 0 with a picture and 2 without one. It takes away the older picture of that name before it
+plays, so what is there afterwards is always this call's.
 
 ### Moves
 
@@ -54,7 +56,8 @@ left+fire 3
 - `idle` is nothing held. Join things held together with `+`.
 
 The first line starts on frame 1, so the last frame is the sum of the numbers. Frame 0 is power-on, with
-nothing held, and has no picture. A line it cannot read is refused and named.
+nothing held, and has no picture. A line it cannot read is refused and named. Save the file as UTF-8: in
+Windows PowerShell, `>` writes UTF-16, which is refused, and `Out-File -Encoding utf8` does not.
 
 Some games act on a press and not on a button that stays down. If holding does nothing more, let go
 for a few frames and press again.
@@ -107,16 +110,29 @@ one of `frog-crossing` with nothing held. It did so too for `tests/fixtures/tia/
 shows what those games do not use: missiles, reflected players, score mode, and a playfield in front.
 `tools/look-stella.ts` makes the comparison.
 
-**It stops, and says on which frame, when a ROM does what the emulator does not model:** a player two or four times as
-wide, vertical delay, a missile locked to its player, paddles, the button latch, `RSYNC`, an `HMOVE` anywhere but
-at the start of a line or where its comb would show, an object placed on a line it is then drawn on or while the beam is blanked at the left, and a
-change to something the beam is just drawing. No game or fixture here that compiles does any of these. If one is refused, that is a
-finding for whoever maintains the emulator, and not a fault you saw in the game.
+**It takes only a `.p1`, because the emulator does not model everything that a hand-written ROM can do.** A
+`.bin` or a `.asm` could be drawn wrongly with nothing said. What the compiler builds uses the hardware in far fewer
+ways.
+
+**As a second guard it stops, and says on which frame, when a game does something it is known not to model.** It
+looks on every frame it plays, pictured or not, and stops more than it must:
+
+- a player two or four times as wide, a missile locked to its player, vertical delay, a paddle, the button latch, `RSYNC`;
+- a size, a number of copies or a direction changed outside horizontal blank, or a size changed while a copy
+  goes round the right edge;
+- a change to what the beam draws in the next four pixels;
+- a collision read, or the collisions cleared, on a line being drawn;
+- an `HMOVE` that is not at the start of a line, or whose comb would show, and motion changed within 24 cycles of one;
+- an object placed in horizontal blank, where an `HMOVE` has blanked the line, or while it is on, one drawn on the
+  rest of the line it is placed on, and one that only the clear at power-on placed.
+
+No `.p1` here that compiles does any of these. If a game is refused, that is a finding for whoever maintains the
+emulator, and not a fault you saw in the game.
 
 It says nothing when it shows:
 
 - **No sound.** There is none to hear.
-- **What a ROM strobes before its first frame.** It clears every register then, so only a missile locked to
-  its player is looked for.
+- **What a game does before its first frame.** It clears every register then, so only a missile locked to
+  its player and a paddle are looked for.
 - **One clean start.** Memory is all zeros at power-on, where a console's is not.
 - **A frame that is not 262 lines** is drawn, and the text says so, because a television's picture would roll.

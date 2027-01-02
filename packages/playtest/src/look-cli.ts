@@ -1,7 +1,7 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import { heldOn, readMoves, showHeld } from './look-moves.ts';
-import { encodePng, enlarge, type Shown, sheet } from './look-png.ts';
+import { heldOn, type Moves, readMoves, showHeld } from './look-moves.ts';
+import { encodePng, enlarge, type Image, isPng, type Shown, sheet } from './look-png.ts';
 import { Screen } from './look-screen.ts';
 import { FIRST_VISIBLE_LINE, FRAME_LINES, LAST_VISIBLE_LINE } from './observe.ts';
 import { compile } from './play.ts';
@@ -33,7 +33,20 @@ function layoutFor(pictures: number): { scale: number; columns: number } {
  */
 export function look(args: readonly string[], print: (line: string) => void): number {
   try {
-    for (const line of picture(args)) print(line);
+    const { file, options, wrong } = read(args);
+    const movesFile = options.get('--moves') ?? '';
+    const out = options.get('--out') ?? defaultOut(file, movesFile, options);
+    // First, so that a picture left from before is never taken for what this call saw.
+    makeWay(out);
+    if (wrong !== undefined) throw new Error(`${wrong}\n${USAGE}`);
+    if (file === '' || movesFile === '') throw new Error(USAGE);
+    const moves = readMoves(textOf(movesFile), movesFile);
+    const wanted = framesWanted(options.get('--frames'), options.get('--step'), moves.frames);
+    const { image, said } = pictureOf(romOf(file), moves, wanted);
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, encodePng(image));
+    print(`${out}: ${image.width} by ${image.height}`);
+    for (const line of said) print(line);
     return 0;
   } catch (error) {
     print(error instanceof Error ? error.message : String(error));
@@ -41,21 +54,21 @@ export function look(args: readonly string[], print: (line: string) => void): nu
   }
 }
 
-function picture(args: readonly string[]): string[] {
-  const { file, options } = read(args);
-  const movesFile = options.get('--moves');
-  if (!file || !movesFile) throw new Error(USAGE);
-  const moves = readMoves(textOf(movesFile), movesFile);
-  const wanted = framesWanted(options.get('--frames'), options.get('--step'), moves.frames);
-  const out = options.get('--out') ?? defaultOut(file, wanted);
-  if (!out.endsWith('.png')) throw new Error(`--out ${out}: the picture is a .png`);
-
-  const screen = new Screen(romOf(file));
+/**
+ * A ROM's picture after moves, and what to say of it. Apart from the command, which takes only a
+ * game the compiler built, because a ROM written by hand can do what nobody thought to refuse.
+ */
+export function pictureOf(
+  rom: Uint8Array,
+  moves: Moves,
+  wanted: readonly number[],
+): { image: Image; said: string[] } {
+  const screen = new Screen(rom);
   const shown: Shown[] = [];
   const end = wanted[wanted.length - 1] ?? 0;
   for (let frame = 0; frame <= end; frame += 1) {
-    const drawn = screen.frame(heldOn(moves, frame), wanted.includes(frame));
-    if (drawn) shown.push({ frame, picture: drawn });
+    const picture = screen.frame(heldOn(moves, frame));
+    if (wanted.includes(frame)) shown.push({ frame, picture });
   }
 
   // The 192 lines a game draws on, and any other line that one of these frames drew on.
@@ -69,11 +82,8 @@ function picture(args: readonly string[]): string[] {
   }));
   const [only] = pictures;
   const image = pictures.length === 1 && only ? only.image : sheet(pictures, columns);
-  mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, encodePng(image));
 
-  const size = `${image.width} by ${image.height}`;
-  const said = [`${out}: ${size}, lines ${from} to ${to} of the screen`];
+  const said = [`lines ${from} to ${to} of the screen`];
   if (pictures.length > 1) said.push(`${columns} across, in this order, each under its number:`);
   for (const { frame, picture } of shown) {
     const seconds = (frame / FRAMES_A_SECOND).toFixed(2);
@@ -87,27 +97,29 @@ function picture(args: readonly string[]): string[] {
     }
   }
   said.push(`the moves end on frame ${moves.frames}`);
-  return said;
+  return { image, said };
 }
 
-function read(args: readonly string[]): { file?: string; options: Map<string, string> } {
+/** The arguments, and the first thing wrong with them: what can be read still names a picture. */
+function read(args: readonly string[]) {
   const options = new Map<string, string>();
-  let file: string | undefined;
+  let file = '';
+  let wrong: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? '';
     if (['--moves', '--frames', '--step', '--out'].includes(arg)) {
       i += 1;
       const value = args[i];
-      if (value === undefined) throw new Error(`${arg} needs a value\n${USAGE}`);
-      if (options.has(arg)) throw new Error(`${arg} twice\n${USAGE}`);
-      options.set(arg, value);
-    } else if (arg.startsWith('-') || file !== undefined) {
-      throw new Error(`unknown argument ${arg}\n${USAGE}`);
+      if (value === undefined) wrong ??= `${arg} needs a value`;
+      else if (options.has(arg)) wrong ??= `${arg} twice`;
+      else options.set(arg, value);
+    } else if (arg.startsWith('-') || file !== '') {
+      wrong ??= `unknown argument ${arg}`;
     } else {
       file = arg;
     }
   }
-  return file === undefined ? { options } : { file, options };
+  return { file, options, wrong };
 }
 
 /** The frames to draw, in order: the last of the moves, one, or a range and a step. */
@@ -136,26 +148,55 @@ function framesWanted(range: string | undefined, step: string | undefined, last:
   return Array.from({ length: frames }, (_, i) => from + i * by);
 }
 
-function defaultOut(file: string, frames: readonly number[]): string {
-  const name = basename(file).replace(/\.\w+$/, '');
-  const [first, second] = frames;
-  if (second === undefined) return `build/look/${name}-${first}.png`;
-  return `build/look/${name}-${first}-${frames[frames.length - 1]}-by-${second - (first ?? 0)}.png`;
+/**
+ * Named for the game, the moves and what was asked for, so that two runs do not share a picture.
+ * From the arguments alone, so that it is known before anything can be refused.
+ */
+function defaultOut(file: string, movesFile: string, options: ReadonlyMap<string, string>): string {
+  const [game, moves] = [file, movesFile].map((path) => basename(path).replace(/\.\w+$/, ''));
+  const step = options.get('--step');
+  const which = `${options.get('--frames') ?? 'last'}${step === undefined ? '' : `-by-${step}`}`;
+  return `build/look/${game}-${moves}-${which.replace(/[^\w-]/g, '_')}.png`;
+}
+
+/** Takes away the picture an earlier call left at a path. Anything but a PNG there is kept. */
+function makeWay(out: string): void {
+  if (!out.endsWith('.png')) throw new Error(`--out ${out}: the picture is a .png`);
+  let old: Buffer;
+  try {
+    old = readFileSync(out);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw new Error(`cannot write ${out}: ${(error as Error).message.split(',')[0]}`);
+  }
+  if (!isPng(old)) throw new Error(`${out} is not a picture, and is kept: give another --out`);
+  rmSync(out);
 }
 
 function romOf(file: string): Uint8Array {
-  if (file.endsWith('.p1')) return compile(textOf(file), file).rom;
-  if (file.endsWith('.bin')) return new Uint8Array(bytesOf(file));
-  throw new Error(`${file}: write a .p1 or a .bin`);
+  if (!file.endsWith('.p1')) {
+    throw new Error(
+      `${file}: only a .p1 game can be looked at, and not a .bin or a .asm. The emulator does not ` +
+        'model everything that a hand-written ROM can do, and would draw some of it wrongly',
+    );
+  }
+  return compile(textOf(file), file).rom;
 }
 
-const textOf = (file: string) => bytesOf(file).toString('utf8');
-
-function bytesOf(file: string): Buffer {
+function textOf(file: string): string {
+  let bytes: Buffer;
   try {
-    return readFileSync(file);
+    bytes = readFileSync(file);
   } catch (error) {
     // Node's own message says it all, and then the file again.
     throw new Error(`cannot read ${file}: ${(error as Error).message.split(',')[0]}`);
   }
+  // English in UTF-16 is every other byte a 0, and UTF-8 text never holds one.
+  if (bytes.includes(0)) {
+    throw new Error(
+      `${file} has UTF-16 text in it, and must be UTF-8. Windows PowerShell writes UTF-16 with > ` +
+        'and >>: use Out-File -Encoding utf8, with -Append to add to a file',
+    );
+  }
+  return bytes.toString('utf8');
 }

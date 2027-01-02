@@ -7,10 +7,14 @@
  * which of the things on a pixel is in front, which the emulator does not say.
  *
  * NOT EVIDENCE THAT A GAME IS RIGHT. It has the emulator's blind spots, and looks better than it
- * knows. What is known to be drawn wrongly is refused with an error, never guessed.
+ * knows. What the emulator is known to get wrong, or was never measured on, is refused with an
+ * error, in every frame: a wrong collision in a frame nobody looks at is carried into one that
+ * somebody does. The refusals are kept simple and stop more than they must. They are the second
+ * guard, and not a full list of what a hand-written ROM can do. The first is that
+ * `npm run look` takes only a game the compiler built.
  */
 
-import { Machine, Present, registerName, type TiaWrite } from '@player1dsl/emulator';
+import { Machine, Present, registerName } from '@player1dsl/emulator';
 import { SCREEN_WIDTH } from './geometry.ts';
 import { controls } from './input.ts';
 import type { Held } from './look-moves.ts';
@@ -33,27 +37,39 @@ const COLUP1 = 0x07;
 const COLUPF = 0x08;
 const COLUBK = 0x09;
 const CTRLPF = 0x0a;
+const REFP0 = 0x0b;
+const REFP1 = 0x0c;
+const RESMP0 = 0x28;
+const RESMP1 = 0x29;
 const HMOVE = 0x2a;
-const HMCLR = 0x2b;
-/** The strobes that place an object, and what each one places. */
-const PLACES: Readonly<Record<number, readonly [string, number]>> = {
-  0x10: ['RESP0', Present.P0],
-  0x11: ['RESP1', Present.P1],
-  0x12: ['RESM0', Present.M0],
-  0x13: ['RESM1', Present.M1],
-  0x14: ['RESBL', Present.BL],
+const CXCLR = 0x2c;
+/** HMP0, HMP1, HMM0, HMM1, HMBL and HMCLR. */
+const MOTION: readonly number[] = [0x20, 0x21, 0x22, 0x23, 0x24, 0x2b];
+/** What the sizes, the copies and the directions of things are read from. */
+const SHAPES: readonly number[] = [NUSIZ0, NUSIZ1, CTRLPF, REFP0, REFP1];
+/** The strobes RESP0, RESP1, RESM0, RESM1 and RESBL, and what each one places. */
+const PLACES: Readonly<Record<number, number>> = {
+  0x10: Present.P0,
+  0x11: Present.P1,
+  0x12: Present.M0,
+  0x13: Present.M1,
+  0x14: Present.BL,
 };
-const LOCKS: Readonly<Record<number, string>> = { 0x28: 'RESMP0', 0x29: 'RESMP1' };
-const MOTION: Readonly<Record<number, string>> = {
-  0x20: 'HMP0',
-  0x21: 'HMP1',
-  0x22: 'HMM0',
-  0x23: 'HMM1',
-  0x24: 'HMBL',
-  [HMCLR]: 'HMCLR',
-};
+const PLACED = Object.values(PLACES).reduce((all, object) => all | object);
+/** What each object's width and copies are read from. */
+const SIZES = [
+  { object: Present.P0, register: NUSIZ0, field: 'nusiz0' },
+  { object: Present.M0, register: NUSIZ0, field: 'nusiz0' },
+  { object: Present.P1, register: NUSIZ1, field: 'nusiz1' },
+  { object: Present.M1, register: NUSIZ1, field: 'nusiz1' },
+  { object: Present.BL, register: CTRLPF, field: 'ctrlpf' },
+] as const;
+const PLAYERS = [
+  { player: Present.P0, register: NUSIZ0 },
+  { player: Present.P1, register: NUSIZ1 },
+] as const;
 
-/** Read addresses of the four paddles. */
+/** Read addresses: the eight collision latches are below the four paddles. */
 const INPT0 = 0x08;
 const INPT3 = 0x0b;
 
@@ -99,73 +115,209 @@ function inFront(mask: number, control: number, pixel: number): number {
 /** A ROM, played from power-on a frame at a time. */
 export class Screen {
   private readonly machine: Machine;
+  /** What covers a pixel, asked of the emulator. */
+  private readonly ask: (pixel: number) => number;
   /** The frame being run. Frame 0 is power-on, which ends at the first VSYNC. */
   private frameNumber = -1;
-  private drawing = false;
   private firstLine = 0;
-  private asked = 0;
   private pixels = new Uint8Array(0);
-  private presence = new Uint8Array(0);
   private first = -1;
   private last = -1;
+
+  /** The objects placed since frame 0, whose start-up clear strobes them all anywhere. */
+  private placed = 0;
+  /*
+   * Lines here are counted from power-on, as the emulator counts them: the last one with a
+   * pixel that is not blanked, the last with an object on it, blanked or not, and the last
+   * that began with an HMOVE.
+   */
+  private seenLine = -1;
+  private drawnLine = -1;
+  private combLine = -1;
+  /** When the last HMOVE was, in colour clocks. */
+  private moved = Number.NEGATIVE_INFINITY;
+  /** The line of the last strobes that placed an object, and the objects they placed. */
+  private strobed = { line: -1, objects: 0 };
+  /** What a size register held before it was changed, until the next line is drawn. */
+  private readonly resized = new Map<number, number>();
 
   constructor(rom: Uint8Array) {
     this.machine = new Machine(rom);
     const { tia } = this.machine;
     const { objects } = tia;
-    const ask = objects.presenceAt.bind(objects);
+    this.ask = objects.presenceAt.bind(objects);
     objects.presenceAt = (pixel) => {
-      const mask = ask(pixel);
-      if (this.drawing) this.put(pixel, mask);
+      const mask = this.ask(pixel);
+      this.put(pixel, mask);
       return mask;
     };
-    const colourAt = (pixel: number): number => this.colour(pixel, ask(pixel));
     const write = tia.write.bind(tia);
     tia.write = (address, value) => {
       const register = address & 0x3f;
-      // A strobe that places an object is judged on the whole of its line, in `refuse`.
-      if (!this.drawing || PLACES[register]) return write(address, value);
-      const near = Array.from({ length: UNDER_THE_BEAM }, (_, i) => tia.colorClock - HBLANK + i);
-      const pixels = near.filter((pixel) => pixel >= 0 && pixel < SCREEN_WIDTH);
-      const before = pixels.map(colourAt);
+      const before = this.near();
+      this.judgeWrite(register, value & 0xff);
       write(address, value);
-      if (pixels.some((pixel, i) => colourAt(pixel) !== before[i])) {
-        throw new Error(
-          `line ${tia.scanline - this.firstLine} changes ${registerName(register)} where the beam ` +
-            'is drawing it, and how soon that shows is not modelled',
-        );
+      const after = this.near();
+      if (this.frameNumber > 0 && before.some((was, i) => was !== after[i])) {
+        throw this.not(`changes ${registerName(register)} where the beam is drawing it`);
       }
     };
     const read = tia.read.bind(tia);
     tia.read = (address) => {
-      const register = address & 0x0f;
-      if (register >= INPT0 && register <= INPT3 && this.frameNumber > 0) {
-        throw new Error('this ROM reads a paddle, which the emulator does not model');
-      }
+      this.judgeRead(address & 0x0f);
       return read(address);
     };
   }
 
-  /** One pixel, as the beam crosses it. */
+  /** The line being drawn, from the frame's first. */
+  private get line(): number {
+    return this.machine.tia.scanline - this.firstLine;
+  }
+
+  private not(what: string): Error {
+    return new Error(`line ${this.line} ${what}, which the emulator does not model`);
+  }
+
+  /** What covers the next few pixels, and their colours. */
+  private near(): number[] {
+    const at = this.machine.tia.colorClock - HBLANK;
+    return Array.from({ length: UNDER_THE_BEAM }, (_, i) => at + i)
+      .filter((pixel) => pixel >= 0 && pixel < SCREEN_WIDTH)
+      .map((pixel) => {
+        const mask = this.ask(pixel);
+        return mask * 256 + this.colour(pixel, mask);
+      });
+  }
+
+  /** Would this object be drawn anywhere, if the beam got there now? */
+  private isOn(object: number): boolean {
+    const { objects } = this.machine.tia;
+    if (object === Present.P0) return objects.grp0 !== 0;
+    if (object === Present.P1) return objects.grp1 !== 0;
+    const enabled =
+      object === Present.M0 ? objects.enam0 : object === Present.M1 ? objects.enam1 : objects.enabl;
+    return (enabled & 0x02) !== 0;
+  }
+
+  /** Throws for a store after which the emulator is not the hardware. */
+  private judgeWrite(register: number, value: number): void {
+    const { tia } = this.machine;
+    const name = registerName(register);
+    if ((register === RESMP0 || register === RESMP1) && (value & 0x02) !== 0) {
+      throw this.not(`locks a missile to its player with ${name}`);
+    }
+    // A ROM starts by storing 0 in every register there is, and so strobes them all.
+    if (this.frameNumber === 0) return;
+
+    if (register === RSYNC) throw this.not('resets the beam with RSYNC');
+    if (register === CXCLR) this.judgeLatches('clears the collision latches');
+
+    const inBlank = tia.colorClock < HBLANK;
+    const was = tia.registers[register] ?? 0;
+    if (SHAPES.includes(register) && value !== was) {
+      if (!inBlank && !tia.vblank) throw this.not(`changes ${name} outside horizontal blank`);
+      if (!this.resized.has(register)) this.resized.set(register, was);
+    }
+
+    const now = tia.scanline * CLOCKS_A_LINE + tia.colorClock;
+    if (MOTION.includes(register) && now - this.moved < SETTLES) {
+      throw this.not(`changes ${name} within 24 cycles of an HMOVE`);
+    }
+    if (register === HMOVE) {
+      if (tia.colorClock !== LINE_START) {
+        throw this.not('strobes HMOVE, and not straight after a WSYNC');
+      }
+      this.moved = now;
+      this.combLine = tia.scanline;
+    }
+
+    const object = PLACES[register];
+    if (object === undefined) return;
+    if (inBlank) throw this.not(`strobes ${name} in horizontal blank`);
+    if (tia.pixel < COMB && this.combLine === tia.scanline) {
+      throw this.not(`strobes ${name} where an HMOVE has blanked the line`);
+    }
+    if (this.isOn(object)) throw this.not(`strobes ${name} while what it places is on`);
+    if (this.strobed.line !== tia.scanline) this.strobed = { line: tia.scanline, objects: 0 };
+    this.strobed.objects |= object;
+    this.placed |= object;
+  }
+
+  private judgeRead(register: number): void {
+    if (register >= INPT0 && register <= INPT3) throw this.not('reads a paddle');
+    if (register < INPT0) this.judgeLatches('reads a collision latch');
+  }
+
+  /** The emulator sets the latches when a line ends, and the hardware as the beam goes. */
+  private judgeLatches(what: string): void {
+    const { vblank, scanline } = this.machine.tia;
+    if (!vblank || this.seenLine === scanline || this.drawnLine === scanline) {
+      throw this.not(`${what} on a line that is being drawn`);
+    }
+  }
+
+  /** One pixel, as the beam crosses it: what is wrong with it, and then its colour. */
   private put(pixel: number, mask: number): void {
     const { tia } = this.machine;
-    this.asked += 1;
-    const line = tia.scanline - this.firstLine;
+    const { scanline } = tia;
+    if ((mask & PLACED & ~this.placed) !== 0) {
+      throw this.not('draws an object that was not placed since the ROM started');
+    }
+    if ((mask & PLACED) !== 0) this.drawnLine = scanline;
+    for (const { player, register } of PLAYERS) {
+      if ((mask & player) !== 0 && [5, 7].includes((tia.registers[register] ?? 0) & 0x07)) {
+        throw new Error(
+          `line ${this.line} draws a player two or four times as wide, which the emulator puts ` +
+            'one pixel further left than Stella does',
+        );
+      }
+    }
+    if (this.strobed.line === scanline && (mask & this.strobed.objects) !== 0) {
+      throw this.not('places an object and draws it further along');
+    }
+    if (pixel === 0) this.judgeWraps();
+
+    const { line } = this;
     const at = line * SCREEN_WIDTH + pixel;
-    if (at >= this.pixels.length) this.grow(at);
+    if (at >= this.pixels.length) {
+      const larger = new Uint8Array(Math.max(this.pixels.length * 2, at + 1, 262 * SCREEN_WIDTH));
+      larger.set(this.pixels);
+      this.pixels = larger;
+    }
     if (tia.vblank || tia.vsync) return;
     if (this.first < 0) this.first = line;
     this.last = line;
-    const wide = (object: number, size: number) =>
-      (mask & object) !== 0 && [5, 7].includes((tia.registers[size] ?? 0) & 0x07);
-    if (wide(Present.P0, NUSIZ0) || wide(Present.P1, NUSIZ1)) {
-      throw new Error(
-        `line ${line} draws a player two or four times as wide, which the emulator puts one ` +
-          'pixel further left than Stella does',
-      );
+    this.seenLine = scanline;
+    const colour = this.colour(pixel, mask);
+    if (this.frameNumber > 0 && this.combLine === scanline && pixel < COMB && colour !== 0) {
+      throw this.not('strobes HMOVE and is not black at its left, so a comb shows');
     }
-    this.presence[at] = mask;
-    this.pixels[at] = this.colour(pixel, mask);
+    this.pixels[at] = colour;
+  }
+
+  /**
+   * A copy that goes round the right edge began on the line before, with the size there was
+   * then. The emulator draws the rest of it with the size there is now.
+   */
+  private judgeWraps(): void {
+    const { objects, registers } = this.machine.tia;
+    for (const { object, register, field } of SIZES) {
+      const was = this.resized.get(register);
+      if (was === undefined || !this.isOn(object)) continue;
+      // Asked of the emulator, with every bit of a player lit: does one copy cover both edges?
+      const now = registers[register] ?? 0;
+      const { grp0, grp1 } = objects;
+      Object.assign(objects, { grp0: 0xff, grp1: 0xff });
+      const round = [was, now].some((size) => {
+        objects[field] = size;
+        return (this.ask(0) & this.ask(SCREEN_WIDTH - 1) & object) !== 0;
+      });
+      Object.assign(objects, { grp0, grp1, [field]: now });
+      if (round) {
+        throw this.not(`changes ${registerName(register)} while a copy goes round the right edge`);
+      }
+    }
+    this.resized.clear();
   }
 
   /** The colour register's value for a pixel now, from what covers it. 0 where blanked. */
@@ -175,94 +327,26 @@ export class Screen {
     return (registers[inFront(mask, registers[CTRLPF] ?? 0, pixel)] ?? 0) & 0xfe;
   }
 
-  private grow(at: number): void {
-    const size = Math.max(this.pixels.length * 2, at + 1, 262 * SCREEN_WIDTH);
-    const larger = (from: Uint8Array) => {
-      const to = new Uint8Array(size);
-      to.set(from);
-      return to;
-    };
-    this.pixels = larger(this.pixels);
-    this.presence = larger(this.presence);
-  }
-
   /**
-   * Run the next frame, with everything held for all of it, and return its picture if `draw`.
-   * Throws, naming the frame, when the ROM does something the emulator does not model: in a
-   * frame that is not drawn too, because what is wrong there carries on into the next.
+   * Run the next frame, with everything held for all of it, and return its picture. Throws,
+   * naming the frame, when the ROM does something the emulator does not model. Nothing after
+   * that means anything.
    */
-  frame(held: Held, draw: boolean): Drawn | null {
+  frame(held: Held): Drawn {
     this.frameNumber += 1;
     this.pixels = new Uint8Array(0);
-    this.presence = new Uint8Array(0);
     this.first = -1;
     this.last = -1;
-    this.asked = 0;
-    this.drawing = draw;
     this.firstLine = this.machine.tia.scanline;
     const { swcha, fire0, fire1 } = controls(held.sticks);
     const swchb = SWITCHES & ~((held.reset ? RESET : 0) | (held.select ? SELECT : 0));
     try {
-      const { scanlines, writes } = this.machine.runFrame({
-        swcha,
-        swchb,
-        fire0,
-        fire1,
-        trace: true,
-      });
-      if (!writes) throw new Error('the emulator kept no trace');
-      this.refuse(writes, draw);
-      if (!draw) return null;
-      if (this.asked === 0) throw new Error('the emulator drew no pixel');
+      const { scanlines } = this.machine.runFrame({ swcha, swchb, fire0, fire1 });
       const pixels = this.pixels.slice(0, scanlines * SCREEN_WIDTH);
       return { lines: scanlines, pixels, first: this.first, last: this.last };
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(`frame ${this.frameNumber}: ${why}`);
-    }
-  }
-
-  /** Throws for a write after which the emulator's positions are not the hardware's. */
-  private refuse(writes: readonly TiaWrite[], drawn: boolean): void {
-    let moved = Number.NEGATIVE_INFINITY;
-    for (const { register, value, line, clock, pixel } of writes) {
-      const not = (what: string) =>
-        new Error(`line ${line} ${what}, which the emulator does not model`);
-      const lock = LOCKS[register];
-      if (lock && (value & 0x02) !== 0) throw not(`locks a missile to its player with ${lock}`);
-      // A ROM starts by storing 0 in every register there is, and so strobes them all.
-      if (this.frameNumber === 0) continue;
-      if (register === RSYNC) throw not('resets the beam with RSYNC');
-
-      const now = line * CLOCKS_A_LINE + clock;
-      const motion = MOTION[register];
-      if (motion && now - moved < SETTLES) {
-        throw not(`changes ${motion} within 24 cycles of an HMOVE`);
-      }
-      if (register === HMOVE) {
-        moved = now;
-        if (clock !== LINE_START) throw not('strobes HMOVE, and not straight after a WSYNC');
-        const comb = this.pixels.subarray(line * SCREEN_WIDTH, line * SCREEN_WIDTH + COMB);
-        if (drawn && comb.some((colour) => colour !== 0)) {
-          throw not('strobes HMOVE and is not black at its left, so a comb shows');
-        }
-      }
-      const placed = PLACES[register];
-      if (!placed) continue;
-      const [strobe, object] = placed;
-      if (pixel < 0) {
-        throw new Error(
-          `line ${line} strobes ${strobe} in horizontal blank, and where the emulator puts an ` +
-            'object then was never measured',
-        );
-      }
-      if (drawn) {
-        const from = line * SCREEN_WIDTH;
-        const rest = this.presence.subarray(from + pixel, from + SCREEN_WIDTH);
-        if (rest.some((mask) => (mask & object) !== 0)) {
-          throw not(`places an object with ${strobe} and draws it further along`);
-        }
-      }
     }
   }
 }

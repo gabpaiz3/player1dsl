@@ -75,10 +75,10 @@ if (!romFile) {
   const stella = still.flat();
   const agree: number[] = [];
   let best = { frame: 0, wrong: Number.POSITIVE_INFINITY, ours: [] as string[] };
-  screen.frame(idle, false);
+  screen.frame(idle);
   for (let frame = 1; frame <= Number(many); frame += 1) {
-    const pixels = screen.frame(idle, true)?.pixels.subarray(FIRST * WIDTH, (LAST + 1) * WIDTH);
-    const ours = Array.from(pixels ?? [], (colour) => colours[colour >> 1] ?? '');
+    const pixels = screen.frame(idle).pixels.subarray(FIRST * WIDTH, (LAST + 1) * WIDTH);
+    const ours = Array.from(pixels, (colour) => colours[colour >> 1] ?? '');
     const wrong = stella.filter((colour, pixel) => colour !== ours[pixel]).length;
     if (wrong === 0) agree.push(frame);
     if (wrong < best.wrong) best = { frame, wrong, ours };

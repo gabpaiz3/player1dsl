@@ -77,6 +77,12 @@ export function sheet(
   return { width, height, rgb };
 }
 
+const SIGNATURE = Buffer.from('\x89PNG\r\n\x1a\n', 'latin1');
+
+export function isPng(file: Uint8Array): boolean {
+  return SIGNATURE.equals(file.subarray(0, SIGNATURE.length));
+}
+
 /** The image as a PNG file: 8 bits a channel, three channels, no filter. */
 export function encodePng({ width, height, rgb }: Image): Uint8Array {
   const header = Buffer.alloc(13);
@@ -89,7 +95,7 @@ export function encodePng({ width, height, rgb }: Image): Uint8Array {
     rows.set(rgb.subarray(y * width * 3, (y + 1) * width * 3), y * (width * 3 + 1) + 1);
   }
   return Buffer.concat([
-    Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'),
+    SIGNATURE,
     chunk('IHDR', header),
     chunk('IDAT', deflateSync(rows)),
     chunk('IEND', Buffer.alloc(0)),

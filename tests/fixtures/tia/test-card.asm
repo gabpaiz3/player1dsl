@@ -74,6 +74,7 @@ MainLoop
     stx Band
 
 NextBand                    ; on the band's first line, at its start, blanked
+    jsr AllOff
     ldy Band
     lda Ball,y
     ldx #4
@@ -127,12 +128,25 @@ NextBand                    ; on the band's first line, at its start, blanked
     sty VBLANK
     bne NextBand
 
+    jsr AllOff
     ldx #30
 .overscan
     sta WSYNC
     dex
     bne .overscan
     jmp MainLoop
+
+AllOff subroutine           ; before the beam gets to any of it
+    lda #0
+    sta PF0
+    sta PF1
+    sta PF2
+    sta GRP0
+    sta GRP1
+    sta ENABL
+    sta ENAM0
+    sta ENAM1
+    rts
 
 ; The routine the compiler emits, as the other fixtures here have it.
 PosObjectX subroutine

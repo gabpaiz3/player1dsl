@@ -408,16 +408,16 @@ The full list is in
 npm run look -- examples/rally/rally.p1 --moves moves.txt --frames 60-120 --step 5
 ```
 
-Plays a `.p1` or a `.bin` from power-on through a file of moves, and saves a PNG of the last frame, or a sheet
+Plays a `.p1`, and nothing else, from power-on through a file of moves, and saves a PNG of the last frame, or a sheet
 of the frames asked for. [`docs/tester-agent.md`](../../docs/tester-agent.md) is the guide for the agent
 that uses it, with what it refuses to draw.
 
 | File | Does |
 |---|---|
 | `look-moves.ts` | Reads the moves file |
-| `look-screen.ts` | The colour of every pixel: where things are from the emulator, and which is in front from Stella's picture of `tests/fixtures/tia/test-card.asm`. Refuses what the emulator does not model |
+| `look-screen.ts` | The colour of every pixel: where things are from the emulator, and which is in front from Stella's picture of `tests/fixtures/tia/test-card.asm`. Refuses, on every frame, what the emulator is known not to model |
 | `look-palette.ts` | The 128 colours, read off Stella's picture of `tests/fixtures/tia/colour-card.asm` |
 | `look-png.ts` | Pixels twice as wide as high, the sheet, and the file |
-| `look-cli.ts` | The command |
+| `look-cli.ts` | The command, which takes only a `.p1`. `pictureOf` in it takes any ROM, for the tests |
 
 `tools/look-stella.ts` holds its picture of a ROM to a still of Stella's, pixel by pixel.
