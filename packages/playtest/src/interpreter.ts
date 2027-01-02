@@ -17,7 +17,8 @@
  *     Never the compiler's lowering of them;
  *   - for a game with lives, SPEC 4.3, "What happens on which frame, exactly", items 1
  *     to 7, cited below by number, and
- *     docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md.
+ *     docs/superpowers/specs/2026-12-31-lives-and-game-over-design.md;
+ *   - for sound, docs/superpowers/specs/2027-01-01-sound-design.md and SPEC 4.3 and 4.5.
  *
  * A DISAGREEMENT WITH A ROM IS A FINDING. Settle it from those texts; never
  * edit this file until the two agree.
@@ -36,12 +37,15 @@ import type {
   LanesIr,
   LedgerRow,
   MoveRule,
+  PlayRule,
   ReturnRule,
   RuleAction,
+  SoundIr,
   TrafficIr,
   WhenReachesIr,
 } from '@player1dsl/compiler';
 import { type Rests, restsOf, topLine } from './geometry.ts';
+import { type Channel, framesOf, type Heard } from './sound.ts';
 
 /**
  * What one joystick is doing. No joystick holds two opposite directions, and a
@@ -214,25 +218,82 @@ function refuseLivesForms(game: GameIr): void {
   }
 }
 
+/** A number the chip's bits can hold and SPEC 4.5 allows, both ends included. */
+const within = (value: number, low: number, high: number) =>
+  Number.isInteger(value) && value >= low && value <= high;
+
 /**
- * Sound has no meaning here yet (docs/superpowers/plans/2027-01-01-sound.md, phase 3), so a
- * game with any form of it is refused, once, before it plays a frame. An interpreter that
- * ignored one would agree with a ROM that ignored it. The type checker asks about a `play`
- * among a rule's actions, and about none of the others.
+ * What SPEC 4.3 and 4.5 give no meaning about sound, and the checker refuses: refused here
+ * too, once, as the forms of lives are, and for the same reason.
  */
-function refuseSound(game: GameIr): void {
-  const refuse = (what: string) => {
-    throw new Error(`${what} is not supported yet: the playtester has no meaning for sound`);
+function refuseSoundForms(game: GameIr): void {
+  const refuse = (what: string, why: string) => {
+    throw new Error(`${what} is not supported: ${why}`);
   };
-  const { sounds, hops, runOut } = game;
-  const rules = [game.everyFrame, ...game.touches, ...game.reaches, ...game.collisions];
-  const [play] = [
-    ...rules.flatMap(({ actions }) => actions.filter((a) => a.kind === 'play')),
-    ...(runOut?.plays ?? []),
+  const { sounds, hops, runOut, scene, everyFrame } = game;
+  const channels = new Map<string, number>();
+  for (const { name, channel, lines } of sounds) {
+    if (channels.has(name)) {
+      refuse(`a second sound "${name}"`, 'SPEC 4.5: "Each sound has a name of its own (`E260`)"');
+    }
+    channels.set(name, channel);
+    if (lines.length === 0) {
+      refuse(`sound "${name}" with no lines`, 'SPEC 4.5: a sound "holds one or more lines"');
+    }
+    for (const { pitch, toPitch, volume, frames } of lines) {
+      const allowed =
+        within(pitch, 0, 31) &&
+        within(toPitch ?? pitch, 0, 31) &&
+        within(volume, 1, 15) &&
+        within(frames, 1, 60);
+      if (!allowed) {
+        refuse(`a number in sound "${name}"`, 'SPEC 4.5: "A number outside its range is `E254`"');
+      }
+      if (toPitch !== null && frames === 1) {
+        refuse(
+          `a slide of one frame in sound "${name}"`,
+          'SPEC 4.5: "A `to`...that can do nothing is `E255`: on a line of one frame"',
+        );
+      }
+    }
+  }
+
+  const always = everyFrame.actions.find((a) => a.kind === 'play');
+  if (always) {
+    refuse(`"play ${always.sound}" in "every frame"`, 'SPEC 4.3: "In `every frame` it is `E261`"');
+  }
+  const played = (actions: readonly RuleAction[]) => actions.filter((a) => a.kind === 'play');
+  const rules = [
+    ...[...game.touches, ...game.reaches, ...game.collisions].map((rule) => played(rule.actions)),
+    hops?.plays ?? [],
+    runOut?.plays ?? [],
   ];
-  if (sounds[0]) refuse(`sound "${sounds[0].name}"`);
-  if (hops) refuse(`"when ${hops.actor} hops"`);
-  if (play) refuse(`"play ${play.sound}"`);
+  for (const plays of rules) {
+    const used = new Set<number>();
+    for (const { sound } of plays) {
+      const channel = channels.get(sound);
+      if (channel === undefined) {
+        refuse(`"play ${sound}"`, 'SPEC 4.3: "with a name that is no sound `E258`"');
+        continue;
+      }
+      if (used.has(channel)) {
+        refuse(
+          `"play ${sound}" after another on channel ${channel} in one rule`,
+          'SPEC 4.3: "A rule plays at most one sound on each channel (`E256`)"',
+        );
+      }
+      used.add(channel);
+    }
+  }
+
+  if (hops === null) return;
+  const hopper = everyFrame.actions.find((a) => a.kind === 'hop')?.actor;
+  if (hops.actor !== scene.lanes?.crosser.name || hops.actor !== hopper) {
+    refuse(
+      `"when ${hops.actor} hops"`,
+      'SPEC 4.3: "something in `every frame` must make the crosser hop (`E262`)"',
+    );
+  }
 }
 
 function unsupported(action: never): never {
@@ -260,7 +321,19 @@ type Over = 'waiting' | 'armed' | null;
 export interface Moment {
   readonly values: ReadonlyMap<string, number>;
   readonly over: Over;
+  readonly channels: Channels;
 }
+
+/** A sound that is playing, and which of its frames the channel holds, from 0. */
+export interface Playing {
+  readonly frames: readonly Heard[];
+  readonly at: number;
+}
+
+/** What each channel is playing, or null for silence. */
+export type Channels = readonly [Playing | null, Playing | null];
+
+const SILENT: Channels = [null, null];
 
 export class Interpreter {
   /** Every variable's value. An `int8` is held signed. */
@@ -283,6 +356,13 @@ export class Interpreter {
    */
   kind: FrameKind = 'played';
   private over: Over = null;
+  /** The ROM's own state for this is not a variable, so nothing stages it. */
+  private channels: Channels = SILENT;
+  /**
+   * Whether a hop moved the crosser this frame. Not `arrival`, which is null for a sideways
+   * hop, and like it not changed by anything a rule does.
+   */
+  private hopped = false;
 
   constructor(
     readonly game: GameIr,
@@ -290,7 +370,7 @@ export class Interpreter {
     readonly rows: readonly LedgerRow[],
   ) {
     refuseLivesForms(game);
-    refuseSound(game);
+    refuseSoundForms(game);
     refuseLanesForms(game);
     this.lanes = game.scene.lanes;
     // The crosser's held flag starts at its declared 1, as every variable starts at
@@ -315,14 +395,24 @@ export class Interpreter {
     return this.over !== null;
   }
 
-  /** Where the game is between two frames, for a planner to try something and go back. */
-  moment(): Moment {
-    return { values: new Map(this.values), over: this.over };
+  /**
+   * What a channel should hold at the end of the frame just stepped, or null for silence. Once
+   * `afterPicture` has run: a later rule of the frame may still cut a sound off.
+   */
+  heard(channel: Channel): Heard | null {
+    const playing = this.channels[channel];
+    return playing?.frames[playing.at] ?? null;
   }
 
-  goBack({ values, over }: Moment): void {
+  /** Where the game is between two frames, for a planner to try something and go back. */
+  moment(): Moment {
+    return { values: new Map(this.values), over: this.over, channels: this.channels };
+  }
+
+  goBack({ values, over, channels }: Moment): void {
     for (const [name, value] of values) this.values.set(name, value);
     this.over = over;
+    this.channels = channels;
   }
 
   restsFor(actor: string): Rests {
@@ -335,8 +425,8 @@ export class Interpreter {
 
   /**
    * Vertical blank: the `every frame` actions in the order written, then the edge
-   * events, then the `reaches` rules (SPEC 4.3's fixed order of kinds). The
-   * picture shows the result.
+   * events, then the `hops` rule, then the `reaches` rules (SPEC 4.3's fixed order of
+   * kinds). The picture shows the result.
    *
    * A frame that begins with the game over reads the button instead, and "runs no rule of
    * any kind" (SPEC 4.3, item 3); nor does the one that restarts the game, before its
@@ -344,6 +434,10 @@ export class Interpreter {
    */
   beforePicture(sticks: Sticks): void {
     this.arrival = null;
+    this.hopped = false;
+    // Before anything asks whether the game is over: a sound that is playing is "the one
+    // thing that goes on" (SPEC 4.3, item 3).
+    this.channels = [this.advanced(0), this.advanced(1)];
     const { runOut } = this.game;
     if (this.over !== null && runOut !== null) {
       this.kind = this.readButton(runOut, sticks);
@@ -366,7 +460,7 @@ export class Interpreter {
           throw new Error('a life taken in "every frame" is not supported');
         case 'play':
           // Refused when the interpreter is made.
-          throw new Error(`"play ${action.sound}" is not supported yet`);
+          throw new Error(`"play ${action.sound}" in "every frame" is not supported`);
         case 'traffic':
           this.traffic();
           break;
@@ -388,6 +482,7 @@ export class Interpreter {
       const name = `${rule.actor} touches ${rule.edges.join(' or ')}`;
       this.oncePerContact(name, touching, rule.debounce, rule.actions);
     }
+    if (this.hopFires()) this.playAll(this.game.hops?.plays ?? []);
     // Every rule whose lane is this frame's arrival, in the order written, with no
     // debounce: the arrival is the hop's, so a `returns` in one does not stop the next
     // (SPEC 4.4; open decision 4 of lane crossing phase F's plan, accepted).
@@ -415,11 +510,13 @@ export class Interpreter {
   /**
    * "All of the game's state goes back to what it is at power-on", which is what each
    * variable was declared with (SPEC 4.3, item 5): a contact flag's 0 and the held flag's
-   * 1 as well, for both are declared so (SPEC 4.4, and `ir.ts`).
+   * 1 as well, for both are declared so (SPEC 4.4, and `ir.ts`). "Both sound channels are
+   * silenced too, before any rule of the frame".
    */
   protected restart(runOut: Lives): void {
     for (const { name, initial } of this.game.variables) this.set(name, initial);
     this.over = null;
+    this.silence();
     this.note(`restarted: ${runOut.lives}`);
   }
 
@@ -450,6 +547,8 @@ export class Interpreter {
     }
     const { runOut } = this.game;
     if (runOut !== null && this.get(runOut.variable) === 0) {
+      // "Only `play NAME` may come before" the game over (SPEC 4.3).
+      this.playAll(runOut.plays);
       this.over = 'waiting';
       this.note(`game over: ${runOut.lives}`);
     }
@@ -496,8 +595,8 @@ export class Interpreter {
           this.loseLife(action.variable);
           break;
         case 'play':
-          // Refused when the interpreter is made.
-          throw new Error(`"play ${action.sound}" is not supported yet`);
+          this.play(action);
+          break;
         case 'assign':
           this.assign(action);
           break;
@@ -516,6 +615,54 @@ export class Interpreter {
       }
     }
     return returned;
+  }
+
+  // --- sound -----------------------------------------------------------------
+
+  /** One frame on from the last: the sound's next frame, or silence after its last. */
+  protected advanced(channel: Channel): Playing | null {
+    const playing = this.channels[channel];
+    if (playing === null) return null;
+    const at = playing.at + 1;
+    if (at < playing.frames.length) return { ...playing, at };
+    this.note(`finished: ${playing.frames[0]?.sound}`);
+    return null;
+  }
+
+  protected silence(): void {
+    this.channels = SILENT;
+  }
+
+  /**
+   * `play NAME`. "The frame in which it runs is the sound's first", and "It cuts off whatever
+   * its channel is playing, the same sound included, which starts again. The other channel
+   * plays on" (design).
+   */
+  protected play({ sound: name }: PlayRule): void {
+    const sound = this.game.sounds.find((s) => s.name === name);
+    if (!sound) throw new Error(`no sound "${name}"`);
+    const cut = this.heard(sound.channel);
+    if (cut) this.note(`cut off: ${cut.sound}`);
+    this.start(sound.channel, sound);
+    this.note(`played: ${name}`);
+  }
+
+  protected start(channel: Channel, sound: SoundIr): void {
+    const playing: Playing = { frames: framesOf(sound), at: 0 };
+    const [zero, one] = this.channels;
+    this.channels = channel === 0 ? [playing, one] : [zero, playing];
+  }
+
+  private playAll(plays: readonly PlayRule[]): void {
+    for (const rule of plays) this.play(rule);
+  }
+
+  /**
+   * Whether the `hops` rule fires: "on each frame that a hop moves the crosser". No event is
+   * noted for it, because `fired: ` says that a rule which changes the game has run.
+   */
+  protected hopFires(): boolean {
+    return this.hopped;
   }
 
   /** The lanes block. Only a lanes form asks, and the constructor refused one without. */
@@ -608,6 +755,7 @@ export class Interpreter {
       this.set(state.x, x + HOP_PIXELS);
       moved = true;
     }
+    this.hopped = moved;
     this.note(`${moved ? 'hopped' : 'blocked'}: ${direction}`);
   }
 

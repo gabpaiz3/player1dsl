@@ -150,6 +150,67 @@ function gameOver(text: string): RegExpMatchArray {
   return found;
 }
 
+/** A sound's first line, and one of the lines it plays. */
+const SOUND = /^sound (\w+)(?: channel ([01]))?:$/;
+const SOUND_LINE =
+  /^ {2}(tone|low tone|buzz|noise|engine) pitch (\d+)(?: to (\d+))? volume (\d+)( fading)? for (\d+) frames$/;
+const KINDS = ['tone', 'low tone', 'buzz', 'noise', 'engine'] as const;
+
+const hasSounds = (text: string) => text.split('\n').some((line) => SOUND.test(line));
+const hasLanes = (text: string) => text.split('\n').some((line) => LANE.test(line));
+
+/** A line of a sound as the author wrote it. */
+interface Played {
+  readonly kind: string;
+  readonly pitch: number;
+  readonly to: number | null;
+  readonly volume: number;
+  readonly fading: boolean;
+  readonly frames: number;
+}
+
+interface SoundText {
+  readonly name: string;
+  readonly channel: 0 | 1;
+  /** Its first line's number in `text.split('\n')`, and the number of the line after its last. */
+  readonly header: number;
+  readonly end: number;
+  readonly lines: readonly (Played & { readonly at: number })[];
+}
+
+/** Every sound the text describes, each up to the blank line or the declaration after it. */
+function soundTexts(text: string): SoundText[] {
+  const lines = text.split('\n');
+  const found = lines.flatMap((line, header): SoundText[] => {
+    const [whole, name = '', channel] = line.match(SOUND) ?? [];
+    if (whole === undefined) return [];
+    let end = header + 1;
+    while (/^ {2}/.test(lines[end] ?? '')) end += 1;
+    const played = lines.slice(header + 1, end).flatMap((body, i) => {
+      const [all, kind = '', pitch, to, volume, fading, frames] = body.match(SOUND_LINE) ?? [];
+      if (all === undefined) return []; // a comment
+      return {
+        at: header + 1 + i,
+        kind,
+        pitch: Number(pitch),
+        to: to === undefined ? null : Number(to),
+        volume: Number(volume),
+        fading: fading !== undefined,
+        frames: Number(frames),
+      };
+    });
+    return [{ name, channel: channel === '1' ? 1 : 0, header, end, lines: played }];
+  });
+  if (found.length === 0) throw new AnchorMissing('a sound');
+  return found;
+}
+
+function soundText(text: string, name: string): SoundText {
+  const sound = soundTexts(text).find((s) => s.name === name);
+  if (!sound) throw new AnchorMissing(`sound ${name}`);
+  return sound;
+}
+
 /** The last score declared, for a rule to add to: `p1` in the design's example. */
 function lastScore(text: string): string {
   const name = [...text.matchAll(/^ {4}score (\w+) at /gm)].at(-1)?.[1];
@@ -267,6 +328,28 @@ export const edit = {
     gameOver(text);
     return text.replace(GAME_OVER, `$1$2$3${button}$5`);
   },
+  /** One line of a sound, counted from 0, with some of it written another way. */
+  soundLine: (text: string, name: string, index: number, change: Partial<Played>) => {
+    const line = soundText(text, name).lines[index];
+    if (!line) throw new AnchorMissing(`line ${index} of sound ${name}`);
+    const { kind, pitch, to, volume, fading, frames } = { ...line, ...change };
+    const slide = to === null ? '' : ` to ${to}`;
+    const fade = fading ? ' fading' : '';
+    const made = `  ${kind} pitch ${pitch}${slide} volume ${volume}${fade} for ${frames} frames`;
+    return withLine(text, line.at, made);
+  },
+  soundChannel: (text: string, name: string, channel: 0 | 1) =>
+    withLine(text, soundText(text, name).header, `sound ${name} channel ${channel}:`),
+  /** A sound taken out, every `play` of it, and any rule that did nothing else. */
+  soundOut: (text: string, name: string) => {
+    const { header, end } = soundText(text, name);
+    const lines = text.split('\n');
+    lines.splice(header, end - header);
+    const without = lines.join('\n');
+    const play = new RegExp(`^ {2}play ${name}\\n`, 'gm');
+    if (!play.test(without)) throw new AnchorMissing(`a play of ${name}`);
+    return without.replace(play, '').replace(/^when [^\n]*:\n(?! )/gm, '');
+  },
   addRule: (text: string, rule: string) => {
     if (!/\nwhen \w+ reaches /.test(text)) throw new AnchorMissing('a reaches rule');
     return `${text.replace(/\n*$/, '\n')}\n${rule}\n`;
@@ -379,6 +462,83 @@ export const livesEdits: readonly LanesEdit[] = [
   },
 ];
 
+/** One line of one sound, drawn, and its place in the sound. */
+function drawnLine(text: string, random: Random) {
+  const { name, lines } = pick(random, soundTexts(text));
+  const index = random.between(0, lines.length - 1);
+  const line = lines[index];
+  if (!line) throw new AnchorMissing(`a line in sound ${name}`);
+  return { name, index, line };
+}
+
+/** A whole number from `low` to `high` that is none of `but`. */
+function another(random: Random, low: number, high: number, ...but: readonly unknown[]): number {
+  const all = Array.from({ length: high - low + 1 }, (_, i) => low + i);
+  return pick(
+    random,
+    all.filter((n) => !but.includes(n)),
+  );
+}
+
+/**
+ * The same for a game with sound, lanes or none (sound design, "When it counts as working", 2:
+ * "Changing a kind, pitch, volume, length or channel in the source changes the sound as
+ * written"). None draws what the line has now, or what would make a `to` or a `fading` do
+ * nothing, which is `E255`. A channel can still be refused, where a rule plays on both.
+ */
+export const soundEdits: readonly LanesEdit[] = [
+  {
+    name: 'sound-kind',
+    apply: (t, r) => {
+      const { name, index, line } = drawnLine(t, r);
+      const kind = pick(
+        r,
+        KINDS.filter((k) => k !== line.kind),
+      );
+      return edit.soundLine(t, name, index, { kind });
+    },
+  },
+  {
+    name: 'sound-pitch',
+    apply: (t, r) => {
+      const { name, index, line } = drawnLine(t, r);
+      return edit.soundLine(t, name, index, { pitch: another(r, 0, 31, line.pitch, line.to) });
+    },
+  },
+  {
+    name: 'sound-slide',
+    apply: (t, r) => {
+      const { name, index, line } = drawnLine(t, r);
+      if (line.frames === 1) throw new AnchorMissing('a line long enough to slide');
+      return edit.soundLine(t, name, index, { to: another(r, 0, 31, line.pitch, line.to) });
+    },
+  },
+  {
+    name: 'sound-volume',
+    apply: (t, r) => {
+      const { name, index, line } = drawnLine(t, r);
+      const volume = another(r, line.fading ? 2 : 1, 15, line.volume);
+      return edit.soundLine(t, name, index, { volume });
+    },
+  },
+  {
+    name: 'sound-length',
+    apply: (t, r) => {
+      const { name, index, line } = drawnLine(t, r);
+      const least = line.fading || line.to !== null ? 2 : 1;
+      return edit.soundLine(t, name, index, { frames: another(r, least, 60, line.frames) });
+    },
+  },
+  {
+    name: 'sound-channel',
+    apply: (t, r) => {
+      const { name, channel } = pick(r, soundTexts(t));
+      return edit.soundChannel(t, name, channel === 0 ? 1 : 0);
+    },
+  },
+  { name: 'sound-out', apply: (t, r) => edit.soundOut(t, pick(r, soundTexts(t)).name) },
+];
+
 /**
  * The variants CI plays, each expected to agree with a rule that scores, hits or
  * reaches firing (the plan's open decision 5): one of each kind of change the design
@@ -444,6 +604,66 @@ export const REFUSED_LIVES_VARIANTS: typeof REFUSED_VARIANTS = [
   { name: 'over-colour (hud)', code: 'E252', make: (t) => edit.overColour(t, 'hud') },
 ];
 
+/**
+ * And of a game with sound: each thing a line of it can say, said otherwise, a sound moved to the
+ * other channel, and a sound taken out. Written for `tests/fixtures/p1/sounds.p1`.
+ */
+export const SOUND_VARIANTS: readonly { readonly name: string; make(text: string): string }[] = [
+  { name: 'sound-kind (hop engine)', make: (t) => edit.soundLine(t, 'hop', 0, { kind: 'engine' }) },
+  { name: 'sound-pitch (hop 31)', make: (t) => edit.soundLine(t, 'hop', 0, { pitch: 31 }) },
+  { name: 'sound-pitch (hop 0)', make: (t) => edit.soundLine(t, 'hop', 0, { pitch: 0 }) },
+  {
+    // The longest line there is, and a slide that changes once, half way along it.
+    name: 'sound-slide (hop 12 to 11 for 60)',
+    make: (t) => edit.soundLine(t, 'hop', 0, { to: 11, frames: 60 }),
+  },
+  { name: 'sound-volume (hop 15)', make: (t) => edit.soundLine(t, 'hop', 0, { volume: 15 }) },
+  { name: 'sound-volume (splat 2)', make: (t) => edit.soundLine(t, 'splat', 0, { volume: 2 }) },
+  { name: 'sound-length (hop 1)', make: (t) => edit.soundLine(t, 'hop', 0, { frames: 1 }) },
+  {
+    // `crossed` cuts off the hop that gets the frog there.
+    name: 'sound-channel (hop 1)',
+    make: (t) => edit.soundChannel(t, 'hop', 1),
+  },
+  { name: 'sound-out (hop)', make: (t) => edit.soundOut(t, 'hop') },
+  {
+    // What is left is all on channel 1.
+    name: 'sound-out (hop and thud)',
+    make: (t) => edit.soundOut(edit.soundOut(t, 'hop'), 'thud'),
+  },
+];
+
+/** Each refused with the code SPEC 4.3 or 4.5 gives it. */
+export const REFUSED_SOUND_VARIANTS: typeof REFUSED_VARIANTS = [
+  {
+    name: 'sound-pitch (hop 32)',
+    code: 'E254',
+    make: (t) => edit.soundLine(t, 'hop', 0, { pitch: 32 }),
+  },
+  {
+    name: 'sound-volume (hop 0)',
+    code: 'E254',
+    make: (t) => edit.soundLine(t, 'hop', 0, { volume: 0 }),
+  },
+  {
+    name: 'sound-length (hop 61)',
+    code: 'E254',
+    make: (t) => edit.soundLine(t, 'hop', 0, { frames: 61 }),
+  },
+  {
+    name: 'sound-slide (hop 12 to 12)',
+    code: 'E255',
+    make: (t) => edit.soundLine(t, 'hop', 0, { to: 12 }),
+  },
+  {
+    name: 'sound-length (splat 1)',
+    code: 'E255',
+    make: (t) => edit.soundLine(t, 'splat', 0, { frames: 1 }),
+  },
+  // The `run out` rule plays `lost` there.
+  { name: 'sound-channel (thud 1)', code: 'E256', make: (t) => edit.soundChannel(t, 'thud', 1) },
+];
+
 /** How many times a pair is drawn again when one of its edits finds nothing to edit. */
 const DRAWS = 20;
 
@@ -457,7 +677,8 @@ const DRAWS = 20;
  * again when one of its edits finds nothing to edit after the other (no counters, then
  * one counter), or changes nothing, or the two together give the base game back (the
  * same art flipped twice): a variant that is the base game would be judged as if it
- * were one. A game with lives has the lives variants and edits beside the others.
+ * were one. A game with lives has the lives variants and edits beside the others, and a game
+ * with sound has the sound ones, which are all that a game with no lanes is given.
  */
 export function lanesVariants(
   text: string,
@@ -467,11 +688,16 @@ export function lanesVariants(
 ): Variant[] {
   const named: Variant[] = [];
   const lives = hasLives(text);
-  const edits = lives ? [...lanesEdits, ...livesEdits] : lanesEdits;
+  const sounds = hasSounds(text);
+  const edits = [
+    ...(hasLanes(text) || !sounds ? [...lanesEdits, ...(lives ? livesEdits : [])] : []),
+    ...(sounds ? soundEdits : []),
+  ];
   for (const { name, make } of [
     ...CI_VARIANTS,
     ...REFUSED_VARIANTS,
     ...(lives ? [...LIVES_VARIANTS, ...REFUSED_LIVES_VARIANTS] : []),
+    ...(sounds ? [...SOUND_VARIANTS, ...REFUSED_SOUND_VARIANTS] : []),
   ]) {
     try {
       named.push({ name, text: make(text) });

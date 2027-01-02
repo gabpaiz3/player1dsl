@@ -33,11 +33,12 @@ pictures of a game for an agent to judge.
 | File | Does |
 |---|---|
 | `geometry.ts` | Where things are drawn, and so how far they may move. `topLine` is the one mapping from a `.p1` y to a screen line. |
-| `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. For a game with lives, what SPEC 4.3 says happens on which frame: a life taken, the end, the frozen game, the button and the restart. For a lanes game, traffic, hops, `reaches`, `returns` and `CROSSER hits traffic`, read from the lane-crossing design and SPEC 4.4, never from the lowering. |
+| `interpreter.ts` | Steps the game IR one frame: moves, edge events, then collision rules. For a game with lives, what SPEC 4.3 says happens on which frame: a life taken, the end, the frozen game, the button and the restart. For a lanes game, traffic, hops, `reaches`, `returns` and `CROSSER hits traffic`, read from the lane-crossing design and SPEC 4.4, never from the lowering. What each sound channel is playing, when `hops` fires, and what a game over and a restart do to sound. |
+| `sound.ts` | Every frame of a sound, worked out from the design and SPEC 4.5, and the comparison with what the ROM left in the sound registers. |
 | `lanes-geometry.ts` | Where a lanes block draws: each lane's lines from the ledger, the sizes the `.p1` gives them, art centred in its lane, each copy of a car wrapping at 160, every line's background, and whether the crosser touches a car by the interpreter's own pixels. |
 | `picture.ts` | Lays out the picture a state should give, and compares it with the one drawn. |
 | `observe.ts` | Reads one frame out of the emulator, and documents the observation point. |
-| `input.ts` | Seeded input. For a lanes game, hops: a press, then the stick centred, and runs staged on every wrap, hop bound, lane bound and combination of stick bits, and into every car. Otherwise directions held for long runs, and runs staged on and beside every bound, in every corner; every pair of actors that can set the collision latch a `hits` rule reads, in whichever band; and each `hits` pair meeting on the very frame an edge rule fires. For a game with lives, [its ends and restarts](#a-game-with-lives) too. |
+| `input.ts` | Seeded input. For a lanes game, hops: a press, then the stick centred, and runs staged on every wrap, hop bound, lane bound and combination of stick bits, and into every car. Otherwise directions held for long runs, and runs staged on and beside every bound, in every corner; every pair of actors that can set the collision latch a `hits` rule reads, in whichever band; and each `hits` pair meeting on the very frame an edge rule fires. For a game with lives, [its ends and restarts](#a-game-with-lives) too, and for one with sound, a run that hears each sound to its end. |
 | `play.ts` | Steps the two together and reports the first frame they disagree. |
 | `cli.ts` | The command above. |
 | `variants*.ts` | Variants of a lanes game, each agreeing or refused with a `P1Error`: [below](#variants-of-a-lanes-game). |
@@ -79,6 +80,24 @@ whichever side is wrong. Never tune the interpreter until the two agree.
   ROM may draw it or not, but only on pixels where neither picture has anything in another colour:
   a copy of it over the score is wrong. Whether the ROM holds a game over, and whether it is armed, is the
   lowering's own state and is not compared: what the ROM does next shows it.
+
+- **Sound**, in every game: what each of the two channels holds at the end of the frame. A sound is
+  its kind, pitch and volume, by the bits the chip reads and no others: 4 of `AUDC`, 5 of `AUDF` and
+  4 of `AUDV`. Silence is a volume of 0, whatever the other two hold. A game with no sound, and a
+  channel nothing plays on, must be silent. [Below](#a-game-with-sound).
+
+## A game with sound
+
+**No ROM of the compiler's has been compared yet.** Until phase 2 of sound, `p1 build` refuses these
+games, and `npm run playtest` and `npm run variants` stop on them or call them refused (`E708`), which
+says nothing. What has been played is `sounds.p1` with its sounds added to the silent game's ROM in
+assembly written by hand (`test/support/playtest-sound.ts`): every planned run agrees, and twelve
+faults in that assembly, one at a time, are each caught.
+
+Most sounds last longer than a staged run, so the plan has one run more for each sound: the first
+planned run that starts it, up to that frame, and then nobody touching anything until the frame after
+its last. A sound that is cut off all the same has none. `soak` throws if a game with sounds agreed
+without one being played.
 
 ## A game with lives
 
@@ -147,7 +166,9 @@ An error in one of these is invisible to it.
   frame later.
 - **The kernel's timing margins:** late writes, cycle counts, page crossings. A late write shows
   up only if it changes what is drawn.
-- **Sound and console switches.** The fire buttons are pressed, but only a game over reads one.
+- **What a sound is like to hear**, and anything the ROM does to the sound registers within a frame
+  and undoes by its end: they are read once, at the end of overscan.
+- **Console switches.** The fire buttons are pressed, but only a game over reads one.
 - **States a game cannot reach:** nothing is staged outside its bounds, and two opposite
   directions are never held by a `move`. A hop is the exception: SPEC 4.4 says how it resolves
   opposite bits, up over down and left over right, so the lanes plan stages them, though no
@@ -390,6 +411,11 @@ reaches firing. CI plays twelve named variants and the five refusals
 A game with lives has nine more named variants and five more refusals, and five more edits in its
 pairs: how many lives, icons or a digit, where they are, and the game over's colour and joystick.
 `no-counters` is left out of it, because it would leave the lives with no band.
+
+A game with sound has ten more named variants and six more refusals, and seven more edits in its pairs:
+another kind, pitch, slide, volume, length or channel, and a sound taken out with its `play`. The named
+ones are written for `tests/fixtures/p1/sounds.p1`. A game with sound and no lanes has pairs of the sound
+edits alone.
 
 ## Games the compiler once got wrong
 

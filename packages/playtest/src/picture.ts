@@ -43,8 +43,8 @@ const ICON_GAP = 16;
 
 /** One way a frame was wrong. */
 export interface Disagreement {
-  readonly kind: 'frame' | 'state' | 'picture' | 'colour';
-  /** The variable, or the object and who it stands for, or the register. */
+  readonly kind: 'frame' | 'state' | 'sound' | 'picture' | 'colour';
+  /** The variable, or the sound channel, or the object and who it stands for, or the register. */
   readonly what: string;
   readonly line?: number;
   readonly expected: string;
