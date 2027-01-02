@@ -255,7 +255,8 @@ that blinks is never the quiet answer (LANG-5).
   shows on any other colour.
 - `lanes` and `swarm` in one scene, a playfield in the swarm, or any other band than one above, which is
   always there and holds the lives, and one below.
-- Below a swarm, a score with a Y under 2. Anywhere, a two-digit score with an X above 134.
+- Below a swarm, anything but one score, of one or two digits, with a Y of at least 2 and an X of at most 134.
+- Anywhere, a two-digit score with an X above 134.
 - The lines of `every frame`, or the two `hits` rules, in another order than the frame's.
 - In a `when turret fires` rule, anything but `play`; a second such rule; one in a game where nothing fires.
 - `raiders lose one` outside a `bolt hits` rule; a swarm that can be cleared with no `gone` rule; one that
