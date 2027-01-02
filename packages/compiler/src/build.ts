@@ -106,6 +106,7 @@ import {
 } from './rules.ts';
 import {
   channelByte,
+  framesOfSound,
   hopMoved,
   refuseUnmatchedSounds,
   soundBytes,
@@ -209,7 +210,7 @@ function checkBudget(
   ram: RamMap,
   ruleScanlines: number,
   glyphScanlines: number,
-  extra: { readonly opening: number; readonly hud: number },
+  extra: { readonly opening: number; readonly hud: number; readonly hops: string | null },
 ): CycleBudget {
   if (setupLines + ruleScanlines + glyphScanlines >= NTSC_VBLANK_LINES) {
     const glyphs = glyphScanlines > 0 ? ` and the score glyph pointers' ${glyphScanlines}` : '';
@@ -228,7 +229,11 @@ function checkBudget(
             ? ' One of the lines is there because the first rule does not fit beside the end of ' +
               'vertical sync, and fewer actions in it would give the line back.'
             : '') +
-          (extra.hud > 0 ? ' One sets up the HUD, for the lives and the end of the game.' : ''),
+          (extra.hud > 0 ? ' One sets up the HUD, for the lives and the end of the game.' : '') +
+          (extra.hops !== null
+            ? ` One runs \`when ${extra.hops} hops\`: taking that rule out, and any sound that only ` +
+              'it plays, would give the line back.'
+            : ''),
       },
     ]);
   }
@@ -1565,7 +1570,11 @@ export function build(game: GameIr, options: BuildOptions = {}): BuildResult {
     ram,
     blankRuleLines,
     glyphs.lines,
-    { opening: blank.opening, hud: hud.lines },
+    {
+      opening: blank.opening,
+      hud: hud.lines,
+      hops: options.static ? null : (game.hops?.actor ?? null),
+    },
   );
   if (vblankBindings.length > 0) {
     vblankHmoveLine(lead, NTSC_VBLANK_LINES - setupLines, zeroPage);
@@ -1685,12 +1694,14 @@ function waysToShrink(game: GameIr, drawn: ReadonlySet<string>, still: boolean):
   const rules =
     everyFrame.actions.length + collisions.length + touches.length + reaches.length > 0 ||
     runOut !== null;
+  // One frame a sound is the least there is: with no more than that, none can be shortened.
+  const shortens = framesOfSound(game) > sounds.length;
   const ways = [
     ...(drawn.size > 1 ? [`let ${scene.lanes ? 'the cars' : 'actors'} share a sprite`] : []),
     ...(scene.lanes ? ['use fewer lanes'] : []),
     ...(!scene.lanes && scene.bands.length > 1 ? ['use fewer bands'] : []),
     ...(rules && !still ? ['remove rules or actions'] : []),
-    ...(sounds.length > 0 && !still ? ['shorten a sound, which takes 3 bytes a frame'] : []),
+    ...(shortens && !still ? ['shorten a sound, which takes 3 bytes a frame'] : []),
     ...(padded && !tall ? [] : ['shorten a sprite']),
   ];
   return ways.join(', or ') || 'shorten a sprite';
