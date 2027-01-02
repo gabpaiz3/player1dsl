@@ -35,8 +35,8 @@ is its guide.
 
 ## What exists
 
-3263 tests across 121 files (67 of them skipped where DASM has not been run), regenerated from
-the suite's JSON report on 2027-01-02, when sound was first played. It had said 3159 across 118 when sound was first
+3271 tests across 122 files (67 of them skipped where DASM has not been run), regenerated from
+the suite's JSON report on 2027-01-02, when sound's hints were held by tests. It had said 3263 across 121 when sound was first played, 3159 across 118 when sound was first
 read and checked and its review met, 2937 across 114 when an
 agent got a command to look at a game with, 2772 across 111 when a
 simulated player learned to cross a road, 2692 across 110 when
