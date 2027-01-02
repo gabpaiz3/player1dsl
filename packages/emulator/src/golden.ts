@@ -194,6 +194,11 @@ function formatFire({ fire0, fire1 }: FireButtons): string {
   return pressed === '' ? '' : ` fire=${pressed}`;
 }
 
+/** What was pressed in a frame, as its line in the file says it. */
+function formatInput(frame: GoldenFrame): string {
+  return `swcha=${hex2(frame.swcha)} swchb=${hex2(frame.swchb)}${formatFire(frame)}`;
+}
+
 export function serialiseGolden(frames: readonly GoldenFrame[], header: GoldenHeader): string {
   const out: string[] = [
     '# player1dsl golden trace v1',
@@ -203,18 +208,20 @@ export function serialiseGolden(frames: readonly GoldenFrame[], header: GoldenHe
     '# regenerate: npm run golden',
     '#',
     // The goldens committed before 2026-12-20 say "Equality is asserted on (line,
-    // register, value)", which was never quite true. They keep it: a recording
-    // whose frames are unchanged keeps its committed text, header and all.
-    "# Compared, in order: each write's register; its value, unless the hardware ignores",
-    '# it (a strobe); and its line, from line 40 on. The pixel is recorded for visible',
-    '# writes. A strobe that places an object must land on the same pixel; HMOVE and',
-    '# RSYNC in horizontal blank; PF0-PF2, GRP0, GRP1 and ENABL before the beam reads',
-    '# them. Nothing else is held to a pixel: a late COLUxx or ENAMx write still passes.',
+    // register, value)", which was never quite true, and those before 2027-01-01 leave
+    // out what was pressed, which was not compared. They keep it: a recording whose
+    // frames are unchanged keeps its committed text, header and all.
+    "# Compared, in order: what was pressed; the frame's lines; each write's register; its",
+    '# value, unless the hardware ignores it (a strobe); and its line, from line 40 on. The',
+    '# pixel is recorded for visible writes. A strobe that places an object must land on the',
+    '# same pixel; HMOVE and RSYNC in horizontal blank; PF0-PF2, GRP0, GRP1 and ENABL before',
+    '# the beam reads them. Nothing else is held to a pixel: a late COLUxx or ENAMx write',
+    '# still passes.',
   ];
   for (const frame of frames) {
     out.push(
-      `frame ${frame.index} swcha=${hex2(frame.swcha)} swchb=${hex2(frame.swchb)}` +
-        `${formatFire(frame)} lines=${frame.scanlines} regions=${frame.regions.join('/')}`,
+      `frame ${frame.index} ${formatInput(frame)} ` +
+        `lines=${frame.scanlines} regions=${frame.regions.join('/')}`,
     );
     for (const record of frame.records) out.push(`  ${formatRecord(record)}`);
   }
@@ -409,6 +416,8 @@ export function expandScript(script: InputScript): number[] {
 export interface GoldenMismatch {
   readonly frame: number;
   /**
+   * `input`     -- the two frames were not given the same sticks, switches and
+   *                buttons, so nothing else about them is comparable.
    * `structure` -- frame count or region split differs.
    * `record`    -- a (line, register, value) entry differs.
    * `deadline`  -- an actual write landed at or after its register's read pixel.
@@ -417,7 +426,7 @@ export interface GoldenMismatch {
    *                value on the same line.
    * `blank`     -- a strobe that must happen in horizontal blank did not.
    */
-  readonly kind: 'structure' | 'record' | 'deadline' | 'clock' | 'blank';
+  readonly kind: 'input' | 'structure' | 'record' | 'deadline' | 'clock' | 'blank';
   readonly detail: string;
 }
 
@@ -435,6 +444,9 @@ export interface GoldenMismatch {
  * which is what actually decides whether the write appears on screen: a fixed
  * pixel for PF0-PF2, and where the object sits for GRP0, GRP1 and ENABL. That
  * needs `actual` to come from a live trace; see `readDeadline`.
+ *
+ * What was pressed is compared too: equivalence is between ROMs driven by the same
+ * script (SPEC 11.1), and a press that does nothing leaves no write to show it.
  */
 /**
  * A few records either side of a divergence, both sides aligned.
@@ -554,6 +566,11 @@ export function compareGolden(
     const want = expected[f];
     const got = actual[f];
     if (!want || !got) continue;
+
+    const [asked, given] = [formatInput(want), formatInput(got)];
+    if (asked !== given) {
+      mismatches.push({ frame: f, kind: 'input', detail: `expected ${asked}, got ${given}` });
+    }
 
     if (want.scanlines !== got.scanlines || want.regions.join('/') !== got.regions.join('/')) {
       mismatches.push({

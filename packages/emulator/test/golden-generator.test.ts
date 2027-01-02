@@ -21,8 +21,16 @@ import {
   runGolden,
   runVitest,
 } from '../../../tools/golden.ts';
-import type { GoldenFrame } from '../src/index.ts';
-import { compileRally, playRally, RALLY_RESTS_ON, rallyScript } from './support/rally-golden.ts';
+import { expandInputs, type GoldenFrame, parseGolden } from '../src/index.ts';
+import { framesOf, scriptOf } from './support/compiled-golden.ts';
+import { FROG_CROSSING } from './support/frog-golden.ts';
+import {
+  compileRally,
+  playRally,
+  RALLY,
+  RALLY_RESTS_ON,
+  rallyScript,
+} from './support/rally-golden.ts';
 
 /**
  * `npm run golden` itself, run against copies of the committed traces in a
@@ -40,6 +48,11 @@ const frames: readonly GoldenFrame[] = [...playRally(compileRally().rom, rallySc
 /** The same frames with one visible write gone from the first: not equivalent. */
 const changed: readonly GoldenFrame[] = frames.map((frame, i) =>
   i === 0 ? { ...frame, records: frame.records.filter((r, j) => j !== 30 || r.line < 40) } : frame,
+);
+const frogFrames: readonly GoldenFrame[] = framesOf(FROG_CROSSING);
+/** The same, for frog-crossing. */
+const frogChanged: readonly GoldenFrame[] = frogFrames.map((frame, i) =>
+  i === 0 ? { ...frame, records: frame.records.slice(0, -1) } : frame,
 );
 
 const passing = (paths: readonly string[]): GateReport => ({
@@ -66,6 +79,7 @@ function run(argv: readonly string[], over: Partial<GoldenOptions> = {}): number
     argv,
     dir,
     rallyFrames: frames,
+    frogFrames,
     runGate: (paths) => {
       gateRuns += 1;
       return passing(paths);
@@ -78,7 +92,7 @@ function run(argv: readonly string[], over: Partial<GoldenOptions> = {}): number
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'p1-golden-'));
-  for (const name of ['tank-arena.trace', 'rally.trace']) {
+  for (const name of ['tank-arena.trace', 'rally.trace', 'frog-crossing.trace']) {
     copyFileSync(`tests/goldens/${name}`, join(dir, name));
   }
   gateRuns = 0;
@@ -91,7 +105,10 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     expect(run([])).toBe(0);
     expect(inDir('tank-arena.trace')).toBe(committed('tank-arena.trace'));
     expect(inDir('rally.trace')).toBe(committed('rally.trace'));
-    expect(said.join('\n')).toContain('unchanged');
+    // By name: either golden's line alone would pass for the other's.
+    for (const name of ['rally.trace', 'frog-crossing.trace']) {
+      expect(said).toContain(`${join(dir, name)}: unchanged`);
+    }
   });
 
   it('refuses a change it is not asked to record, and touches nothing', () => {
@@ -266,6 +283,298 @@ describe('npm run golden', { timeout: 30_000 }, () => {
     const late = [{ ...first, records: [...first.records, pf0] }, ...rest];
     expect(() => run(['--record-rally'], { rallyFrames: late })).toThrow(/fails against itself/);
     expect(inDir('rally.trace')).toBe(committed('rally.trace'));
+  });
+});
+
+/**
+ * The same guards for the second golden the compiler makes. Each is driven again
+ * rather than taken on trust: what the two share is shared by a parameter, and a
+ * parameter that went missing would leave frog-crossing with rally's gate, or with
+ * none.
+ */
+describe('npm run golden, for frog-crossing', { timeout: 30_000 }, () => {
+  const FLAG = '--record-frog-crossing';
+  const TRACE = 'frog-crossing.trace';
+  const untouched = (...traces: string[]) => {
+    for (const name of traces) expect(inDir(name) === committed(name), name).toBe(true);
+  };
+
+  it('leaves the committed trace byte for byte, and says so', () => {
+    expect(run([])).toBe(0);
+    untouched('tank-arena.trace', 'rally.trace', TRACE);
+    expect(said.join('\n')).toContain(`${join(dir, TRACE)}: unchanged`);
+  });
+
+  /** A header reworded since is not a change: neither of these has today's sentence. */
+  it("writes none of today's header into the two traces recorded before it", () => {
+    for (const name of ['tank-arena.trace', 'rally.trace']) {
+      expect(committed(name)).not.toContain('what was pressed');
+    }
+    expect(run([])).toBe(0);
+    untouched('tank-arena.trace', 'rally.trace');
+  });
+
+  it('refuses a change it is not asked to record, and names the way to record it', () => {
+    expect(run([], { frogFrames: frogChanged })).toBe(1);
+    untouched('rally.trace', TRACE);
+    expect(said.join('\n')).toContain(`REFUSED to replace ${join(dir, TRACE)}`);
+    expect(said.join('\n')).toMatch(
+      /no longer does what it recorded[\s\S]*-- --record-frog-crossing/,
+    );
+  });
+
+  it('is checked when rally is refused first, and both are named', () => {
+    expect(run([], { rallyFrames: changed, frogFrames: frogChanged })).toBe(1);
+    for (const name of ['rally.trace', TRACE]) {
+      expect(said.join('\n')).toContain(`REFUSED to replace ${join(dir, name)}`);
+    }
+  });
+
+  it('leaves alone a change the comparison allows, and passes', () => {
+    // What a CXCLR was left holding, in the first frame: compared by nobody.
+    const text = committed(TRACE).replace(/ CXCLR \$../, ' CXCLR $77');
+    expect(text).not.toBe(committed(TRACE));
+    writeFileSync(join(dir, TRACE), text);
+    expect(run([])).toBe(0);
+    expect(inDir(TRACE)).toBe(text);
+    expect(said.join('\n')).toContain('equivalent, so left as it is');
+  });
+
+  // What was pressed is not in a write, and the picture of these two frames is the
+  // same either way: until the comparison read it, this was "equivalent".
+  it.each([
+    [' fire=1', 68],
+    [' fire=0', 70],
+  ])(
+    'refuses a trace whose%s was left out of a frame, though the picture is the same',
+    (fire, frame) => {
+      const line = committed(TRACE).match(new RegExp(`^frame ${frame} .*$`, 'm'))?.[0] ?? '';
+      expect(line).toContain(fire);
+      writeFileSync(
+        join(dir, TRACE),
+        committed(TRACE).replace(line, () => line.replace(fire, '')),
+      );
+      expect(run([])).toBe(1);
+      expect(said.join('\n')).toContain(`[frame ${frame}] input: `);
+      // No compiler can change what is pressed.
+      expect(said.join('\n')).toContain(
+        'The trace or tests/goldens/frog-crossing.input.json has changed, not the compiler',
+      );
+      expect(said.join('\n')).not.toContain('The compiler no longer');
+    },
+  );
+
+  it('says the same of a trace with a frame too few', () => {
+    expect(run([], { frogFrames: frogFrames.slice(0, -1) })).toBe(1);
+    expect(said.join('\n')).toContain('structure: expected 199 frames, got 198');
+    expect(said.join('\n')).not.toContain('The compiler no longer');
+  });
+
+  it('refuses a review named outside a recording, and says what it needs', () => {
+    expect(run(['--stella-review', 'six captures'])).toBe(1);
+    untouched(TRACE);
+    expect(said.join('\n')).toContain('needs --record-rally or --record-frog-crossing');
+  });
+
+  it.each([
+    [[FLAG, '--record-rally'], 'are both given'],
+    [['--record-rally', FLAG, '--stella-review', 'one look'], 'are both given'],
+    [[`${FLAG}=yes`], `unknown argument ${FLAG}=yes`],
+    [[FLAG, FLAG], `${FLAG} is given twice`],
+    [['--stella-review', FLAG], '--stella-review needs the review after it'],
+    [[FLAG, '--stella-review='], '--stella-review needs the review after it'],
+    [[FLAG, '--stella-review'], '--stella-review needs the review after it'],
+    [['--golden-dir', FLAG], '--golden-dir needs a directory'],
+  ])('refuses %j before any work', (argv, why) => {
+    unlinkSync(join(dir, 'tank-arena.trace'));
+    expect(run(argv, { rallyFrames: changed, frogFrames: frogChanged })).toBe(1);
+    expect(existsSync(join(dir, 'tank-arena.trace'))).toBe(false);
+    expect(gateRuns).toBe(0);
+    untouched('rally.trace', TRACE);
+    expect(said.join('\n')).toContain(why);
+  });
+
+  it('refuses to record past a gating test that is gone, without running the rest', () => {
+    const gate = [...FROG_CROSSING.restsOn, 'packages/emulator/test/lives-renamed.test.ts'];
+    expect(run([FLAG], { frogFrames: frogChanged, gate })).toBe(1);
+    expect(gateRuns).toBe(0);
+    untouched(TRACE);
+    expect(said.join('\n')).toContain('lives-renamed');
+  });
+
+  it('refuses to record past a gate that skipped a test', () => {
+    const skipped = (paths: readonly string[]): GateReport => ({
+      ...passing(paths),
+      numPassedTests: paths.length - 1,
+    });
+    expect(run([FLAG], { frogFrames: frogChanged, runGate: skipped })).toBe(1);
+    untouched(TRACE);
+    expect(said.join('\n')).toContain('did not all run and pass');
+  });
+
+  /** With no `gate` given, as a real recording has it. */
+  it.each([
+    [FLAG, FROG_CROSSING.restsOn],
+    ['--record-rally', RALLY_RESTS_ON],
+  ])('%s runs the tests that golden rests on, and no others', (flag, restsOn) => {
+    const ran: (readonly string[])[] = [];
+    const runGate = (paths: readonly string[]) => {
+      ran.push(paths);
+      return passing(paths);
+    };
+    run([flag], { rallyFrames: changed, frogFrames: frogChanged, runGate });
+    expect(ran).toEqual([restsOn]);
+  });
+
+  it('records past a gate that passed, buttons and all, and says nobody has looked', () => {
+    expect(run([FLAG], { frogFrames: frogChanged })).toBe(0);
+    expect(gateRuns).toBe(1);
+    untouched('tank-arena.trace', 'rally.trace');
+    const written = inDir(TRACE);
+    expect(written).not.toBe(committed(TRACE));
+    expect(written).toContain('the picture is NOT YET REVIEWED in Stella');
+    expect(written).toContain(`# regenerate: npm run golden -- ${FLAG}, after reading`);
+    // What it says it rests on is what the committed one says: that is kept for as long
+    // as the frames match, so a claim corrected only in the code would never show.
+    const headerOf = (text: string) => {
+      const [from, to] = [text.indexOf('# NOT INDEPENDENT'), text.indexOf('# tank-arena.trace is')];
+      if (from < 0 || to < from) throw new Error('the header has changed shape');
+      return text.slice(from, to);
+    };
+    const review = /^# behaviour tests passed.*$/m;
+    expect(headerOf(written).replace(review, '')).toBe(
+      headerOf(committed(TRACE)).replace(review, ''),
+    );
+    expect(
+      parseGolden(written).map(({ swcha, fire0 = false, fire1 = false }) => ({
+        swcha,
+        fire0,
+        fire1,
+      })),
+    ).toEqual(expandInputs(scriptOf(FROG_CROSSING)));
+    expect(said.join('\n')).toContain(`${FLAG} --stella-review "who, when, what"`);
+  });
+
+  it('records a review that is named', () => {
+    expect(run([FLAG, '--stella-review', 'six captures'], { frogFrames: frogChanged })).toBe(0);
+    expect(inDir(TRACE)).toContain('and the picture was reviewed in Stella: six captures\n');
+    expect(inDir(TRACE)).not.toContain('NOT YET REVIEWED');
+  });
+
+  // Checked all the same, so the run fails; but each is recorded under its own flag.
+  it.each([
+    [FLAG, TRACE, 'rally.trace'],
+    ['--record-rally', 'rally.trace', TRACE],
+  ])('%s replaces %s alone, and still refuses a change in %s', (flag, mine, other) => {
+    expect(run([flag], { rallyFrames: changed, frogFrames: frogChanged })).toBe(1);
+    expect(inDir(mine)).toContain('NOT YET REVIEWED');
+    untouched('tank-arena.trace', other);
+    expect(said.join('\n')).toContain(`REFUSED to replace ${join(dir, other)}`);
+    // The gate's output comes after that refusal, or before it, and is long.
+    expect(said.at(-1)).toContain(`${mine} was recorded, but ${other} still differs: [frame 0] `);
+    expect(said.at(-1)).not.toContain('\n');
+  });
+
+  it('ends on the other golden too when there was nothing to record', () => {
+    expect(run([FLAG], { rallyFrames: changed })).toBe(1);
+    expect(gateRuns).toBe(0);
+    expect(said.at(-1)).toContain(`${TRACE} is unchanged, but rally.trace still differs: `);
+  });
+
+  it.each<[string, Partial<GoldenOptions>]>([
+    ['missing', { gate: ['packages/emulator/test/lives-renamed.test.ts'] }],
+    ['failing', { runGate: (paths) => ({ ...passing(paths), exitStatus: 1 }) }],
+  ])('ends on both when the recording was refused as well, its gate %s', (_what, over) => {
+    expect(run([FLAG], { rallyFrames: changed, frogFrames: frogChanged, ...over })).toBe(1);
+    untouched('rally.trace', TRACE);
+    expect(said.at(-1)).toContain(`${TRACE} was NOT recorded, and rally.trace still differs: `);
+  });
+
+  it('ends on neither when both are as they should be', () => {
+    expect(run([FLAG], { frogFrames: frogChanged })).toBe(0);
+    expect(said.at(-1)).toContain('--stella-review "who, when, what"');
+  });
+
+  // Each of these stopped the recording, and none said which file it was about.
+  describe.each([
+    [FLAG, TRACE, RALLY],
+    ['--record-rally', 'rally.trace', FROG_CROSSING],
+  ])('%s, with the other golden broken', (flag, mine, other) => {
+    const broken = `${other.name}.trace`;
+    const both = { rallyFrames: changed, frogFrames: frogChanged };
+    /** Both games changed, so that `mine` has something to record. */
+    const recordsAndSays = (over: Partial<GoldenOptions>, why: string) => {
+      expect(run([flag], { ...both, ...over })).toBe(1);
+      expect(gateRuns).toBe(1);
+      expect(inDir(mine)).toContain('NOT YET REVIEWED');
+      expect(inDir(mine)).not.toBe(committed(mine));
+      expect(said.at(-1)).toContain(`${mine} was recorded, but ${broken} could not be checked: `);
+      expect(said.at(-1)).toContain(why);
+    };
+
+    it.each([
+      ['an empty trace', '', 'it holds no frames'],
+      ['a header alone', '# player1dsl golden trace v1\n', 'it holds no frames'],
+      ['a trace cut by a merge', '\nframe 0 <<<<<<< HEAD\n', 'line 2'],
+    ])('%s is named and left, and the recording made', (_what, text, why) => {
+      writeFileSync(join(dir, broken), text);
+      recordsAndSays({}, why);
+      expect(inDir(broken)).toBe(text);
+    });
+
+    it('a game that does not parse is named, and the recording made', () => {
+      const over = () => framesOf({ ...other, source: 'README.md' });
+      recordsAndSays(
+        other === RALLY ? { rallyFrames: over } : { frogFrames: over },
+        `${other.source}, played with ${other.input}: `,
+      );
+      expect(said.at(-1)).toContain('E004');
+      untouched(broken);
+    });
+
+    it('a game whose frames fail against themselves is named, and the recording made', () => {
+      const [first, ...rest] = other === RALLY ? frames : frogFrames;
+      if (!first) throw new Error('no frames');
+      const pf0 = { line: 100, endLine: 100, register: 0x0d, value: 0, pixel: 150 };
+      const late = [{ ...first, records: [...first.records, pf0] }, ...rest];
+      recordsAndSays(
+        other === RALLY ? { rallyFrames: late } : { frogFrames: late },
+        'fails against itself',
+      );
+      untouched(broken);
+    });
+  });
+
+  it('names a game that does not parse when it is the one to record, and keeps its trace', () => {
+    const frogFrames = () => framesOf({ ...FROG_CROSSING, source: 'README.md' });
+    expect(run([FLAG], { frogFrames })).toBe(1);
+    untouched(TRACE, 'rally.trace');
+    expect(said.join('\n')).toContain(`REFUSED to replace ${join(dir, TRACE)}`);
+    expect(said.join('\n')).toContain(`${FROG_CROSSING.source}, played with`);
+  });
+
+  it('records over a trace with no frames in it, and writes tank-arena again over one', () => {
+    for (const name of ['tank-arena.trace', TRACE]) writeFileSync(join(dir, name), '');
+    expect(run([FLAG])).toBe(0);
+    expect(gateRuns).toBe(1);
+    for (const name of ['tank-arena.trace', TRACE]) {
+      expect(parseGolden(inDir(name))).toEqual(parseGolden(committed(name)));
+    }
+  });
+
+  it('refuses, rather than crashing, when there is no trace to check', () => {
+    unlinkSync(join(dir, TRACE));
+    expect(run([])).toBe(1);
+    expect(said.join('\n')).toMatch(/REFUSED[^\n]*frog-crossing\.trace\nIt does not exist/);
+  });
+
+  it('will not record frames that fail against themselves', () => {
+    const [first, ...rest] = frogFrames;
+    if (!first) throw new Error('no frames');
+    const pf0 = { line: 100, endLine: 100, register: 0x0d, value: 0, pixel: 150 };
+    const late = [{ ...first, records: [...first.records, pf0] }, ...rest];
+    expect(() => run([FLAG], { frogFrames: late })).toThrow(/frog-crossing fails against itself/);
+    untouched(TRACE);
   });
 });
 
