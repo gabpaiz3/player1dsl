@@ -87,9 +87,10 @@ const UNDER_THE_BEAM = 4;
 /** The pixels an HMOVE blanks at the left of its line. */
 const COMB = 8;
 /**
- * A copy that starts on one of this many pixels at the left began on the line before. MEASURED for
- * both players and not for the missiles or the ball, against Stella 7.0c (docs/kernel-measurements.md, "A size changed as a copy
- * begins"): one that starts on pixel 4 had begun, and one on 5 had not.
+ * A copy that starts on one of this many pixels at the left began on the line before. MEASURED
+ * against Stella 7.0c, for both players and not for the missiles or the ball: one that starts on
+ * pixel 4 had begun, and one on 5 had not. docs/kernel-measurements.md, "A size changed as a copy
+ * begins".
  */
 const BEGUN_BEFORE = 5;
 
