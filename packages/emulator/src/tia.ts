@@ -161,6 +161,15 @@ export interface ScanlineRecord {
   readonly vblank: boolean;
 }
 
+/**
+ * How long after a store to VBLANK the collision latches stop, or start, in colour clocks.
+ *
+ * Three of them are the cycle the store is made in, which this model puts at the cycle's start.
+ * The fourth is the TIA's own delay, as Stella 7.0's source has it. Predicted from that source,
+ * and measured in Stella 7.0c by `tests/fixtures/tia/collide-blank-line.asm`.
+ */
+const VBLANK_REACHES_LATCHES = 4;
+
 export class Tia {
   /** Where every object is and what it draws. */
   readonly objects = new Objects();
@@ -178,6 +187,11 @@ export class Tia {
 
   private vsyncOn = false;
   private vblankOn = false;
+
+  /** VBLANK's D1 as the latches have it, until the colour clock `blankFrom`. */
+  private blankBefore = false;
+  /** When the last store to VBLANK reaches the latches, in colour clocks since power-on. */
+  private blankFrom = 0;
 
   /** Set when WSYNC is strobed; cleared when the next scanline begins. */
   private halted = false;
@@ -246,6 +260,8 @@ export class Tia {
               'that needs it.',
           );
         }
+        this.blankBefore = this.latchesOff(this.clock);
+        this.blankFrom = this.clocksAt(this.clock) + VBLANK_REACHES_LATCHES;
         this.vblankOn = (value & 0x02) !== 0;
         break;
       case TIA.WSYNC:
@@ -347,13 +363,26 @@ export class Tia {
    * Event-driven without an event list: object state changes only on a write,
    * and since increment 5c's timing correction a write lands between two ticks,
    * so "the state as it stands" is the state for exactly these pixels.
+   *
+   * A pixel that VBLANK blanks counts as empty, because nothing collides there. The objects are
+   * still asked about it: the playtester and `npm run look` watch every pixel through that call.
    */
   private fillPresence(fromClock: number, toClock: number): void {
     const first = Math.max(fromClock, HBLANK_COLOR_CLOCKS);
     for (let clock = first; clock < toClock; clock += 1) {
       const pixel = clock - HBLANK_COLOR_CLOCKS;
-      this.presence[pixel] = this.objects.presenceAt(pixel);
+      const mask = this.objects.presenceAt(pixel);
+      this.presence[pixel] = this.latchesOff(clock) ? 0 : mask;
     }
+  }
+
+  /** Is VBLANK keeping the collision latches from being set, at a clock of this line? */
+  private latchesOff(clock: number): boolean {
+    return this.clocksAt(clock) < this.blankFrom ? this.blankBefore : this.vblankOn;
+  }
+
+  private clocksAt(clock: number): number {
+    return this.line * COLOR_CLOCKS_PER_SCANLINE + clock;
   }
 
   /** OR the fifteen latch bits out of the finished line, and start the next. */

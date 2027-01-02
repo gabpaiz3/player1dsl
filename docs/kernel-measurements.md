@@ -2088,16 +2088,73 @@ the player is on throughout, and did:
 
 So `npm run look` refuses any change of size on a line with an `HMOVE` if the thing is on, wherever it is. On other lines it
 refuses a size changed in the blank before a line with a copy on any of its first five pixels, which is more than the first table. It had refused only a copy on both edges, and so it drew the last of 0 and 1 wrongly and said nothing.
+**A size held for only part of a blanked line counts too**, as a review found: 0, then 1 for the line before, then 0 again in
+the blank. Stella draws the rest of the second copy for a player at 137 to 147, and we draw none. Predicted at 141 to 147: the
+four before those were forgotten, whose copy goes round the edge. So every size held since the last line is asked about.
 It remembers such a copy when the thing is off at the first pixel, and refuses the line if the thing comes on. And it refuses
 every wide player, because not everything that a change of size does near one is modelled. Only the tests and
 `tools/look-stella.ts` can ask for one to be drawn, for the cards above.
 The missiles and the ball are refused alike, and were not measured. Nor was a size changed in the middle of a line.
 
-### Found beside it: a collision in vertical blank
+## No collision in vertical blank
 
-`collide-wide.asm` first had its players touch the block on a blanked line. Stella was blue in all 32 bands, and ours red in
-16. With that line not blanked, and black, Stella's latches were as above. So **Stella latches nothing in vertical blank, and
-our emulator does**. Not changed: it is another fault than this one.
+**Measured against Stella 7.0c on 2027-01-02, and our model was wrong.** While `VBLANK`'s D1 is on, no collision latch is
+set. Our emulator set one wherever two objects met. It was found because `collide-wide.asm` first had its players touch on a
+blanked line: blue in all 32 bands in Stella, and red in 16 in ours.
+
+### Which is right, and what that rests on
+
+| Source | Says | What it is worth |
+|---|---|---|
+| Stella 7.0c, two cards | none in vertical blank | a measurement, of an emulator |
+| [Stella's source](https://github.com/stella-emu/stella/blob/7.0/src/emucore/tia/TIA.cxx), and its change list for 5.1 | the latches are left alone while `vblank()`. Older versions set them, and the list calls that a bug | explains the measurement, and is no second witness |
+| [The TIA of the MiSTer 7800 core](https://github.com/MiSTer-devel/Atari7800_MiSTer/blob/master/rtl/TIA.sv) | latches are set only if `VBLANK` is off, and nothing about horizontal blank | its header says it was made from the schematics and a decapped chip. The nearest to the hardware that was read |
+| [The MiSTer 2600 core](https://github.com/MiSTer-devel/Atari2600_MiSTer/blob/master/rtl/TIA/TIA.vhd), [MAME](https://github.com/mamedev/mame/blob/master/src/mame/atari/tia.cpp), [Gopher2600](https://github.com/JetSetIlly/Gopher2600/blob/master/hardware/tia/video/video.go) | the same | three more models, written apart, that could have copied each other |
+| [A Verilog 2600](https://github.com/rejunity/atari-2600-fpga/blob/main/TIA.v) | sets them in vertical blank | the one that disagrees. Not checked against a chip, as far as its source says |
+| Andrew Towers' *Atari 2600 TIA Hardware Notes* | nothing about it | |
+| A console | **nobody was found to have tried** | the schematics themselves were not read here either |
+
+So this is as sure as models can make it, and no surer.
+
+### Predicted and measured
+
+Two cards of 32 bands, each answer one colour across the screen. Both predictions were written down first, from Stella's source.
+
+| | Predicted | Stella | Ours, before |
+|---|---|---|---|
+| `collide-blank.asm`: each of the fifteen latches, on a shown line that is all black | set | **as predicted** | set |
+| The same on a line blanked from cycle 6 | not set | **as predicted**, all fifteen | set |
+| `collide-blank-line.asm`: `VBLANK` turned on by a store that ends on cycle 42, or 43 | pixels before about 59, or 62, count | 58 and 61 are the last that do | all count |
+| Turned off on the same cycles | pixels from about 59, or 62, on count | 59 and 62 are the first that do | all count |
+
+A store that ends on cycle C reaches the latches at pixel 3C - 67. Our emulator makes its stores at the start of their last
+cycle, pixel 3C - 71. Three of the four pixels between are that cycle, and the fourth is a delay that Stella's source gives to
+`VBLANK`. The latches now wait the four. **Every other store in the middle of a line is still at 3C - 71**, which `npm run look`
+refuses where it could show, and this does not change.
+
+### No game was affected
+
+Before the fix, every `.p1` that compiles and every hand-written ROM outside `tests/fixtures/tia` and `timing` was played for 5,000 frames with
+changing sticks, buttons and resets, in two runs. **No latch was set by a blanked pixel in any of them**, and no read would
+have been different. The same count finds 608 in the first form of `collide-wide.asm`, and 304 wrong reads for each player.
+How often the objects met on shown lines ranged from never to thousands, so a game where they never met says little.
+
+### Horizontal blank is another thing
+
+**The latches do work in horizontal blank on a console**, for everything but the playfield: Stella's developers
+[tried it on several](https://github.com/stella-emu/stella/issues/294). An object caught in the middle of a copy by the end of a
+line stays on through the blank, and one that is turned on then can meet it. One card, not kept, with player 1 at pixel 0 turned
+on in the blank and the other object turned off before pixel 0:
+
+| Player 1 and | Predicted for Stella | Stella 7.0c | Ours |
+|---|---|---|---|
+| player 0 at 156; the ball, 8 wide, at 156 | set | **as predicted** | not set |
+| the playfield's last pixels | not set | **as predicted** | not set |
+| any of them, with `VBLANK` on | not set | **as predicted** | not set |
+
+Our emulator looks only at the 160 pixels, and was not changed. No `.p1` game would notice: in 3,000 frames of each, no store in a
+shown line's horizontal blank left two objects on together at pixel 0, which is where a frozen one is held. That is an estimate with our own
+emulator: it leaves out what an `HMOVE` moves in the blank.
 
 ## What is still unmeasured
 
@@ -2114,8 +2171,8 @@ Carried forward. Nothing in this list may be treated as zero.
   Stella. It was recorded as pending here for three weeks after the fact. See
   [Not a guess, and never was](#not-a-guess-and-never-was-tim64ts-t). The frame driver still
   counts WSYNCs, for a reason that does not depend on this.
-- **Collisions in vertical blank.** Stella 7.0c latches none and our emulator does. Which is a console's was not looked up.
-  See [Found beside it](#found-beside-it-a-collision-in-vertical-blank).
+- **Collisions in horizontal blank.** A console and Stella 7.0c latch some, and our emulator none.
+  See [Horizontal blank is another thing](#horizontal-blank-is-another-thing).
 - **Strobes inside horizontal blank.** The golden format stores the pixel, so the comparator's
   new `exact` rule compares two RESPx strobes at different clocks inside blank as equal -- both
   are pixel -1. Coarse positioning happens in the visible region, so nothing in this repo hits

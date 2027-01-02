@@ -141,6 +141,6 @@ It says nothing when it shows:
 - **No sound.** There is none to hear.
 - **What a game does before its first frame.** It clears every register then, so only a missile locked to
   its player and a paddle are looked for.
-- **A collision in vertical blank.** The emulator counts one, and Stella 7.0c does not.
+- **A collision in horizontal blank.** A console and Stella 7.0c count some there, and the emulator none.
 - **One clean start.** Memory is all zeros at power-on, where a console's is not.
 - **A frame that is not 262 lines** is drawn, and the text says so, because a television's picture would roll.
