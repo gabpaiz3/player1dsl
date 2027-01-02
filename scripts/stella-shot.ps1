@@ -30,54 +30,61 @@ public class Win32Cap {
 }
 [Win32Cap]::SetProcessDPIAware() | Out-Null
 
+# Start-Process joins its arguments with spaces and quotes none of them.
+$quoted = { param($path) '"' + $path.Trim('"') + '"' }
 $settings = Join-Path ([System.IO.Path]::GetTempPath()) ("p1-stella-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $settings | Out-Null
-$activation = $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN
-$env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN = "1"
+$p = $null
+# However this ends, an interruption included, no window and no folder is left behind.
 try {
-  $p = Start-Process -FilePath $Stella -PassThru -ArgumentList (@("-basedir",$settings,"-fullscreen","0","-tia.zoom","3") + $Extra + @($Rom))
-} finally { $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN = $activation }
+  $activation = $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN
+  $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN = "1"
+  try {
+    $p = Start-Process -FilePath $Stella -PassThru -ArgumentList (@("-basedir",(& $quoted $settings),"-fullscreen","0","-tia.zoom","3") + $Extra + @((& $quoted $Rom)))
+  } finally { $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN = $activation }
 
-$clock = [System.Diagnostics.Stopwatch]::StartNew()
-while ($p.MainWindowHandle -eq [IntPtr]::Zero -and -not $p.HasExited -and $clock.Elapsed.TotalSeconds -lt $SettleSeconds) {
-  Start-Sleep -Milliseconds 15
-  $p.Refresh()
-}
-# 1 is the bottom of the pile; 0x13 keeps its size and place, and does not activate it.
-[Win32Cap]::SetWindowPos($p.MainWindowHandle, [IntPtr]1, 0, 0, 0, 0, 0x13) | Out-Null
-$left = $SettleSeconds - $clock.Elapsed.TotalSeconds
-if ($left -gt 0) { Start-Sleep -Milliseconds ([int]($left * 1000)) }
-$p.Refresh()
-if ($p.MainWindowHandle -eq [IntPtr]::Zero) {
-  if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
-  Remove-Item -Recurse -Force $settings -ErrorAction SilentlyContinue
-  Write-Output "FAILED: Stella has no window"
-  exit 1
-}
-
-$r = New-Object Win32Cap+RECT
-[Win32Cap]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
-$w = $r.R - $r.L; $h = $r.B - $r.T
-$bmp = New-Object System.Drawing.Bitmap $w, $h
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$dc = $g.GetHdc()
-# flag 2 = PW_RENDERFULLCONTENT, needed for hardware-composited windows.
-$ok = [Win32Cap]::PrintWindow($p.MainWindowHandle, $dc, 2)
-$g.ReleaseHdc($dc)
-
-# Is it actually a picture, or a black rectangle? SDL windows sometimes refuse
-# to render into a DC, and a blank capture reported as success is worse than a
-# failure.
-$lit = 0
-for ($y = 0; $y -lt $h; $y += 17) {
-  for ($x = 0; $x -lt $w; $x += 17) {
-    $c = $bmp.GetPixel($x, $y)
-    if ($c.R + $c.G + $c.B -gt 90) { $lit++ }
+  # An exited process has no handle at all, which is not the same as zero.
+  $hasWindow = { $p.Refresh(); -not $p.HasExited -and $p.MainWindowHandle -and $p.MainWindowHandle -ne [IntPtr]::Zero }
+  $clock = [System.Diagnostics.Stopwatch]::StartNew()
+  while (-not (& $hasWindow) -and -not $p.HasExited -and $clock.Elapsed.TotalSeconds -lt $SettleSeconds) {
+    Start-Sleep -Milliseconds 15
   }
+  if (& $hasWindow) {
+    # 1 is the bottom of the pile; 0x13 keeps its size and place, and does not activate it.
+    [Win32Cap]::SetWindowPos($p.MainWindowHandle, [IntPtr]1, 0, 0, 0, 0, 0x13) | Out-Null
+    $left = $SettleSeconds - $clock.Elapsed.TotalSeconds
+    if ($left -gt 0) { Start-Sleep -Milliseconds ([int]($left * 1000)) }
+  }
+  if (-not (& $hasWindow)) {
+    Write-Output "FAILED: Stella has no window"
+    exit 1
+  }
+
+  $r = New-Object Win32Cap+RECT
+  [Win32Cap]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+  $w = $r.R - $r.L; $h = $r.B - $r.T
+  $bmp = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $dc = $g.GetHdc()
+  # flag 2 = PW_RENDERFULLCONTENT, needed for hardware-composited windows.
+  $ok = [Win32Cap]::PrintWindow($p.MainWindowHandle, $dc, 2)
+  $g.ReleaseHdc($dc)
+
+  # Is it actually a picture, or a black rectangle? SDL windows sometimes refuse
+  # to render into a DC, and a blank capture reported as success is worse than a
+  # failure.
+  $lit = 0
+  for ($y = 0; $y -lt $h; $y += 17) {
+    for ($x = 0; $x -lt $w; $x += 17) {
+      $c = $bmp.GetPixel($x, $y)
+      if ($c.R + $c.G + $c.B -gt 90) { $lit++ }
+    }
+  }
+  $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+  if (-not $p.HasExited) { $p.CloseMainWindow() | Out-Null; Start-Sleep -Seconds 1 }
+  Write-Output "PrintWindow=$ok  ${w}x${h}  lit samples=$lit  -> $Out"
+} finally {
+  if ($p -and -not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
+  Remove-Item -Recurse -Force -LiteralPath $settings -ErrorAction SilentlyContinue
 }
-$bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
-$g.Dispose(); $bmp.Dispose()
-if (-not $p.HasExited) { $p.CloseMainWindow() | Out-Null; Start-Sleep -Seconds 1 }
-if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
-Remove-Item -Recurse -Force $settings -ErrorAction SilentlyContinue
-Write-Output "PrintWindow=$ok  ${w}x${h}  lit samples=$lit  -> $Out"

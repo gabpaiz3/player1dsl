@@ -142,7 +142,7 @@ $env:SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN = "1"
 ```
 
 Measured on 2027-01-01 with Stella 7.0c, looking ten times a second at which window was active: Stella in
-17 of 20 looks without it, and in 0 of 60 with it. Stella ignores a request to start hidden, and one to
+17 of 20 looks without it, and in 0 of 158 with it, over three games. Stella ignores a request to start hidden, and one to
 open off the screen, and saves the position it was given. The script sends it behind the other windows instead.
 
 ## If it looks wrong
