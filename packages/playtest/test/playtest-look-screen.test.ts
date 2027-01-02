@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { assembleSource } from '@player1dsl/assembler';
 import { describe, expect, it } from 'vitest';
-import { heldOn, readMoves, Screen, STELLA_NTSC } from '../src/index.ts';
+import { heldOn, readMoves, Screen, type ScreenOptions, STELLA_NTSC } from '../src/index.ts';
 import { edited } from './support/playtest-corpus.ts';
 
 const IDLE = heldOn(readMoves('idle 1', 'moves'), 1);
@@ -22,12 +22,15 @@ function built(source: string, name: string): Uint8Array {
 }
 
 /** Frame 2 of a fixture, whose picture is the same in every frame. */
-function drawn(rom: Uint8Array) {
-  const screen = new Screen(rom);
+function drawn(rom: Uint8Array, options?: ScreenOptions) {
+  const screen = new Screen(rom, options);
   screen.frame(IDLE);
   screen.frame(IDLE);
   return screen.frame(IDLE);
 }
+
+/** What the command never sets, and only a card held to Stella needs. */
+const WIDE: ScreenOptions = { allowWide: true };
 
 const COLOURS: Readonly<Record<number, string>> = { 0x46: 'R', 0x86: 'B', 0x1e: 'Y' };
 
@@ -131,6 +134,64 @@ describe('the picture of the test card', () => {
   it('says which lines were not blanked, from the first to the last', () => {
     const { first, last } = drawn(fixture('test-card'));
     expect([first, last]).toEqual([45, 231]);
+  });
+});
+
+/** The same for `wide-players.asm`, whose bands each show four lines. Read off its still on 2027-01-01. */
+const STELLA_WIDE: readonly (readonly [string, string])[] = [
+  ['both one wide, which is the control', 'R45-46 R48 R51-52 B100-102 B105 B107'],
+  [
+    'P0 2 wide and P1 4 wide, with the missiles',
+    'R20 B30 R46-49 R52-53 R58-61 B101-112 B121-124 B129-132',
+  ],
+  [
+    'P0 4 wide and P1 2 wide, with the missiles 2 and 8 wide',
+    'R20-21 B30-37 R46-53 R58-61 R70-77 B101-106 B111-112 B115-116',
+  ],
+  [
+    'the same as band 1, both reflected',
+    'R20-23 B30-33 R46-49 R54-55 R58-61 B101-104 B109-112 B121-132',
+  ],
+  [
+    'the same as band 2, both reflected',
+    'R20-27 B30-31 R46-53 R62-65 R70-77 B101-102 B105-106 B111-116',
+  ],
+  ['P0 2 wide, up to the right edge', 'B61-66 B71-72 B75-76 R144-147 R150-151 R156-159'],
+  ['P0 2 wide, one pixel round it', 'R0 B61-72 B81-84 B89-92 R145-148 R153-154 R157-159'],
+  ['P0 4 wide, one pixel round it', 'R0 B60 B62 B65-67 R129-136 R141-144 R153-159'],
+  ['P0 4 wide, up to it', 'B61-66 B71-72 B75-76 R128-135 R144-147 R152-159'],
+  [
+    'P0 2 wide, from the last pixel, so all of it is round',
+    'R0-3 R6-7 R12-15 B61-72 B81-84 B89-92',
+  ],
+  ['P0 4 wide, from the last pixel', 'R0-7 R12-15 R24-31 B61-62 B65-66 B71-76'],
+  ['P1 2 wide, up to the edge', 'R61-64 R67-68 R73-76 B144-149 B154-155 B158-159'],
+  ['P1 2 wide, one pixel round it', 'B0 R61-68 R73-76 R85-92 B145-146 B149-150 B155-159'],
+  ['P1 4 wide, one pixel round it', 'B0 R61-64 R69-70 R73-76 B129-140 B149-152 B157-159'],
+  ['P1 4 wide, from the last pixel', 'B0-5 B10-11 B14-15 R61-68 R73-76 R85-92'],
+  ['P1 4 wide and reflected, most of it round', 'B0-2 B11-22 R60-61 R64 R66-67 B151-154 B159'],
+];
+
+describe('the picture of players two and four times as wide', () => {
+  const { pixels, lines } = drawn(fixture('wide-players'), WIDE);
+
+  it.each(STELLA_WIDE.map(([what, row], band) => [band, what, row] as const))(
+    'band %i, %s, as Stella draws it on each of its four lines',
+    (band, _, row) => {
+      expect(lines).toBe(262);
+      for (let i = 0; i < 4; i += 1) {
+        expect(runs(pixels, 48 + 12 * band + i, 0xd0 + 2 * i), `line ${i}`).toBe(row);
+      }
+    },
+  );
+
+  // The card the fault was found on.
+  it.each([
+    ['05', 'R46-49 R52-53 R58-61'],
+    ['07', 'R46-53 R58-61 R70-77'],
+  ])('and of the test card with its first band`s NUSIZ0 at $%s', (size, row) => {
+    const card = fixture('test-card', ['BAND_0_P0   = $01', `BAND_0_P0   = $${size}`]);
+    expect(runs(drawn(card, WIDE).pixels, 45, 0xd0)).toBe(row);
   });
 });
 
@@ -307,8 +368,8 @@ Overscan
 }
 
 /** Why a bench is refused, or "drawn" if three frames of it are. */
-function verdict(parts: Bench): string {
-  const screen = new Screen(bench(parts));
+function verdict(parts: Bench, options?: ScreenOptions): string {
+  const screen = new Screen(bench(parts), options);
   try {
     for (let frame = 0; frame < 3; frame += 1) screen.frame(IDLE);
   } catch (error) {
@@ -422,6 +483,232 @@ describe('what the emulator does not model is refused, on whatever frame it happ
       expect(change(other, round, 20)).toBe('drawn');
       expect(change(round, round, pixel)).toBe('drawn');
     });
+  });
+
+  /*
+   * A copy on the first five pixels began on the line before, and Stella draws it otherwise than
+   * we do. 160 is pixel 0, and 161 is 1: PosObjectX reaches no pixel under 3 from the left.
+   */
+  describe('a size changed in horizontal blank while a copy is on the first five pixels', () => {
+    const change = (object: Name, register: string, from: number, to: number, at: number) =>
+      verdict(
+        {
+          at: { ...ALL, [object]: at },
+          start: set(register, from),
+          blank: ON[object],
+          line: store(8, register, to),
+        },
+        WIDE,
+      );
+
+    it.each([
+      // A wide player and a normal one, at the positions where Stella disagrees and then up to 4.
+      ['P0', 'NUSIZ0', 5, 0, [160, 161, 4], 5],
+      ['P0', 'NUSIZ0', 7, 0, [160, 161, 4], 5],
+      ['P1', 'NUSIZ1', 5, 0, [160, 161, 4], 5],
+      ['P1', 'NUSIZ1', 7, 0, [160, 161, 4], 5],
+      // A second copy, 16 pixels on, which comes or goes.
+      ['P0', 'NUSIZ0', 1, 0, [144, 148], 149],
+      ['P1', 'NUSIZ1', 1, 0, [144, 148], 149],
+      // Not measured, and refused alike.
+      ['M0', 'NUSIZ0', 0x10, 0, [4], 5],
+      // One pixel wide, so that it is on pixel 0 and on no other of the five.
+      ['M0', 'NUSIZ0', 1, 0, [144, 148], 149],
+      ['M1', 'NUSIZ1', 1, 0, [144, 148], 149],
+      ['BL', 'CTRLPF', 0x10, 0, [159], 5],
+      ['M1', 'NUSIZ1', 0x10, 0, [4], 5],
+      ['BL', 'CTRLPF', 0x10, 0, [4], 5],
+    ] as const)('%s with %s, %i and %i', (object, register, one, other, begun, clear) => {
+      const why = `changes ${register} while a copy goes round the right edge or starts just past it`;
+      for (const at of begun) {
+        expect(change(object, register, one, other, at), `from ${at}`).toContain(why);
+        expect(change(object, register, other, one, at), `to ${at}`).toContain(why);
+      }
+      expect(change(object, register, one, other, clear)).toBe('drawn');
+      expect(change(object, register, other, one, clear)).toBe('drawn');
+    });
+  });
+
+  /*
+   * An HMOVE moves the copies on in the blank, so that one well past the fifth pixel has begun. Player
+   * 0 at 8, from 0 to 5, is a review's case. At 80 nothing is wrong, and it is refused all the same.
+   */
+  describe('a size changed on a line with an HMOVE, wherever the thing is', () => {
+    const hmove = '    sta HMOVE\n';
+    const why = (register: string) => `changes ${register} on a line with an HMOVE`;
+
+    describe.each([
+      ['P0', 'NUSIZ0', 5],
+      ['P0', 'NUSIZ0', 7],
+      ['P0', 'NUSIZ0', 1],
+      ['P1', 'NUSIZ1', 5],
+      ['M0', 'NUSIZ0', 0x10],
+      ['M1', 'NUSIZ1', 0x10],
+      ['BL', 'CTRLPF', 0x10],
+    ] as const)('%s with %s, 0 and %i', (object, register, size) => {
+      const at = (pixel: number) => ({ ...ALL, [object]: pixel });
+      const off = object.startsWith('P')
+        ? `GRP${object[1]}`
+        : object === 'BL'
+          ? 'ENABL'
+          : `ENA${object}`;
+
+      it.each([8, 13, 80])('at %i', (pixel) => {
+        for (const [from, to] of [
+          [0, size],
+          [size, 0],
+        ] as const) {
+          const change = (before: string, cycles: number) =>
+            verdict(
+              {
+                at: at(pixel),
+                start: set(register, from),
+                blank: ON[object],
+                line: before + store(cycles, register, to),
+              },
+              WIDE,
+            );
+          // On cycle 14 of the line, both times.
+          expect(change(hmove, 11)).toMatch(new RegExp(`^frame 1: line 91 ${why(register)}`));
+          expect(change('', 14)).toBe('drawn');
+        }
+      });
+
+      it('with the size first, late on the blanked line before', () => {
+        const late = (then: string) =>
+          verdict(
+            {
+              at: at(80),
+              blank: `${ON[object]}    sta WSYNC\n${store(60, register, size)}    sta WSYNC\n${then}`,
+            },
+            WIDE,
+          );
+        expect(late(hmove)).toContain(why(register));
+        expect(late('')).toBe('drawn');
+        // A whole line between them.
+        expect(late(`    sta WSYNC\n${hmove}`)).toBe('drawn');
+      });
+
+      it('with the object turned on, or the size changed, further along', () => {
+        const nothing = set(off, 0);
+        const blanked = (code: string) =>
+          verdict({ at: at(140), blank: `    sta WSYNC\n${code}` }, WIDE);
+        const on = `${wait(30)}${ON[object]}`;
+        expect(blanked(hmove + set(register, size) + on)).toContain(why(register));
+        expect(blanked(hmove + on + store(10, register, size))).toContain(why(register));
+        // Not on at all on that line, and only on the next.
+        const next = `    sta WSYNC\n${ON[object]}`;
+        expect(blanked(hmove + nothing + set(register, size) + next)).toBe('drawn');
+      });
+    });
+
+    it('and not one that holds the same size already, or another object`s', () => {
+      const line = (register: string, size: number) => `${hmove}${store(11, register, size)}`;
+      const start = set('NUSIZ0', 1);
+      const blank = ON.P0;
+      expect(verdict({ start, blank, line: line('NUSIZ0', 1) })).toBe('drawn');
+      expect(verdict({ start, blank, line: line('NUSIZ1', 1) })).toBe('drawn');
+      expect(verdict({ start, blank, line: line('NUSIZ0', 0) })).toContain(why('NUSIZ0'));
+    });
+
+    it('and both players` sizes late on the line before, with either player on', () => {
+      const both = `    sta WSYNC\n${store(50, 'NUSIZ0', 1)}${set('NUSIZ1', 1)}    sta WSYNC\n`;
+      for (const [player, register] of [
+        ['P0', 'NUSIZ0'],
+        ['P1', 'NUSIZ1'],
+      ] as const) {
+        expect(verdict({ blank: ON[player] + both + hmove })).toContain(why(register));
+        expect(verdict({ blank: ON[player] + both })).toBe('drawn');
+        // Both on the line itself, past its first pixel, and the player turned on after them.
+        const late = store(45, 'NUSIZ0', 1) + set('NUSIZ1', 1) + ON[player];
+        expect(verdict({ blank: hmove + late })).toContain(why(register));
+        expect(verdict({ blank: `    sta WSYNC\n${late}` })).toBe('drawn');
+      }
+    });
+
+    it('and a size changed and changed back', () => {
+      // At 152 the second copy is on pixels 8 to 15, clear of the first five.
+      const back = (before: string) =>
+        verdict({
+          at: { ...ALL, P0: 152 },
+          start: set('NUSIZ0', 1),
+          blank: ON.P0,
+          line: before + set('NUSIZ0', 0) + set('NUSIZ0', 1),
+        });
+      expect(back(hmove)).toContain(why('NUSIZ0'));
+      expect(back('')).toBe('drawn');
+      // And past the line's first pixel, with the player turned on after it.
+      const late = store(45, 'NUSIZ0', 0) + set('NUSIZ0', 1) + ON.P0;
+      const start = set('NUSIZ0', 1);
+      expect(verdict({ start, blank: hmove + late })).toContain(why('NUSIZ0'));
+      expect(verdict({ start, blank: `    sta WSYNC\n${late}` })).toBe('drawn');
+    });
+
+    it('the size first on the same line, which an HMOVE may not follow at all', () => {
+      const line = `${set('NUSIZ0', 5)}${hmove}`;
+      expect(verdict({ blank: ON.P0, line })).toMatch(
+        /^frame 1: line 91 strobes HMOVE, and not straight after a WSYNC/,
+      );
+    });
+  });
+
+  /*
+   * The rule above looks at the first pixel, where nothing is on here. Stella has no copy at 148
+   * from 0 to 1, as when the player is on throughout, and we draw the last pixel of one on 11.
+   */
+  describe('a size changed beside a copy at the left edge, and what it sizes turned on later', () => {
+    const line = (
+      object: Name,
+      register: string,
+      [from, to]: readonly [number, number],
+      pixel: number,
+      then = '',
+    ) => {
+      // A player's rightmost pixel alone, so that it can come on with the beam inside a copy.
+      const on = object.startsWith('P') ? set(`GRP${object[1]}`, 1) : ON[object];
+      const size = store(8, register, to) + then + wait(10);
+      return verdict({
+        at: { ...ALL, [object]: pixel },
+        start: set(register, from),
+        line: `${size}${on}    sta WSYNC\n${on.replace(/#\$?\w+/, '#0')}`,
+      });
+    };
+
+    it.each([
+      ['P0', 'NUSIZ0', 1, 148, 149],
+      ['P1', 'NUSIZ1', 1, 148, 149],
+      ['P0', 'NUSIZ0', 1, 137, 136],
+      ['M0', 'NUSIZ0', 1, 148, 149],
+      ['M1', 'NUSIZ1', 0x10, 159, 158],
+      ['BL', 'CTRLPF', 0x10, 159, 158],
+    ] as const)(
+      '%s with %s, 0 and %i: at %i, and not at %i',
+      (object, register, size, at, clear) => {
+        const why = `changes ${register} beside a copy at the left edge, and turns it on further along`;
+        for (const both of [
+          [0, size],
+          [size, 0],
+        ] as const) {
+          expect(line(object, register, both, at)).toContain(why);
+          expect(line(object, register, both, clear)).toBe('drawn');
+          // With a line between the change and turning it on, and with no change.
+          expect(line(object, register, both, at, '    sta WSYNC\n')).toBe('drawn');
+          expect(line(object, register, [size, size], at)).toBe('drawn');
+        }
+      },
+    );
+  });
+
+  it('but not once the size has changed again on a later line, with no copy there', () => {
+    const change = (size: number) => `${store(8, 'NUSIZ0', size)}    sta WSYNC\n`;
+    const line = (last: number) =>
+      verdict({
+        at: { ...ALL, P0: 148 },
+        line: `${change(1)}${change(0)}${store(8, 'NUSIZ0', last)}${wait(10)}${set('GRP0', 1)}    sta WSYNC\n${set('GRP0', 0)}`,
+      });
+    // $10 is a missile two wide, and the player's own size stays as it is.
+    expect(line(0x10)).toBe('drawn');
+    expect(line(0x11)).toContain('changes NUSIZ0 beside a copy at the left edge');
   });
 
   it('a size changed twice in one horizontal blank, when a copy of the first goes round', () => {

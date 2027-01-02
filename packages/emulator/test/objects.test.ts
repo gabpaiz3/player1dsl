@@ -73,7 +73,9 @@ describe('the first pixel the beam reads an object at', () => {
   it('is 0 once the object, or a copy of it, wraps past the right edge', () => {
     expect([at({ p0: 152 }, 'p0'), at({ p0: 153 }, 'p0')]).toEqual([152, 0]);
     expect([at({ p1: 140 }, 'p1'), at({ p1: 140, nusiz1: 1 }, 'p1')]).toEqual([140, 0]);
-    expect([at({ p0: 144, nusiz0: 5 }, 'p0'), at({ p0: 145, nusiz0: 5 }, 'p0')]).toEqual([144, 0]);
+    // A wide player starts a pixel late, so it is round the edge a position sooner.
+    expect([at({ p0: 143, nusiz0: 5 }, 'p0'), at({ p0: 144, nusiz0: 5 }, 'p0')]).toEqual([144, 0]);
+    expect([at({ p1: 127, nusiz1: 7 }, 'p1'), at({ p1: 128, nusiz1: 7 }, 'p1')]).toEqual([128, 0]);
     expect([at({ bl: 159 }, 'bl'), at({ bl: 159, ctrlpf: 0x10 }, 'bl')]).toEqual([159, 0]);
   });
 
@@ -97,6 +99,44 @@ describe('NUSIZ', () => {
     o.nusiz0 = 7;
     o.strobe('p0', 68);
     expect(pixels(o, Present.P0)).toHaveLength(32);
+  });
+
+  /**
+   * MEASURED against Stella 7.0c, 2027-01-01: a wide player starts on the pixel after its
+   * position. `wide-players.asm` and `collide-wide.asm` are the cards, and their tests hold what
+   * Stella showed. This holds every position, which a card cannot.
+   */
+  describe.each([
+    ['p0', Present.P0],
+    ['p1', Present.P1],
+  ] as const)('a wide %s', (name, bit) => {
+    it.each([
+      [5, 2],
+      [7, 4],
+    ])('at size %i starts one pixel after its position, all the way round', (size, scale) => {
+      const n = name === 'p0' ? 0 : 1;
+      for (let position = 0; position < 160; position += 1) {
+        for (const [refp, column] of [
+          [0, 0],
+          [8, 7],
+        ] as const) {
+          const o = new Objects();
+          // Its leftmost column alone, whichever way round it is.
+          Object.assign(o, { [name]: position, [`nusiz${n}`]: size, [`refp${n}`]: refp });
+          Object.assign(o, { [`grp${n}`]: 0x80 >> column });
+          const lit = Array.from({ length: scale }, (_, i) => (position + 1 + i) % 160);
+          expect(pixels(o, bit), `${position}, REFP ${refp}`).toEqual(lit.sort((a, b) => a - b));
+        }
+      }
+    });
+  });
+
+  it('does not move a missile with its player`s width', () => {
+    for (const size of [0, 5, 7]) {
+      const o = Object.assign(new Objects(), { m0: 40, m1: 90, enam0: 2, enam1: 2 });
+      Object.assign(o, { nusiz0: size, nusiz1: size });
+      expect([pixels(o, Present.M0), pixels(o, Present.M1)], `size ${size}`).toEqual([[40], [90]]);
+    }
   });
 
   it('draws three close copies at size 3', () => {
