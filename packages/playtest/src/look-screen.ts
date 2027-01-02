@@ -88,7 +88,7 @@ const UNDER_THE_BEAM = 4;
 const COMB = 8;
 /**
  * A copy that starts on one of this many pixels at the left began on the line before. MEASURED for
- * players only, against Stella 7.0c (docs/kernel-measurements.md, "A size changed as a copy
+ * both players and not for the missiles or the ball, against Stella 7.0c (docs/kernel-measurements.md, "A size changed as a copy
  * begins"): one that starts on pixel 4 had begun, and one on 5 had not.
  */
 const BEGUN_BEFORE = 5;

@@ -1986,7 +1986,9 @@ on the first pixels of a line began on the line before, and a `NUSIZ` written in
 part of it. The emulator has no such counter: it draws the whole line with the new size.
 
 Predicted from the source: a difference below about pixel 6. Measured with cards that were not kept, each band
-four lines with the size changed before the second and back before the fourth, `GRP0` = `$D3`:
+four lines with the size changed before the second and back before the fourth, and the player's graphics `$D3`.
+Player 0 was measured first. Player 1, and player 0 reflected, were predicted to differ at the same places, and did in
+every line of every card:
 
 | Sizes, both ways | Positions tried | Stella differs from us |
 |---|---|---|
@@ -2000,7 +2002,7 @@ four lines with the size changed before the second and back before the fourth, `
 
 So `npm run look` refuses a size changed in the blank before a line with a copy on any of its first five pixels, which is
 more than these. It had refused only a copy on both edges, and so it drew the last of 0 and 1 wrongly and said nothing.
-The missiles and the ball are refused alike, and were not measured.
+The missiles and the ball are refused alike, and were not measured. Nor was a size changed in the middle of a line.
 
 ### Found beside it: a collision in vertical blank
 
