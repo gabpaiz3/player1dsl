@@ -38,7 +38,9 @@ A call takes about 8 seconds for each 1,000 frames, and a file may hold 36,000, 
 Give a long one more time than your shell's usual limit.
 It exits 0 with a picture and 2 without one. Before it plays it takes away the older picture of that name, if
 `look` made it and it is not read-only, and a call that is then refused says so. Any other file there is kept, and the
-call refused: give another name with `--out`. Without `--frames` the name ends in `last`, however
+call refused: give another name with `--out`. **A picture you have drawn on can still count as `look`'s own**,
+because the mark that says so may stay in the file. To keep it, save it under another name or make it read-only.
+Without `--frames` the name ends in `last`, however
 long the moves are: to keep a picture while you add moves, copy the moves file or give `--out`.
 
 ### Moves
@@ -110,7 +112,9 @@ Stella or for a person looking. The colours are how Stella 7.0c shows them, and 
 On 2027-01-01 it agreed with Stella in every pixel for the start of `tank-arena`, and for a frame of `rally` and
 one of `frog-crossing` with nothing held. It did so too for `tests/fixtures/tia/test-card.asm`, which
 shows what those games do not use: missiles, reflected players, score mode, and a playfield in front.
-`tools/look-stella.ts` makes the comparison.
+On the same day it agreed too for `tests/fixtures/tia/wide-players.asm`, whose players are two and four times as wide,
+and for two frames of `examples/new-year-2027`, whose players are four times as wide.
+`tools/look-stella.ts` makes the comparison. It also draws players that wide, which `npm run look` refuses.
 
 **It takes only a `.p1`, because the emulator does not model everything that a hand-written ROM can do.** A
 `.bin` or a `.asm` could be drawn wrongly with nothing said. What the compiler builds uses the hardware in far fewer
@@ -121,14 +125,15 @@ looks on every frame it plays, pictured or not, and stops more than it must:
 
 - a player two or four times as wide, a missile locked to its player, vertical delay, a paddle, the button latch, `RSYNC`;
 - a size, a number of copies or a direction changed outside horizontal blank, or a size changed while a copy
-  goes round the right edge;
+  of the thing goes round the right edge or is on the first five pixels at the left, even if the thing is only turned on later on that line, or changed at all on a line
+  that an `HMOVE` is on too, or late on the line before, if the thing is on;
 - a change to what the beam draws in the next four pixels;
 - a collision read, or the collisions cleared, on a line being drawn;
 - an `HMOVE` that is not at the start of a line, or whose comb would show, and motion changed within 24 cycles of one;
 - an object placed in horizontal blank, where an `HMOVE` has blanked the line, or while it is on, one drawn on the
   rest of the line it is placed on, and one that only the clear at power-on placed.
 
-None of the 16 `.p1` files here that compile did any of these in about 1,000 frames of each. If a game is refused, that is a finding for whoever maintains the
+None of the 18 `.p1` files here that compile did any of these in about 1,000 frames of each. If a game is refused, that is a finding for whoever maintains the
 emulator, and not a fault you saw in the game.
 
 It says nothing when it shows:
@@ -136,5 +141,6 @@ It says nothing when it shows:
 - **No sound.** There is none to hear.
 - **What a game does before its first frame.** It clears every register then, so only a missile locked to
   its player and a paddle are looked for.
+- **A collision in vertical blank.** The emulator counts one, and Stella 7.0c does not.
 - **One clean start.** Memory is all zeros at power-on, where a console's is not.
 - **A frame that is not 262 lines** is drawn, and the text says so, because a television's picture would roll.

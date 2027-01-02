@@ -90,6 +90,15 @@ const SETTLES = 24 * 3;
 const UNDER_THE_BEAM = 4;
 /** The pixels an HMOVE blanks at the left of its line. */
 const COMB = 8;
+/**
+ * A copy that starts on one of this many pixels at the left began on the line before. MEASURED
+ * against Stella 7.0c, for both players and not for the missiles or the ball: one that starts on
+ * pixel 4 had begun, and one on 5 had not. That is ONLY for a line with no HMOVE. An HMOVE moves
+ * the copies on in horizontal blank, so that ones further along have begun too, and how far along
+ * depends on the motion and on when the size is stored. So no number is used there, and every
+ * change is refused: `judgeSizes`. docs/kernel-measurements.md, "A size changed as a copy begins".
+ */
+const BEGUN_BEFORE = 5;
 
 /**
  * The register that colours a pixel, from what covers it. In front first:
@@ -110,6 +119,14 @@ function inFront(mask: number, control: number, pixel: number): number {
   if ((mask & (Present.P0 | Present.M0)) !== 0 || (score && left)) return COLUP0;
   if ((mask & (Present.P1 | Present.M1)) !== 0 || score) return COLUP1;
   return field ? COLUPF : COLUBK;
+}
+
+export interface ScreenOptions {
+  /**
+   * Draw players two and four times as wide, and do not refuse them. ONLY for the tests and for
+   * `tools/look-stella.ts`, which hold cards that have them to Stella. `npm run look` never sets it.
+   */
+  readonly allowWide?: boolean;
 }
 
 /** A ROM, played from power-on a frame at a time. */
@@ -140,8 +157,15 @@ export class Screen {
   private strobed = { line: -1, objects: 0 };
   /** What a size register held before it was changed, until the next line is drawn. */
   private readonly resized = new Map<number, number>();
+  /** The size registers changed for the line being drawn: in its blank, on it, or late on the last. */
+  private changed = new Set<number>();
+  /** The objects that `judgeWraps` would have refused at the line's first pixel, had they been on. */
+  private unlessOff = 0;
 
-  constructor(rom: Uint8Array) {
+  private readonly allowWide: boolean;
+
+  constructor(rom: Uint8Array, { allowWide = false }: ScreenOptions = {}) {
+    this.allowWide = allowWide;
     this.machine = new Machine(rom);
     const { tia } = this.machine;
     const { objects } = tia;
@@ -217,6 +241,7 @@ export class Screen {
     if (SHAPES.includes(register) && value !== was) {
       if (!inBlank && !tia.vblank) throw this.not(`changes ${name} outside horizontal blank`);
       if (!this.resized.has(register)) this.resized.set(register, was);
+      this.changed.add(register);
     }
 
     const now = tia.scanline * CLOCKS_A_LINE + tia.colorClock;
@@ -264,11 +289,11 @@ export class Screen {
       throw this.not('draws an object that was not placed since the ROM started');
     }
     if ((mask & PLACED) !== 0) this.drawnLine = scanline;
-    for (const { player, register } of PLAYERS) {
+    for (const { player, register } of this.allowWide ? [] : PLAYERS) {
       if ((mask & player) !== 0 && [5, 7].includes((tia.registers[register] ?? 0) & 0x07)) {
         throw new Error(
-          `line ${this.line} draws a player two or four times as wide, which the emulator puts ` +
-            'one pixel further left than Stella does',
+          `line ${this.line} draws a player two or four times as wide, and not everything that ` +
+            'a change of size does near one is modelled',
         );
       }
     }
@@ -276,6 +301,7 @@ export class Screen {
       throw this.not('places an object and draws it further along');
     }
     if (pixel === 0) this.judgeWraps();
+    this.judgeSizes();
 
     const { line } = this;
     const at = line * SCREEN_WIDTH + pixel;
@@ -297,27 +323,59 @@ export class Screen {
 
   /**
    * A copy that goes round the right edge began on the line before, with the size there was
-   * then. The emulator draws the rest of it with the size there is now.
+   * then. The emulator draws the rest of it with the size there is now. So did one that starts
+   * on the first few pixels, because a copy begins a few pixels ahead of its first.
    */
   private judgeWraps(): void {
     const { objects, registers } = this.machine.tia;
+    this.unlessOff = 0;
     for (const { object, register, field } of SIZES) {
       const was = this.resized.get(register);
-      if (was === undefined || !this.isOn(object)) continue;
-      // Asked of the emulator, with every bit of a player lit: does one copy cover both edges?
+      if (was === undefined) continue;
+      // Asked of the emulator, with everything on and every bit of a player lit: is a copy on
+      // those pixels? One that goes round the edge is, and so is one that only began further
+      // right: too many.
       const now = registers[register] ?? 0;
-      const { grp0, grp1 } = objects;
-      Object.assign(objects, { grp0: 0xff, grp1: 0xff });
-      const round = [was, now].some((size) => {
+      const { grp0, grp1, enam0, enam1, enabl } = objects;
+      Object.assign(objects, { grp0: 0xff, grp1: 0xff, enam0: 2, enam1: 2, enabl: 2 });
+      const begun = [was, now].some((size) => {
         objects[field] = size;
-        return (this.ask(0) & this.ask(SCREEN_WIDTH - 1) & object) !== 0;
+        for (let pixel = 0; pixel < BEGUN_BEFORE; pixel += 1) {
+          if ((this.ask(pixel) & object) !== 0) return true;
+        }
+        return false;
       });
-      Object.assign(objects, { grp0, grp1, [field]: now });
-      if (round) {
-        throw this.not(`changes ${registerName(register)} while a copy goes round the right edge`);
+      Object.assign(objects, { grp0, grp1, enam0, enam1, enabl, [field]: now });
+      if (begun && !this.isOn(object)) this.unlessOff |= object;
+      else if (begun) {
+        const name = registerName(register);
+        throw this.not(
+          `changes ${name} while a copy goes round the right edge or starts just past it`,
+        );
       }
     }
+    this.changed = new Set(this.resized.keys());
     this.resized.clear();
+  }
+
+  /**
+   * A size changed on a line that an HMOVE is on too, or for an object that `judgeWraps` passed
+   * only because it was off at the line's first pixel. Asked on every pixel, because the change,
+   * or what turns the object on, can come after the first.
+   */
+  private judgeSizes(): void {
+    if (this.changed.size === 0) return;
+    const comb = this.combLine === this.machine.tia.scanline;
+    for (const { object, register } of SIZES) {
+      if (!this.changed.has(register) || !this.isOn(object)) continue;
+      const name = registerName(register);
+      if (comb) throw this.not(`changes ${name} on a line with an HMOVE`);
+      if ((this.unlessOff & object) !== 0) {
+        throw this.not(
+          `changes ${name} beside a copy at the left edge, and turns it on further along`,
+        );
+      }
+    }
   }
 
   /** The colour register's value for a pixel now, from what covers it. 0 where blanked. */

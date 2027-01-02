@@ -45,6 +45,22 @@ const NUSIZ_COPIES: readonly (readonly number[])[] = [
 ];
 const NUSIZ_WIDTH: readonly number[] = [1, 1, 1, 1, 1, 2, 1, 4];
 
+/**
+ * How many pixels after its position a player two or four times as wide starts.
+ *
+ * MEASURED against Stella 7.0c on 2027-01-01, with `tests/fixtures/tia/wide-players.asm` for the
+ * picture and `collide-wide.asm` for the latches: one, for both players and both widths,
+ * reflected or not, and round the right edge. A missile does not wait, whatever its player's
+ * width, which is why this is not in `NUSIZ_COPIES`, where the missiles would take it too.
+ *
+ * Stella's source has the reason: a copy's graphics are first read on the clock its counter gets
+ * to 0, or to 1 when the player's clock is divided by two or four (`myRenderCounterTripPoint`).
+ * That explains Stella, and is not a second witness to what a console does.
+ *
+ * See docs/kernel-measurements.md, "A wide player starts one pixel late".
+ */
+const WIDE_PLAYER_LATE = 1;
+
 export class Objects {
   /**
    * Where a RESPx strobe puts an object, relative to the beam.
@@ -106,7 +122,8 @@ export class Objects {
   /** UNMEASURED. See PLAYER_HBLANK_POSITION. */
   static readonly MISSILE_HBLANK_POSITION = 2;
 
-  // Positions, in visible pixels, of each object's first copy.
+  // Positions, in visible pixels, of each object's first copy. A wide player is drawn from the
+  // pixel after its own: see WIDE_PLAYER_LATE.
   p0 = 0;
   p1 = 0;
   m0 = 0;
@@ -212,8 +229,9 @@ export class Objects {
     const mode = nusiz & 0x07;
     const scale = NUSIZ_WIDTH[mode] ?? 1;
     const width = 8 * scale;
+    const late = scale > 1 ? WIDE_PLAYER_LATE : 0;
     for (const offset of NUSIZ_COPIES[mode] ?? [0]) {
-      const start = (position + offset) % VISIBLE;
+      const start = (position + offset + late) % VISIBLE;
       const into = (((pixel - start) % VISIBLE) + VISIBLE) % VISIBLE;
       if (into < width) return Math.floor(into / scale);
     }
@@ -227,8 +245,8 @@ export class Objects {
    *
    * SCANNED through the same geometry `presenceAt` draws with, rather than
    * returned as the position, because the two differ: an object that wraps past
-   * pixel 159 is read from pixel 0. A second formula here would be a second
-   * answer to "where is it".
+   * pixel 159 is read from pixel 0, and a wide player from the pixel after its
+   * position. A second formula here would be a second answer to "where is it".
    */
   firstReadPixel(name: 'p0' | 'p1' | 'bl'): number {
     const ballWidth = (this.ctrlpf >> 4) & 3;

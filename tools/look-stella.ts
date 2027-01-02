@@ -69,7 +69,7 @@ const still = readStill(stillFile);
 if (!romFile) {
   for (const [i, row] of still.entries()) console.log(`line ${FIRST + i}: ${runs(row)}`);
 } else {
-  const screen = new Screen(new Uint8Array(readFileSync(romFile)));
+  const screen = new Screen(new Uint8Array(readFileSync(romFile)), { allowWide: true });
   const idle = heldOn(readMoves('idle 1', 'no moves'), 1);
   const colours = STELLA_NTSC.map(hex);
   const stella = still.flat();
