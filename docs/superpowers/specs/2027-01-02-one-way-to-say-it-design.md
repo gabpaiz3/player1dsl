@@ -3,8 +3,10 @@
 **Status: approved by the user on 2027-01-02**, with the rule LANG-7. Not built yet. It is built after sound is in the
 three games and before the shooter's compiler work, as one change under LANG-6.
 
-Every wording below was tried on the compiler at `2f9296d`. All six leave the ROMs of the three games byte for byte
-the same: a different ROM means a mistake (ROM-2).
+Today's compiler already accepts the new wording of 1, 4 and 6, and builds the same ROM from it (*measured* at
+`2f9296d`, mostly on `tank-arena`). It refuses the new wording of 2 and 3. None of the six says anything new
+about a game, so **all three games must keep their ROMs byte for byte**: a different one means a mistake
+(ROM-2).
 
 | # | Today | From now on | Why |
 |---|---|---|---|
